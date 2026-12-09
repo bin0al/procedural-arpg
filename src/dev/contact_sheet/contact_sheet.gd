@@ -5,7 +5,8 @@ extends Control
 ##
 ## Interactive: ui_left / ui_right page through seeds.
 ## Capture to PNG, then quit:
-##   godot_console --path . <sheet.tscn> -- --out=<file.png> [--first-seed=N] [--count=N] [--columns=N]
+##   godot_console --path . <sheet.tscn> -- --out=<file.png> [--first-seed=N] [--count=N]
+##       [--columns=N] [--cell-size=WxH]
 ## The PNG is the sheet's own viewport, so its size doesn't depend on the window.
 
 const HEADER_HEIGHT: int = 28
@@ -202,6 +203,9 @@ func _apply_user_args() -> void:
 	value = _user_arg("--columns=")
 	if value.is_valid_int():
 		columns = maxi(1, value.to_int())
+	var dimensions: PackedStringArray = _user_arg("--cell-size=").split("x")
+	if dimensions.size() == 2 and dimensions[0].is_valid_int() and dimensions[1].is_valid_int():
+		cell_size = Vector2i(maxi(16, dimensions[0].to_int()), maxi(16, dimensions[1].to_int()))
 
 
 static func _user_arg(prefix: String) -> String:

@@ -80,7 +80,7 @@ CI on Linux calls the same commands with `godot`.
 - Tests (headless, GUT): `godot_console --headless --path . -s addons/gut/gut_cmdln.gd -gexit`. Exit code 0 means all passed. Run one file with `-gselect=<file name>` and one test with `-gunit_test_name=<text>`. Config lives in `.gutconfig.json`.
 - Web export: `godot_console --headless --path . --export-release "Web" build/web/index.html`. Preview it with the `web-build` config in `.claude/launch.json` (serves `build/web` on port 8060).
 - Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
-- Contact sheet to PNG: `godot_console --path . <sheet.tscn> -- --out=<dir>/sheet.png [--first-seed=N] [--count=N] [--columns=N]`. It needs a renderer, so don't pass `--headless`. Read the PNG to review it. Run the scene without `--out` to page through seeds with left/right.
+- Contact sheet to PNG: `godot_console --path . <sheet.tscn> -- --out=<dir>/sheet.png [--first-seed=N] [--count=N] [--columns=N] [--cell-size=WxH]`. It needs a renderer, so don't pass `--headless`. Read the PNG to review it. Run the scene without `--out` to page through seeds with left/right.
 - Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): push to `main` runs import, headless tests, Web export, then deploys to GitHub Pages. PRs run everything except the deploy.
   - Before exporting, CI appends `[build_info]` (commit, date) to its workspace copy of `project.godot`. `BuildInfo.describe()` reports it, or "dev" locally.
@@ -151,7 +151,7 @@ Move each subsection to `docs/` once it outgrows a summary.
   - Per-piece region masks (primary / secondary / accent / metal / leather).
   - Dyes set hue/chroma in **OKLab**; lightness always comes from the baked grayscale. Too much chroma for the lightness is clipped (lightness and hue kept). `OkLab` (`src/gen/color/oklab.gd`) is the reference; `oklab.gdshaderinc` mirrors it for shaders. Keep them in step: `dye_sheet.tscn` shows both side by side.
   - Metal "dyes" are finish swaps (blued, blackened, gilded, etc.).
-- **Motifs/emblems** are authored as pixel art and converted to SDF textures, giving crisp decals at any scale.
+- **Motifs/emblems** are authored as pixel art and converted to SDF textures, giving crisp decals at any scale. `PixelSdf` (`src/gen/sdf/`) does the conversion with an exact, integer distance transform (golden-tested). Its `scale` (texels per art pixel) is the detail level: about 7 ms at scale 4 and about 110 ms at scale 16 for 16×16 art. Use `sdf_preview.gdshader` to see how to draw a field. Single-channel for now; multi-colour emblems would need one field per colour region.
 - **Inspection screen:** its own controlled lighting rig, including a reflection environment for metals. Requests high-detail generator output.
 - World palette grading (post-process) excludes characters and gameplay-critical elements. Those keep a reserved readability channel (rim light/outline).
 
