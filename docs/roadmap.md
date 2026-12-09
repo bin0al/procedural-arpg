@@ -153,8 +153,8 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
-| D1 | **Combat brief**: feel targets (wind-up and hit-pause ranges, reference clips), class 1's 3–4 abilities, 3 enemy behaviours. | E1, E7 | [combat.md](systems/combat.md), `content/classes/` |
-| D2 | **Room authoring spec**: what a room bitmap can express (floor, walls, height, connector keys, spawn and prop markers, sealed connectors). Claude drafts the pixel legend; Travis decides what's expressible. Includes a few sample rooms. | E5 | [mapgen.md](systems/mapgen.md) |
+| D1 | **Combat brief**: control scheme (movement, attacks, ability and spell selection, parry and counter), feel targets (wind-up and hit-pause ranges, reference clips), a few abstract test classes that span the combat styles (heavy two-handed melee, light dual-wield, sword and shield, heavy close-range caster, light caster, archer), basic abilities for each, and 3 enemy behaviours. Test classes are throwaway. | E1, E7 | [combat.md](systems/combat.md), `content/classes/` |
+| D2 | **Room authoring spec**: what a room bitmap can express (floor, walls, height, connector keys, spawn and prop markers, sealed connectors). Starts from Travis's room definitions from an earlier project; Claude adapts them to the rules in mapgen.md. Includes a few sample rooms. | E5 | [mapgen.md](systems/mapgen.md) |
 | D8 | **UI and session flows**: how players host, join by code, join locally, leave and rejoin; HUD; inventory. Answers Q16 with it. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
 | D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op. | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
@@ -166,7 +166,7 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Notes |
 |---|---|---|
-| E1 | Combat prototype: capsules, camera, movement, one class kit, hit-pause | Throwaway where needed; proves feel before architecture hardens. |
+| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, parry and counter | Throwaway where needed; proves feel before architecture hardens. |
 | E2 | Transport spike: two desktop instances over ENet, plus a browser over WebRTC with signaling on a local server | Answers Q11. Throwaway. |
 | E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |

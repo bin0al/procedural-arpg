@@ -23,7 +23,7 @@ Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, de
 
 ### Classes, abilities, enemies
 
-*Open.* D1 defines class 1's kit and three enemy behaviours for the prototype. Specific classes go in `content/classes/`, enemies in `content/enemies/`.
+*Open.* Classes will be distinct, with varied combat styles. D1 defines the control scheme (including ability and spell selection, parry and counter), a few abstract test classes that span those styles, basic abilities for each, and three enemy behaviours for the prototype. The test classes are throwaway; final classes come later. Specific classes go in `content/classes/`, enemies in `content/enemies/`.
 
 ## Technical
 
