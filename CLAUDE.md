@@ -54,6 +54,7 @@ src/
   world/       builds 3D scenes from layouts
   gen/         parametric asset generators (meshes, materials)
   actors/  combat/  ui/
+  dev/         dev-only tools (contact sheets)
 data/          .tres definitions (rooms, items, materials, dyes, regions)
 content/       hand-authored source bitmaps (rooms, motifs, palettes)
 assets/        imported binary assets (LFS)
@@ -79,6 +80,7 @@ CI on Linux calls the same commands with `godot`.
 - Tests (headless, GUT): `godot_console --headless --path . -s addons/gut/gut_cmdln.gd -gexit`. Exit code 0 means all passed. Run one file with `-gselect=<file name>` and one test with `-gunit_test_name=<text>`. Config lives in `.gutconfig.json`.
 - Web export: `godot_console --headless --path . --export-release "Web" build/web/index.html`. Preview it with the `web-build` config in `.claude/launch.json` (serves `build/web` on port 8060).
 - Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
+- Contact sheet to PNG: `godot_console --path . <sheet.tscn> -- --out=<dir>/sheet.png [--first-seed=N] [--count=N] [--columns=N]`. It needs a renderer, so don't pass `--headless`. Read the PNG to review it. Run the scene without `--out` to page through seeds with left/right.
 - Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): push to `main` runs import, headless tests, Web export, then deploys to GitHub Pages. PRs run everything except the deploy.
   - Before exporting, CI appends `[build_info]` (commit, date) to its workspace copy of `project.godot`. `BuildInfo.describe()` reports it, or "dev" locally.
@@ -107,7 +109,7 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 - Shape: `(definition, seed, modifiers) -> result data`. No scene-tree side effects, no globals.
 - Generation (data) is separate from realization (building nodes from data). Generators run headless in tests.
 - **Modifiers** are the single extension point for anything that influences generation (items, skills, NPC services, events, player-authored layouts). Don't add special-case parameters.
-- Every generator gets a **contact-sheet scene** that renders N seeds in a grid for visual review.
+- Every generator gets a **contact-sheet scene** that renders N seeds in a grid for visual review: a `ContactSheet` node plus a `ContactSheetSource` subclass that returns one cell per seed (Control, Node2D or Node3D). See `src/dev/contact_sheet/` and its `examples/`.
 - Parametric asset generators take a **detail level**: gameplay (cheap) or inspection (high detail). Same generator, different parameter.
 
 ### State, saves, multiplayer readiness

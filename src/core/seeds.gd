@@ -23,31 +23,31 @@ const _DOMAIN_SALT: int = 1
 const _DOMAIN_NAME: int = 2
 
 
-## Seed for retry/sub-index `salt` (attempt number, room index, ...) of `seed`.
-static func derive(seed: int, salt: int) -> int:
+## Seed for retry/sub-index `salt` (attempt number, room index, ...) of `base_seed`.
+static func derive(base_seed: int, salt: int) -> int:
 	var bytes: PackedByteArray = PackedByteArray([_DOMAIN_SALT])
-	_append_u64(bytes, seed)
+	_append_u64(bytes, base_seed)
 	_append_u64(bytes, salt)
 	return _hash63(bytes)
 
 
-## Seed for the named stream `stream_name` (e.g. "mapgen.layout") of `seed`.
-static func derive_named(seed: int, stream_name: String) -> int:
+## Seed for the named stream `stream_name` (e.g. "mapgen.layout") of `base_seed`.
+static func derive_named(base_seed: int, stream_name: String) -> int:
 	var bytes: PackedByteArray = PackedByteArray([_DOMAIN_NAME])
-	_append_u64(bytes, seed)
+	_append_u64(bytes, base_seed)
 	bytes.append_array(stream_name.to_utf8_buffer())
 	return _hash63(bytes)
 
 
-static func make_rng(seed: int) -> RandomNumberGenerator:
+static func make_rng(rng_seed: int) -> RandomNumberGenerator:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = seed
+	rng.seed = rng_seed
 	return rng
 
 
 ## Standard MurmurHash3 x86_32 of `bytes`; returns an int in [0, 2^32).
-static func murmur3_32(bytes: PackedByteArray, seed: int = 0) -> int:
-	var h: int = seed & MASK32
+static func murmur3_32(bytes: PackedByteArray, hash_seed: int = 0) -> int:
+	var h: int = hash_seed & MASK32
 	var length: int = bytes.size()
 	var block_end: int = length & ~3
 	var i: int = 0
