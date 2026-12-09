@@ -122,6 +122,7 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 ### Input
 - A player is one input device plus one character. Support N local players. No "player 1" singletons or hardcoded device IDs.
 - Controller-first: every UI screen must be fully navigable by gamepad focus. KB+M is supported for one local player.
+- Read gameplay input per player, never from the global `Input` singleton. `LocalPlayers` (`src/input/`) owns the device→player slots and per-player action state. `LocalInputRouter` feeds it in-game and emits `unclaimed_input` for join prompts. A disconnected controller's player keeps their slot and gets it back when the same controller (GUID) reconnects.
 
 ## Core systems (technical summary)
 
