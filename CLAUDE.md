@@ -81,6 +81,8 @@ CI on Linux calls the same commands with `godot`.
 - Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
 - Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): push to `main` runs import, headless tests, Web export, then deploys to GitHub Pages. PRs run everything except the deploy.
+  - Before exporting, CI appends `[build_info]` (commit, date) to its workspace copy of `project.godot`. `BuildInfo.describe()` reports it, or "dev" locally.
+  - LFS objects are cached between runs, so only changed LFS files count against the monthly LFS bandwidth quota (10 GiB on the free plan).
 
 ### Tests
 

@@ -26,9 +26,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      # LFS files come from a cache keyed on the set of LFS objects at this commit, so
+      # a run only downloads LFS files that changed. Every download counts against the
+      # repo owner's monthly LFS bandwidth quota.
       - uses: actions/checkout@v7
+
+      - name: List LFS objects
+        run: |
+          git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-objects
+          mkdir -p .git/lfs/objects
+
+      - name: Cache LFS objects
+        uses: actions/cache@v6
         with:
-          lfs: true
+          path: .git/lfs/objects
+          key: lfs-${{ hashFiles('.lfs-objects') }}
+          restore-keys: lfs-
+
+      - name: Fetch LFS files
+        run: |
+          git lfs pull
+          rm .lfs-objects
 
       - name: Cache Godot and web export templates
         id: godot-cache
@@ -70,6 +88,18 @@ jobs:
 
       - name: Run tests
         run: godot --headless --path . -s addons/gut/gut_cmdln.gd -gexit -gdisable_colors
+
+      # Read at runtime by BuildInfo (src/core/build_info.gd). Only the CI workspace
+      # copy of project.godot changes; nothing is committed.
+      - name: Stamp build info
+        run: |
+          {
+            echo ""
+            echo "[build_info]"
+            echo ""
+            echo "commit=\"${GITHUB_SHA::7}\""
+            echo "date=\"$(date -u '+%Y-%m-%d %H:%M UTC')\""
+          } >> project.godot
 
       - name: Export web build
         run: |

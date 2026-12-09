@@ -9,7 +9,9 @@ const SPIN_SPEED: float = 0.8
 
 
 func _ready() -> void:
-	_info.text = "Procedural ARPG  |  Godot %s  |  %s  |  %s" % [
+	print("Build: %s" % BuildInfo.describe())
+	_info.text = "Procedural ARPG  |  build %s  |  Godot %s  |  %s  |  %s" % [
+		BuildInfo.describe(),
 		Engine.get_version_info()["string"],
 		RenderingServer.get_current_rendering_method(),
 		OS.get_name(),
