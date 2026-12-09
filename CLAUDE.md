@@ -99,6 +99,7 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 - All generation is seeded. Pass explicit `RandomNumberGenerator` instances. Never use global `randi()`/`randf()`/`randomize()` in generation code.
 - Same inputs (definition + seed + modifiers) give identical output on every run and every platform.
 - Retries derive their seed from `(seed, attempt)`, so repaired layouts are reproducible.
+- Use `Seeds` (`src/core/seeds.gd`): `derive_named(seed, "mapgen.layout")` gives one stream per concern, `derive(seed, attempt)` one per retry or index, and `make_rng(seed)` the RNG. Don't share one RNG across concerns; a new draw in one place must not shift unrelated results.
 - Keep generation integer/pixel-based where possible; avoid float accumulation that could differ across CPU architectures.
 - **Golden-seed tests** hash generator output for fixed seeds. A changed hash must be intentional.
 
