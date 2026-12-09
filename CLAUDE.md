@@ -11,12 +11,12 @@ Priorities, in order:
 
 ## Stack
 
-- **Engine:** Godot 4.7.x stable, standard build (not .NET). Pin the exact version in CI and upgrade deliberately.
+- **Engine:** Godot 4.7.x stable, standard build (not .NET). Pinned to **4.7.2** (`GODOT_VERSION` in `.github/workflows/ci.yml`, plus the local install). Upgrade deliberately: CI, local install and export templates together, then re-run golden tests.
 - **Language:** GDScript only, statically typed. Set `debug/gdscript/warnings/untyped_declaration` to Error.
   - No C#: Godot 4 C# projects cannot export to web, and the web build is a core workflow.
 - **Native code:** GDExtension (C++/Rust) only for profiled hot paths, and only after discussion. It requires custom web export templates.
 - **Out-of-engine tooling:** Node.js (TypeScript optional). Python only where a library requires it (e.g. Blender `bpy`).
-- **Dev OS:** Linux.
+- **Dev OS:** Windows 11, native (no WSL). CI runs on Linux (`ubuntu-24.04`), so scripts and tooling must work on both.
 
 ## Platform targets
 
@@ -38,7 +38,9 @@ Rules that follow:
 - Commit `export_presets.cfg`. Credentials live in `.godot/`, which is gitignored.
 - **Git LFS** for large binaries (audio, `.glb`, `.blend`, large textures). Small authored bitmaps (rooms, motifs, palettes) stay in plain git: they are source data and must stay readable.
 - Never commit anything a generator can rebuild. Generated output goes to gitignored cache/build directories.
-- Non-Godot directories (`tools/`, `build/`) contain a `.gdignore` so Godot doesn't import them.
+- Non-Godot directories (`tools/`, `build/`, `docs/`) contain a `.gdignore` so Godot doesn't import them.
+- Line endings are LF everywhere (`.gitattributes` overrides `core.autocrlf`), so hashed inputs match across OSes.
+- Commit the `.import` and `.uid` files Godot creates next to assets and scripts.
 
 Proposed layout (adjust as it settles):
 
@@ -55,20 +57,37 @@ src/
 data/          .tres definitions (rooms, items, materials, dyes, regions)
 content/       hand-authored source bitmaps (rooms, motifs, palettes)
 assets/        imported binary assets (LFS)
-tests/
+tests/         headless tests (run_tests.gd, test_case.gd, unit/)
 tools/         Node tooling (.gdignore)
+docs/          design docs moved out of this file (.gdignore)
 build/         export output (gitignored)
 ```
 
 ## Commands
 
-<!-- TODO: fill in as tooling lands -->
+Godot is installed in `%LOCALAPPDATA%\Programs\Godot` (on the user PATH) as two executables:
+- `godot`: the GUI build, for the editor or running the game interactively.
+- `godot_console`: the console wrapper. Use it for **every scripted/headless command** on Windows. PowerShell doesn't wait for the GUI build or get its exit code.
+
+CI on Linux calls the same commands with `godot`.
+
+- Editor: `godot -e --path .`
 - Run: `godot --path .`
 - Run one scene: `godot --path . res://path/to/scene.tscn`
-- Tests (headless): `TODO`
-- Web export: `godot --headless --path . --export-release "Web" build/web/index.html`
-- Visual check: Movie Maker mode (`--write-movie <file>.png`) renders frames to disk. It needs a display, so use `xvfb-run` when headless.
-- CI (GitHub Actions): push to `main` → headless tests → Web export → deploy to GitHub Pages.
+- Import: `godot_console --headless --path . --import`. Run before tests whenever `class_name` scripts or assets were added or renamed outside the editor. CI always imports first.
+- Tests (headless): `godot_console --headless --path . -s res://tests/run_tests.gd`. Filter with `-- --filter=<text>`. Exit code 0 means all passed.
+- Web export: `godot_console --headless --path . --export-release "Web" build/web/index.html`. Preview it with the `web-build` config in `.claude/launch.json` (serves `build/web` on port 8060).
+- Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
+- Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.
+- CI (GitHub Actions, `.github/workflows/ci.yml`): push to `main` runs import, headless tests, Web export, then deploys to GitHub Pages. PRs run everything except the deploy.
+
+### Tests
+
+Interim runner (no addon) until the framework decision is made:
+- `tests/run_tests.gd` runs every `test_*` method in `tests/**/test_*.gd`.
+- Test files `extends TestCase` (`tests/test_case.gd`), which provides `assert_true/false`, `assert_eq/ne` (type-strict) and `assert_hash` for golden-seed SHA-256 checks.
+- Any engine or script error logged during a test fails it. So does a test file that fails to parse, which includes untyped declarations.
+- `tests/unit/test_project.gd` loads every script under `src/` and the main scene, catching load-time errors in code no other test touches.
 
 ## Architecture rules
 
@@ -135,12 +154,13 @@ Move each subsection to `docs/` once it outgrows a summary.
 - Ask before adding addons, plugins or npm dependencies, or introducing GDExtension.
 - Don't decide anything listed under Open decisions on your own; flag it instead.
 - Keep commits small and focused.
+- **Git flow:** during early development, commit directly to `main` (each push deploys the web build). Once an early, somewhat playable build exists, switch to feature branches + PRs; propose the switch when that point arrives.
 <!-- TODO: import UX standards once written, e.g. @docs/ux-standards.md -->
 
 ## Open decisions
 
-- Test framework: GUT vs gdUnit4.
-- Desktop renderer: Forward+ vs Mobile. Compatibility parity is required either way.
+- Test framework: GUT vs gdUnit4. (Interim: the addon-free runner in `tests/`.)
+- Desktop renderer: Forward+ vs Mobile. Compatibility parity is required either way. (Interim: `project.godot` uses Compatibility on every platform.)
 - Mask/vertex-color channel layout for generated meshes.
 - Character vs world ownership of quest progress, fast-travel unlocks and world-gen modifiers.
 - Co-op difficulty model: party scaling, host-set world tier, or level sync.

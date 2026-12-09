@@ -1,0 +1,24 @@
+# Godot editor/import cache. Export credentials also live here.
+.godot/
+/android/
+
+# Export output. build/.gdignore stays so Godot never imports exported files.
+/build/*
+!/build/.gdignore
+
+# Generated content that a generator can rebuild.
+/cache/
+
+# Node tooling
+node_modules/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+.vscode/
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json
