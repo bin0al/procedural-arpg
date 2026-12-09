@@ -149,7 +149,7 @@ Move each subsection to `docs/` once it outgrows a summary.
   - Shared tiling detail normals. No per-asset painted textures.
 - **Dyes:**
   - Per-piece region masks (primary / secondary / accent / metal / leather).
-  - Dyes set hue/chroma in **OKLab**; lightness always comes from the baked grayscale.
+  - Dyes set hue/chroma in **OKLab**; lightness always comes from the baked grayscale. Too much chroma for the lightness is clipped (lightness and hue kept). `OkLab` (`src/gen/color/oklab.gd`) is the reference; `oklab.gdshaderinc` mirrors it for shaders. Keep them in step: `dye_sheet.tscn` shows both side by side.
   - Metal "dyes" are finish swaps (blued, blackened, gilded, etc.).
 - **Motifs/emblems** are authored as pixel art and converted to SDF textures, giving crisp decals at any scale.
 - **Inspection screen:** its own controlled lighting rig, including a reflection environment for metals. Requests high-detail generator output.
