@@ -69,7 +69,7 @@ jobs:
         run: godot --headless --path . --import
 
       - name: Run tests
-        run: godot --headless --path . -s res://tests/run_tests.gd
+        run: godot --headless --path . -s addons/gut/gut_cmdln.gd -gexit -gdisable_colors
 
       - name: Export web build
         run: |

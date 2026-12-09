@@ -57,7 +57,8 @@ src/
 data/          .tres definitions (rooms, items, materials, dyes, regions)
 content/       hand-authored source bitmaps (rooms, motifs, palettes)
 assets/        imported binary assets (LFS)
-tests/         headless tests (run_tests.gd, test_case.gd, unit/)
+tests/         GUT tests (unit/, support/ helpers)
+addons/        vendored addons (GUT)
 tools/         Node tooling (.gdignore)
 docs/          design docs moved out of this file (.gdignore)
 build/         export output (gitignored)
@@ -75,7 +76,7 @@ CI on Linux calls the same commands with `godot`.
 - Run: `godot --path .`
 - Run one scene: `godot --path . res://path/to/scene.tscn`
 - Import: `godot_console --headless --path . --import`. Run before tests whenever `class_name` scripts or assets were added or renamed outside the editor. CI always imports first.
-- Tests (headless): `godot_console --headless --path . -s res://tests/run_tests.gd`. Filter with `-- --filter=<text>`. Exit code 0 means all passed.
+- Tests (headless, GUT): `godot_console --headless --path . -s addons/gut/gut_cmdln.gd -gexit`. Exit code 0 means all passed. Run one file with `-gselect=<file name>` and one test with `-gunit_test_name=<text>`. Config lives in `.gutconfig.json`.
 - Web export: `godot_console --headless --path . --export-release "Web" build/web/index.html`. Preview it with the `web-build` config in `.claude/launch.json` (serves `build/web` on port 8060).
 - Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
 - Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.
@@ -83,11 +84,12 @@ CI on Linux calls the same commands with `godot`.
 
 ### Tests
 
-Interim runner (no addon) until the framework decision is made:
-- `tests/run_tests.gd` runs every `test_*` method in `tests/**/test_*.gd`.
-- Test files `extends TestCase` (`tests/test_case.gd`), which provides `assert_true/false`, `assert_eq/ne` (type-strict) and `assert_hash` for golden-seed SHA-256 checks.
-- Any engine or script error logged during a test fails it. So does a test file that fails to parse, which includes untyped declarations.
-- `tests/unit/test_project.gd` loads every script under `src/` and the main scene, catching load-time errors in code no other test touches.
+GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests can also run from the GUT panel). Upgrade it deliberately, like the engine.
+- Test files are `tests/**/test_*.gd` and `extends GutTest`.
+- Any engine error or `push_error` logged during a test fails it (GUT's `failure_error_types`).
+- GUT only *warns* and skips a test file that fails to parse. `tests/unit/test_project.gd` compiles every script under `src/` and `tests/` so that case still fails the run, along with load-time errors in code no other test touches.
+- Golden-seed checks: `Golden.sha256_hex(bytes)` / `Golden.image_hex(image)` (`tests/support/golden.gd`) compared with `assert_eq` against a recorded hash.
+- Godot excludes `addons/` from GDScript warnings by default, so GUT's untyped code doesn't trip the untyped-declaration error. Our own code must stay outside `addons/`.
 
 ## Architecture rules
 
@@ -159,7 +161,6 @@ Move each subsection to `docs/` once it outgrows a summary.
 
 ## Open decisions
 
-- Test framework: GUT vs gdUnit4. (Interim: the addon-free runner in `tests/`.)
 - Desktop renderer: Forward+ vs Mobile. Compatibility parity is required either way. (Interim: `project.godot` uses Compatibility on every platform.)
 - Mask/vertex-color channel layout for generated meshes.
 - Character vs world ownership of quest progress, fast-travel unlocks and world-gen modifiers.
