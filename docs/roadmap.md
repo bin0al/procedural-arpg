@@ -1,0 +1,208 @@
+# Roadmap
+
+The path from today to M1, the engine-core branch point, and the branches that follow it. Not a schedule: it shows what depends on what.
+
+## Phases
+
+1. **Engine core (now → M1).** Build every core system end to end with placeholder content. Commit directly to `main`; each push deploys the web build.
+2. **Branches (after M1).** Focused work on one aspect at a time (a biome, audio, transmog), on feature branches with PRs, several in flight at once. See Q2.
+
+## M1: engine core (branch point)
+
+M1 is reached when all of this works, with capsules, placeholder rooms and placeholder sounds, on desktop (and on web, without online play):
+
+- [ ] A host starts a session; a second machine joins it with a code; a second local player joins on either machine by pressing a button.
+- [ ] The session generates a region from placeholder room bitmaps and builds it in 3D. All machines see the same region from the same seed.
+- [ ] Players fight placeholder enemies with class 1's kit, and combat has its intended weight (hit-pause, wind-up, follow-through).
+- [ ] Enemies drop generated gear. Players pick it up, equip it, and see it on their character. Gear can be inspected up close.
+- [ ] Players gain XP and levels.
+- [ ] Players travel between two regions through a load screen, together.
+- [ ] One test modifier changes generation end to end.
+- [ ] Characters and worlds save and load separately; a character can join a different world.
+- [ ] Basic sounds play for hits, footsteps and UI.
+- [ ] Every menu needed for the above is navigable by gamepad.
+- [ ] The art style has been chosen (Q5) and the pipelines produce it.
+
+## Dependency graph
+
+Legend: gray = done, purple = design work (`D`), amber hexagon = open decision (`Q`, see [decisions.md](decisions.md)), teal = engineering (`E`), coral = milestone or branch.
+
+```mermaid
+flowchart TD
+  F0["Foundations ✓<br/>seeds, contact sheets, input,<br/>CI, OKLab dyes, pixel SDF"]:::done
+
+  D1["D1 Combat brief"]:::design
+  D2["D2 Room authoring spec"]:::design
+  D4["D4 Stats, items,<br/>co-op rules"]:::design
+  D5["D5 Progression basics"]:::design
+  D6["D6 Item set 1 rulebook"]:::design
+  D8["D8 UI and session flows"]:::design
+
+  Q4{{"Q4 Character vs<br/>world ownership"}}:::decision
+  Q5{{"Q5 Art style"}}:::decision
+  Q6{{"Q6 Mesh mask channels"}}:::decision
+  Q11{{"Q11 Transport mix"}}:::decision
+  Q16{{"Q16 Mixed-session camera"}}:::decision
+
+  E1["E1 Combat prototype"]:::eng
+  E2["E2 Transport spike"]:::eng
+  E3["E3 Game state core"]:::eng
+  E4["E4 Sessions and joining"]:::eng
+  E5["E5 Mapgen layout"]:::eng
+  E6["E6 World realization"]:::eng
+  E7["E7 Enemies and AI"]:::eng
+  E8["E8 Style test"]:::eng
+  E9["E9 Body, skeleton,<br/>animation"]:::eng
+  E10["E10 Gear generator,<br/>inspection view"]:::eng
+  E11["E11 Loot and inventory"]:::eng
+  E12["E12 Saves"]:::eng
+  E13["E13 Regions and travel"]:::eng
+  E14["E14 Modifier hook"]:::eng
+  E15["E15 Basic audio"]:::eng
+  E16["E16 UI shell"]:::eng
+  E17["E17 XP and levels"]:::eng
+
+  M1(["M1 Engine core:<br/>branch point"]):::ms
+
+  F0 --> E1
+  D1 --> E1
+  F0 --> E5
+  D2 --> E5
+  F0 --> E10
+  E1 --> E3
+  E2 --> E3
+  E2 --> Q11
+  E3 --> E4
+  D8 --> E4
+  Q16 --> E4
+  D8 --> E16
+  E1 --> E7
+  E3 --> E7
+  E6 --> E7
+  D1 --> E7
+  E5 --> E6
+  E6 --> E8
+  E8 --> Q5
+  Q5 --> E9
+  Q5 --> E10
+  E9 --> E10
+  Q6 --> E10
+  D6 --> E10
+  E3 --> E11
+  D4 --> E11
+  D8 --> E11
+  E10 --> E11
+  E3 --> E12
+  Q4 --> E12
+  E4 --> E13
+  E6 --> E13
+  E5 --> E14
+  E1 --> E15
+  E3 --> E17
+  D4 --> E17
+  D5 --> E17
+
+  E4 --> M1
+  E7 --> M1
+  E11 --> M1
+  E12 --> M1
+  E13 --> M1
+  E14 --> M1
+  E15 --> M1
+  E16 --> M1
+  E17 --> M1
+
+  subgraph POST["After M1: parallel branches"]
+    B1(["Vertical slice:<br/>biome 1, 3 enemies + boss"]):::ms
+    B2(["Browser online<br/>(dev mode)"]):::ms
+    B3(["Transmog and dye UI"]):::ms
+    B4(["Full audio and music"]):::ms
+    B5(["Skill trees"]):::ms
+    B6(["World shaping"]):::ms
+    B7(["Co-op balance"]):::ms
+    B8(["Economy and crafting"]):::ms
+    B9(["Quests and story"]):::ms
+  end
+
+  M1 --> POST
+  D3["D3 Biome 1 content"]:::design
+  D7["D7 Generation<br/>influence v1"]:::design
+  Q3{{"Q3 Co-op difficulty"}}:::decision
+  Q13{{"Q13 Transmog granularity"}}:::decision
+  Q14{{"Q14 Setting and lore"}}:::decision
+  Q5 --> D3
+  D3 --> B1
+  Q11 --> B2
+  Q13 --> B3
+  D7 --> B6
+  Q3 --> B7
+  Q14 --> B9
+
+  classDef done fill:#F1EFE8,stroke:#5F5E5A,color:#444441
+  classDef design fill:#EEEDFE,stroke:#534AB7,color:#3C3489
+  classDef decision fill:#FAEEDA,stroke:#854F0B,color:#633806
+  classDef eng fill:#E1F5EE,stroke:#0F6E56,color:#085041
+  classDef ms fill:#FAECE7,stroke:#993C1D,color:#712B13
+```
+
+## Work items
+
+### Design work (owner: Travis, with Claude drafting where noted)
+
+Ordered by what they unblock. The top of this list is the next design work to do.
+
+| ID | Work | Unblocks | Doc |
+|---|---|---|---|
+| D1 | **Combat brief**: feel targets (wind-up and hit-pause ranges, reference clips), class 1's 3–4 abilities, 3 enemy behaviours. | E1, E7 | [combat.md](systems/combat.md), `content/classes/` |
+| D2 | **Room authoring spec**: what a room bitmap can express (floor, walls, height, connector keys, spawn and prop markers, sealed connectors). Claude drafts the pixel legend; Travis decides what's expressible. Includes a few sample rooms. | E5 | [mapgen.md](systems/mapgen.md) |
+| D8 | **UI and session flows**: how players host, join by code, join locally, leave and rejoin; HUD; inventory. Answers Q16 with it. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
+| D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op. | E11, E17 | [items-loot.md](systems/items-loot.md) |
+| D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
+| D5 | **Progression basics**: XP curve, what a level gives. Skill trees wait for their branch. | E17 | [progression.md](systems/progression.md) |
+| D3 | **Biome 1 content**: room set, mob pool, boss, region definition (Beginner Forest). After Q5. | Vertical slice | `content/biomes/` |
+| D7 | **Generation influence v1**: one NPC, item or skill that steers generation. | World-shaping branch | [world-shaping.md](systems/world-shaping.md) |
+
+### Engineering (owner: Claude)
+
+| ID | Work | Notes |
+|---|---|---|
+| E1 | Combat prototype: capsules, camera, movement, one class kit, hit-pause | Throwaway where needed; proves feel before architecture hardens. |
+| E2 | Transport spike: two desktop instances over ENet, plus a browser over WebRTC with signaling on a local server | Answers Q11. Throwaway. |
+| E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
+| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
+| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. |
+| E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
+| E7 | Enemies and AI: three placeholder behaviours | |
+| E8 | Style test: one room in 2–3 candidate styles, side by side | Feeds Q5. |
+| E9 | Base body, skeleton, animation pipeline (stock library retargeting) | |
+| E10 | Gear generator: layered armour, materials, weathering masks, dyes on meshes, motifs; basic inspection view | Builds on OKLab and PixelSdf. |
+| E11 | Loot and inventory: drops, pickup, equip, transfers that fail toward duplication | |
+| E12 | Saves: character and world saves (seeds + modifiers + deltas) | |
+| E13 | Regions and travel: load screens, exit zones, moving the party between regions | |
+| E14 | Modifier hook: one test modifier end to end through generation | |
+| E15 | Basic audio: layered samples with randomised pitch and variant | |
+| E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
+| E17 | XP and levels | |
+
+### Branches after M1
+
+| Branch | Needs | Notes |
+|---|---|---|
+| Browser online (dev mode) | Q11 | First branch: target relatively early (Q7). Includes estimating VPS load (signaling and relay) by active player count, to judge whether it can safely serve a small community. |
+| Vertical slice | D3, Q5 | One biome, one class, three enemies and a boss, about 15 minutes, networked co-op. |
+| Transmog and dye UI | Q13 | |
+| Full audio and music | | Adaptive stems, richer sound design. |
+| Skill trees | | Includes upgrades that act on the world. |
+| World shaping | D7, Q12 | Steering generation, regeneration rhythm, later player-designed layouts. |
+| Co-op balance | Q3 | |
+| Economy and crafting | | Not yet discussed. |
+| Quests and story | Q14 | Not yet discussed. |
+
+## Suggested order
+
+Two tracks run side by side before they meet:
+
+- **Combat and network track:** D1 → E1, E2 → E3 → E4, E7.
+- **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10.
+
+Then loot, saves, travel, levels and UI close out M1.

@@ -116,7 +116,7 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 - Game state changes only through a small set of command functions. Presentation (nodes, VFX, UI) reacts via signals and never mutates state.
 - Saves store **seeds + modifiers + deltas** (player-made changes), never generated content.
 - **Character data** (gear, XP, stats) and **world data** (region seeds, modifiers, world progress) are separate saves. Characters are portable between worlds.
-- Multiplayer v1: local shared-screen co-op (online via Steam Remote Play Together). Later online play is host-authoritative, with transport behind an interface (ENet / Steam / EOS / console services).
+- Multiplayer is **online-first and host-authoritative from the start**, independent of Steam. Single-player is a hosted session nobody has joined (one code path). Transport sits behind an interface (ENet / WebRTC / Steam / EOS / console services); game code uses Godot's `MultiplayerAPI`, never a specific peer type.
 - Friends-only, so no anti-cheat. Item transfers interrupted mid-way (disconnects) must **fail toward duplication, never deletion**.
 
 ### Input
@@ -124,51 +124,24 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 - Controller-first: every UI screen must be fully navigable by gamepad focus. KB+M is supported for one local player.
 - Read gameplay input per player, never from the global `Input` singleton. `LocalPlayers` (`src/input/`) owns the device→player slots and per-player action state. `LocalInputRouter` feeds it in-game and emits `unclaimed_input` for join prompts. A disconnected controller's player keeps their slot and gets it back when the same controller (GUID) reconnects.
 
-## Core systems (technical summary)
+## Docs
 
-Move each subsection to `docs/` once it outgrows a summary.
-
-### Map generation
-- Rooms are bitmaps of arbitrary size. Transparent pixels are ignored by every rule, so rooms can nest inside another room's void. There is no global grid.
-- **Connectors** are keyed pixel patterns. A valid join overlays identical patterns into one shared seam. Keys must match exactly.
-- **Collision** is pixel-exact (bounding boxes are irrelevant). Only connector pixels may overlap.
-- **Spine connector types:** a room containing a spine-type connector may only be placed by attaching through that type. This guarantees continuous roads, rivers and walls. Each spine grows from a single root.
-- **Order:** paths between exit zones (growth steered toward unmet zones) → side branches → loop closing.
-- **Exit zones:** exit rooms must land inside designated zones. Only relative positions matter, since regions are separated by load screens.
-- **Repair:** on failure, remove the whole branch (subtree) near the failure and regrow. After N attempts, regenerate the region. Attempt seeds are derived from the main seed.
-- **Generated corridors:** pathfind through empty pixels with clearance, use a straight segment perpendicular to each connector, smooth the path, and stamp the endpoint keys. Both ends must use the same key type.
-- Room **layout** (bitmap) is separate from **theme** (materials, props, mob pool, lighting), so layouts are reusable across regions.
-- World structure: a fixed, hand-authored layout of towns and landmarks, with generated regions (wilds, dungeons) between them.
-
-### Characters & equipment rendering
-- One shared base body + skeleton. All equipment fits it.
-- Armor is a layer stack per slot. Rigid pieces attach to bones; soft layers are skinned shells derived from the body.
-- **Materials over textures:**
-  - A material library defines how each material reflects light and how it weathers.
-  - Generators bake masks (cavity, edges/curvature, AO), likely into vertex colors.
-  - Shared tiling detail normals. No per-asset painted textures.
-- **Dyes:**
-  - Per-piece region masks (primary / secondary / accent / metal / leather).
-  - Dyes set hue/chroma in **OKLab**; lightness always comes from the baked grayscale. Too much chroma for the lightness is clipped (lightness and hue kept). `OkLab` (`src/gen/color/oklab.gd`) is the reference; `oklab.gdshaderinc` mirrors it for shaders. Keep them in step: `dye_sheet.tscn` shows both side by side.
-  - Metal "dyes" are finish swaps (blued, blackened, gilded, etc.).
-- **Motifs/emblems** are authored as pixel art and converted to SDF textures, giving crisp decals at any scale. `PixelSdf` (`src/gen/sdf/`) does the conversion with an exact, integer distance transform (golden-tested). Its `scale` (texels per art pixel) is the detail level: about 7 ms at scale 4 and about 110 ms at scale 16 for 16×16 art. Use `sdf_preview.gdshader` to see how to draw a field. Single-channel for now; multi-colour emblems would need one field per colour region.
-- **Inspection screen:** its own controlled lighting rig, including a reflection environment for metals. Requests high-detail generator output.
-- World palette grading (post-process) excludes characters and gameplay-critical elements. Those keep a reserved readability channel (rim light/outline).
+Design and system-specific technical rules live in `docs/` ([index](docs/README.md)). Read only what the task touches:
+- **Before working on a system**, read its `docs/systems/<system>.md` (combat, multiplayer, mapgen, world, world-shaping, items-loot, gear-rendering, characters-animation, progression, persistence, ui, art-direction, audio).
+- **Choosing what to work on next:** `docs/roadmap.md` (dependency graph, M1 checklist, work-item IDs).
+- **Any decision:** `docs/decisions.md`. Decisions have `Q` IDs and live only there; other docs cite the ID.
+- Keep docs current: when a decision is made, update decisions.md, then the docs that cite it; when a roadmap item finishes, mark it done in the graph.
 
 ## Working conventions for Claude
 
 - Edit text files directly. Prefer Godot's CLI over the editor GUI.
 - After code changes, run headless tests. After visual or generator changes, render the relevant contact sheet and look at it.
 - Ask before adding addons, plugins or npm dependencies, or introducing GDExtension.
-- Don't decide anything listed under Open decisions on your own; flag it instead.
+- Don't decide anything marked *Open* or listed as open in `docs/decisions.md` on your own; flag it instead.
 - Keep commits small and focused.
-- **Git flow:** during early development, commit directly to `main` (each push deploys the web build). Once an early, somewhat playable build exists, switch to feature branches + PRs; propose the switch when that point arrives.
+- **Git flow:** until milestone M1 (engine core, see `docs/roadmap.md`), commit directly to `main` (each push deploys the web build). From M1 on, use feature branches + PRs; propose the switch when the M1 checklist is complete.
 <!-- TODO: import UX standards once written, e.g. @docs/ux-standards.md -->
 
 ## Open decisions
 
-- Desktop renderer: Forward+ vs Mobile. Compatibility parity is required either way. (Interim: `project.godot` uses Compatibility on every platform.)
-- Mask/vertex-color channel layout for generated meshes.
-- Character vs world ownership of quest progress, fast-travel unlocks and world-gen modifiers.
-- Co-op difficulty model: party scaling, host-set world tier, or level sync.
-- Offline bake path, if ever needed: Blender headless vs Node (manifold-3d + glTF-Transform).
+See `docs/decisions.md`.
