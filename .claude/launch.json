@@ -6,6 +6,18 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "8060", "--bind", "127.0.0.1", "--directory", "build/web"],
       "port": 8060
+    },
+    {
+      "name": "web-spike",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8061", "--bind", "127.0.0.1", "--directory", "build/web-spike"],
+      "port": 8061
+    },
+    {
+      "name": "signaling",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/signaling/server.mjs", "--port=24600"],
+      "port": 24600
     }
   ]
 }

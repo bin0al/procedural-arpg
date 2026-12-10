@@ -12,6 +12,7 @@ config_version=5
 
 config/name="Procedural ARPG"
 run/main_scene="res://src/combat/arena/combat_arena.tscn"
+run/main_scene.transport_spike="res://src/dev/transport_spike/transport_spike.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 

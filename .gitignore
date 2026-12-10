@@ -22,3 +22,7 @@ desktop.ini
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# webrtc-native GDExtension for the E2 transport spike (desktop WebRTC). Not committed
+# while Q11 is open; docs/systems/multiplayer.md says how to fetch it.
+/addons/webrtc_native/
