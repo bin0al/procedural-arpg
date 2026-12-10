@@ -14,6 +14,8 @@ var device: int
 ## Joypad GUID, used to give a reconnected controller back to its player.
 var device_guid: String
 var connected: bool = true
+## Last pointer position in viewport pixels (keyboard+mouse only), for aiming.
+var pointer_position: Vector2 = Vector2.ZERO
 
 var _strengths: Dictionary[StringName, float] = {}
 

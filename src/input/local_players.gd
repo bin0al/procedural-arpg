@@ -120,6 +120,9 @@ func handle_event(event: InputEvent) -> PlayerInput:
 	var player: PlayerInput = player_for_device(device_of(event))
 	if player == null:
 		return null
+	var mouse: InputEventMouse = event as InputEventMouse
+	if mouse != null:
+		player.pointer_position = mouse.position
 	var motion: InputEventJoypadMotion = event as InputEventJoypadMotion
 	if motion != null:
 		for action: StringName in _axis_actions.get(motion.axis, []):
