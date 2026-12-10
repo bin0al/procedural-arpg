@@ -4,7 +4,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 ## Dependencies
 
-- Needs: E1 (combat prototype informs the state model), E2 (transport spike, done), Q11 (transport mix), D8 (session flows), Q16 (camera).
+- Needs: E1 (combat prototype informs the state model), E2 (transport spike, done), Q11 (transport mix, settled), D8 (session flows), Q16 (camera).
 - Unlocks: E3 (game state core), E4 (sessions and joining), and everything that syncs.
 
 ## Design
@@ -22,7 +22,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 - **Desktop:** direct links. The game opens a port automatically (UPnP), and the join code carries the host's address plus a password. NAT traversal for friends who can't connect directly comes later. *Leaning.*
 - **Browser:** publicly single-player and local co-op only. Online play is behind a developer mode, using WebRTC with signaling (and a relay if needed) on a small self-hosted VPS. *Settled* (Q7).
-- How desktop and browser players meet in one session is Q11. The transport spike (E2) found that every option works; findings and a recommendation are under Technical.
+- **Mixed sessions:** desktop players link over ENet and browsers over WebRTC. A desktop host can take both at once, so browser players can join a desktop-hosted session. Desktop play never needs the VPS; only browser players do. *Settled* (Q11).
 
 ### Balance
 
@@ -33,7 +33,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 - **Host-authoritative.** The host owns game state. Clients send commands; the host validates and applies them and replicates the results.
 - **One code path.** Single-player is a hosted session nobody has joined. *Leaning.*
-- **Transport behind an interface.** Game code uses Godot's `MultiplayerAPI` and never a specific peer type. Candidates: ENet (desktop direct), WebRTC (browser), Steam, EOS, console services. Platform-specific pieces live in `src/platform/`.
+- **Transport behind an interface.** Game code uses Godot's `MultiplayerAPI` and never a specific peer type. ENet for desktop links and WebRTC for browsers, merged on a desktop host by `MultiplexPeer` (Q11); Steam, EOS or console services can join as more sub-peers later. Platform-specific pieces live in `src/platform/`.
 - **Seeds, not content.** Generated maps are rebuilt on every peer from seed and modifiers, so determinism (golden tests) is a multiplayer guarantee, not only a testing one.
 - **Item transfers** interrupted mid-way (disconnects) fail toward duplication, never deletion. Friends-only, so no anti-cheat.
 - **Players.** A player is one input device plus one character, identified by (peer, local slot). No "player 1" singletons or hardcoded device IDs.
@@ -102,7 +102,9 @@ No STUN server was needed on localhost.
 - **B. WebRTC everywhere.** One transport, and STUN/TURN gives desktop NAT traversal without UPnP. But every online session depends on the signaling server, which makes the VPS critical for all multiplayer (Q7 says it shouldn't be). Desktop always needs the GDExtension, and a console port would need WebRTC too.
 - **C. ENet for desktop, WebRTC for browsers, no mixing.** No GDExtension at all, but desktop and browser players can't share a session, which works against Q8.
 
-**Recommendation (for the user to decide): A.** It keeps desktop play serverless, as Q7 wants. Mixing proved cheap, and the same interface takes Steam, EOS or console peers later as more `MultiplexPeer` sub-peers. A side benefit: once desktop builds ship webrtc-native, E4 can use WebRTC with the VPS's STUN/TURN as its fallback for friends who can't connect directly, instead of building NAT punching for ENet. The cost is two transports to keep tested, and webrtc-native in the desktop builds (LFS or a CI fetch).
+**Decision: A** (Q11, settled 2026-12-10). It keeps desktop play serverless and the VPS limited to browser play. Mixing proved cheap, and the same interface takes Steam, EOS or console peers later as more `MultiplexPeer` sub-peers. The cost is two transports to keep tested, and webrtc-native in the desktop builds (LFS or a CI fetch, still open).
+
+*Proposed, for E4 to weigh:* once desktop builds ship webrtc-native, E4 could use WebRTC with the VPS's STUN/TURN as its fallback for friends who can't connect directly. That would put those desktop players on the VPS, against Q11's reason, so a serverless fallback should be looked at first.
 
 **Rerunning it**
 
@@ -114,5 +116,4 @@ No STUN server was needed on localhost.
 ## Open questions
 
 - Q3: co-op difficulty model.
-- Q11: transport mix for desktop and browser.
 - Q16: camera framing in mixed sessions.

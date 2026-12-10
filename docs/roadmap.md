@@ -41,7 +41,7 @@ flowchart TD
   Q4{{"Q4 Character vs<br/>world ownership"}}:::decision
   Q5{{"Q5 Art style"}}:::decision
   Q6{{"Q6 Mesh mask channels"}}:::decision
-  Q11{{"Q11 Transport mix"}}:::decision
+  Q11{{"Q11 Transport mix ✓"}}:::done
   Q16{{"Q16 Mixed-session camera"}}:::decision
 
   E1["E1 Combat prototype ✓"]:::done
@@ -192,14 +192,14 @@ Done:
 
 | ID | Work | Finished | Notes |
 |---|---|---|---|
-| E2 | Transport spike: desktop over ENet, desktop and browser over WebRTC with a local Node signaling server, and one host taking both through `MultiplexPeer`. | 2026-12-10 | Findings and a recommendation for Q11 in [multiplayer.md](systems/multiplayer.md#transport-spike-e2). The spike scene (`src/dev/transport_spike/`) is throwaway; `src/platform/net/` and `tools/signaling/` are a starting point for E3/E4. |
+| E2 | Transport spike: desktop over ENet, desktop and browser over WebRTC with a local Node signaling server, and one host taking both through `MultiplexPeer`. | 2026-12-10 | Settled Q11 (ENet for desktop, WebRTC for browsers, desktop hosts take both). Findings in [multiplayer.md](systems/multiplayer.md#transport-spike-e2). The spike scene (`src/dev/transport_spike/`) is throwaway; `src/platform/net/` and `tools/signaling/` are a starting point for E3/E4. |
 | E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, block and parry. Playtests added aim lock, angular-remapping aim assist, a radial aim deadzone, timing bars and a wider, more top-down camera. | 2026-12-10 | The arena (`src/combat/arena/`) is the main scene. The simulation (`CombatWorld`, fighters, rules) is the starting point for E3 and E7. |
 
 ### Branches after M1
 
 | Branch | Needs | Notes |
 |---|---|---|
-| Browser online (dev mode) | Q11 | First branch: target relatively early (Q7). Includes estimating VPS load (signaling and relay) by active player count, to judge whether it can safely serve a small community. |
+| Browser online (dev mode) | Q11 ✓ | First branch: target relatively early (Q7). Desktop hosts take browser players through `MultiplexPeer`, so desktop builds ship webrtc-native (LFS or a CI fetch: Q11's open detail). Includes estimating VPS load (signaling and relay) by active player count, to judge whether it can safely serve a small community. |
 | Vertical slice | D3, Q5 | One biome, one class, three enemies and a boss, about 15 minutes, networked co-op. |
 | Transmog and dye UI | Q13 | |
 | Full audio and music | | Adaptive stems, richer sound design. |
@@ -213,7 +213,7 @@ Done:
 
 Two tracks run side by side before they meet:
 
-- **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 → E4 (after Q11), E7.
+- **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 → E4, E7.
 - **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10.
 
 Then loot, saves, travel, levels and UI close out M1.
