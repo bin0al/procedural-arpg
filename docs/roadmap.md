@@ -44,7 +44,7 @@ flowchart TD
   Q11{{"Q11 Transport mix"}}:::decision
   Q16{{"Q16 Mixed-session camera"}}:::decision
 
-  E1["E1 Combat prototype"]:::eng
+  E1["E1 Combat prototype ✓"]:::done
   E2["E2 Transport spike"]:::eng
   E3["E3 Game state core"]:::eng
   E4["E4 Sessions and joining"]:::eng
@@ -165,13 +165,12 @@ Done:
 
 | ID | Work | Finished | Doc |
 |---|---|---|---|
-| D1 | **Combat brief**: control scheme, feel targets, four test classes (Knight, Barbarian, Scholar, Ranger) and three prototype enemies. Gaps still open are tagged *Open* in combat.md and listed under "Not yet defined" in each content spec. | 2026-12-10 | [combat.md](systems/combat.md), [content/classes/](content/classes/), [content/enemies/](content/enemies/) |
+| D1 | **Combat brief**: control scheme, feel targets, four test classes (Knight, Barbarian, Scholar, Ranger) and three prototype enemies. Gaps still open are tagged *Open* in combat.md; numbers it left open got E1 placeholders in each content spec. | 2026-12-10 | [combat.md](systems/combat.md), [content/classes/](content/classes/), [content/enemies/](content/enemies/) |
 
 ### Engineering (owner: Claude)
 
 | ID | Work | Notes |
 |---|---|---|
-| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, block and parry | Throwaway where needed; proves feel before architecture hardens. First playable on 2026-12-10 (the arena is the main scene). Done once playtests have tuned the feel. |
 | E2 | Transport spike: two desktop instances over ENet, plus a browser over WebRTC with signaling on a local server | Answers Q11. Throwaway. |
 | E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
@@ -188,6 +187,12 @@ Done:
 | E15 | Basic audio: layered samples with randomised pitch and variant | |
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
 | E17 | XP and levels | |
+
+Done:
+
+| ID | Work | Finished | Notes |
+|---|---|---|---|
+| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, block and parry. Playtests added aim lock, angular-remapping aim assist, a radial aim deadzone, timing bars and a wider, more top-down camera. | 2026-12-10 | The arena (`src/combat/arena/`) is the main scene. The simulation (`CombatWorld`, fighters, rules) is the starting point for E3 and E7. |
 
 ### Branches after M1
 
@@ -207,7 +212,7 @@ Done:
 
 Two tracks run side by side before they meet:
 
-- **Combat and network track:** D1 ✓ → E1, E2 → E3 → E4, E7.
+- **Combat and network track:** D1 ✓ → E1 ✓, E2 → E3 → E4, E7.
 - **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10.
 
 Then loot, saves, travel, levels and UI close out M1.

@@ -5,7 +5,7 @@ Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, de
 ## Dependencies
 
 - Needs: D1 (combat brief), done.
-- Unlocks: E1 (combat prototype), E7 (enemies and AI), and E15 (basic audio hooks) through E1.
+- Unlocks: E1 (combat prototype, done 2026-12-10), E7 (enemies and AI), and E15 (basic audio hooks) through E1.
 - Feeds: D4 (stats model inputs, see [items-loot.md](items-loot.md)), D8 (HUD and loadout screen, see [ui.md](ui.md)).
 
 ## Design
