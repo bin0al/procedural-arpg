@@ -4,10 +4,13 @@ extends Camera3D
 ## Camera). Zooms out as players spread, up to a limit; holding players on screen and
 ## mixed-session framing (Q16) come later.
 
-@export_range(30.0, 85.0, 1.0, "suffix:°") var pitch_degrees: float = 55.0
-## About 20 m across at 16:9 with a 40° vertical field of view.
-@export var min_distance: float = 15.5
-@export var max_distance: float = 26.0
+## Closer to straight down than a classic 3/4 view, so rooms read the same whichever
+## way they're placed.
+@export_range(30.0, 85.0, 1.0, "suffix:°") var pitch_degrees: float = 68.0
+## About 31 m across at 16:9 with a 40° vertical field of view, for awareness of
+## approaching groups.
+@export var min_distance: float = 24.0
+@export var max_distance: float = 38.0
 ## Extra distance per metre of spread between players.
 @export var spread_zoom: float = 0.6
 @export var follow_rate: float = 6.0
@@ -15,7 +18,7 @@ extends Camera3D
 var targets: Array[Node3D] = []
 
 var _focus: Vector3 = Vector3.ZERO
-var _distance: float = 15.5
+var _distance: float = 24.0
 
 
 func _ready() -> void:

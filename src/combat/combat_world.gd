@@ -146,6 +146,32 @@ func explode(attacker: Fighter, team: Fighter.Team, center: Vector3, radius: flo
 
 
 ## Whether level geometry blocks the segment.
+## Flat distance from `user` along `direction` to the first opponent's body or wall,
+## up to `max_distance`. For presentation, such as the aim-lock line.
+func distance_to_first(user: Fighter, direction: Vector3, max_distance: float) -> float:
+	var best: float = max_distance
+	for target: Fighter in fighters:
+		if target.team == user.team or target.dead:
+			continue
+		var offset: Vector3 = target.global_position - user.global_position
+		offset.y = 0.0
+		var along: float = offset.dot(direction)
+		var radius_squared: float = target.body_radius * target.body_radius
+		var side_squared: float = offset.length_squared() - along * along
+		if along <= 0.0 or side_squared > radius_squared:
+			continue
+		best = minf(best, maxf(along - sqrt(radius_squared - side_squared), 0.0))
+	if is_inside_tree():
+		var from: Vector3 = user.global_position + Vector3(0.0, Fighter.AIM_HEIGHT, 0.0)
+		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, from + direction * best, Fighter.LAYER_WORLD)
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var to_wall: Vector3 = (hit["position"] as Vector3) - from
+			to_wall.y = 0.0
+			best = to_wall.length()
+	return best
+
+
 func wall_between(from: Vector3, to: Vector3) -> bool:
 	if not is_inside_tree():
 		return false

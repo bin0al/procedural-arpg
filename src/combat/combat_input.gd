@@ -10,12 +10,17 @@ const INTERACT: StringName = &"interact"
 const MAP: StringName = &"map"
 const INVENTORY: StringName = &"inventory"
 const PAUSE: StringName = &"pause"
+## Toggles aim lock: the character keeps its aim while it moves.
+const AIM_LOCK: StringName = &"aim_lock"
+## Ends aim lock if it is on.
+const AIM_UNLOCK: StringName = &"aim_unlock"
 const SKILL_SLOTS: int = 6
 const ITEM_SLOTS: int = 8
 
 ## Movement: x is screen right, y is screen down. Length 0..1.
 var move: Vector2 = Vector2.ZERO
-## Right-stick aim on the same axes; zero while the stick is centred.
+## Right-stick aim direction on the same axes, unit length; zero while the stick is
+## inside its deadzone.
 var aim: Vector2 = Vector2.ZERO
 ## Keyboard+mouse aims at a ground point, filled in by whoever owns the camera.
 var uses_pointer: bool = false

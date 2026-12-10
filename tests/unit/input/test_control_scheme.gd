@@ -98,6 +98,28 @@ func test_sticks_move_and_aim() -> void:
 	assert_false(input.uses_pointer)
 
 
+func test_aim_stick_has_a_radial_deadzone_with_hysteresis() -> void:
+	_axis(JOY_AXIS_RIGHT_X, 0.45)
+	assert_eq(scheme.read().aim, Vector2.ZERO, "inside the deadzone")
+	_axis(JOY_AXIS_RIGHT_X, 0.7)
+	assert_almost_eq(scheme.read().aim.x, 1.0, 0.001, "past it: a unit direction")
+	_axis(JOY_AXIS_RIGHT_X, 0.45)
+	assert_almost_eq(scheme.read().aim.x, 1.0, 0.001, "still aiming on the way back")
+	_axis(JOY_AXIS_RIGHT_X, -0.3)
+	assert_eq(scheme.read().aim, Vector2.ZERO, "a small overshoot past centre doesn't aim")
+	_axis(JOY_AXIS_RIGHT_X, -0.45)
+	assert_eq(scheme.read().aim, Vector2.ZERO, "re-engaging needs the full deadzone")
+
+
+func test_stick_presses_lock_and_unlock_aim() -> void:
+	_tap(JOY_BUTTON_RIGHT_STICK)
+	_tap(JOY_BUTTON_LEFT_STICK)
+	_button(JOY_BUTTON_LEFT_SHOULDER, true)
+	_tap(JOY_BUTTON_RIGHT_STICK)
+	_tap(JOY_BUTTON_LEFT_STICK)
+	assert_eq(scheme.read().commands, [CombatInput.AIM_LOCK, CombatInput.AIM_UNLOCK, CombatInput.AIM_LOCK, CombatInput.AIM_UNLOCK])
+
+
 func test_keyboard_has_direct_skill_keys_and_a_pointer() -> void:
 	var keyboard: PlayerInput = players.join(LocalPlayers.KEYBOARD_MOUSE)
 	var keys: ControlScheme = ControlScheme.new(keyboard)

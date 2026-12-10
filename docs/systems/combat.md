@@ -12,7 +12,8 @@ Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, de
 
 ### Camera
 
-- Fixed 3/4 top-down camera at roughly the distance of the PS2-era references. *Leaning.*
+- **Fixed camera, closer to straight down than a classic 3/4 view,** so room layouts read the same whichever way they're placed. *Settled.* E1 uses a 68° pitch. *Leaning.*
+- **Pulled out for awareness,** so players see approaching groups before they arrive and several local players have room. E1 shows about 31 m across at its closest and zooms out to about 38 m away as players spread. *Leaning.*
 - **One camera band:** assets only need to read from one range of angles, so detail goes on tops and silhouettes. *Leaning.*
 - **Occlusion:** tree canopies and walls near players fade or cut away. Trees hit this first, so solve it early. *Proposed.*
 - **Shared screen:** in local co-op, one camera frames every local player, and players are held within the screen as in Dark Alliance. *Proposed.* How this works in mixed local and online sessions is Q16.
@@ -36,6 +37,8 @@ The default mapping, in Xbox layout. *Settled* as the default. Players will be a
 | D-pad | Default items: up health potion, left magic potion, down and right not yet chosen | The player's assigned items |
 | Start | Inventory and skills | |
 | Select | Pause and settings | |
+| R3 (right stick press) | Aim lock on or off | |
+| L3 (left stick press) | Aim lock off | |
 | Guide (Xbox) button | Never bound. Platform overlays such as Steam Big Picture own it. | |
 
 - While the modifier is held, the HUD shows that it is held and swaps its skill and item icons to the modified set ([ui.md](ui.md)). *Settled.*
@@ -46,6 +49,9 @@ The default mapping, in Xbox layout. *Settled* as the default. Players will be a
   - 1, 2, E and M are the X, Y, A and B buttons (skill 1, skill 2, interact, map; skills 3–6 with Shift). Keys 3–6 also cast skills 3–6 directly.
   - R, F, C and V are D-pad up, left, down and right. Tab is Start, Esc is Select.
 - **Facing:** the character faces its movement direction. Using the right stick turns it away from that to aim. *Settled.* Weapons and skills may later add their own auto-aim, which is a lever to balance around. *Proposed.*
+- **Aim stick deadzone:** wide and radial, so letting go of the stick returns to neutral without a flick the other way. Aiming starts past half tilt and stops below 0.4. *Settled;* the values are *Leaning.*
+- **Aim lock:** pressing R3 locks the aim, so moving no longer turns the character. It keeps its last aim, which frees the right thumb for skills while kiting. The right stick still re-aims while locked. R3 again or L3 ends it. A faint line from the player's ring shows the locked aim, up to the first enemy or fading out past about 5–10 m. *Settled.*
+- **Aim assist** by angular remapping, never by sticking to targets: around each enemy in range, a band of stick angles is bent towards it, so aiming near an enemy points at it, while every direction stays reachable and the aim never jumps. It applies to right-stick aim, locked or not, so a locked aim makes small corrections while kiting. Movement facing and the mouse get none. *Settled.* E1 values: enemies within 18 m, windows of 8–20° each side depending on distance, an inner half of the window aiming at its inner quarter, and no assist through walls. *Leaning.*
 - **Two-handing:** what it changes is not yet defined. One reading: it empties the offhand, so the weapon's own secondary function becomes available. *Open.*
 
 ### Weapon functions
@@ -93,7 +99,8 @@ Starting values for the average character. *Leaning:* tune in E1.
 - **Speed** on classes and items means movement speed only. Weapon timings are set per weapon. Some later stats may change both. *Settled.*
 - **Hit-stop** scales with weapon weight (about 0.06 s for scimitars, 0.15 s for the greataxe), happens once per swing however many enemies it hits, and freezes only the attacker and its targets. *Leaning.*
 - **Parry windows by weapon:** about 0.2 s on the Knight's medium shield and 0.3 s on scimitars, wide enough that parrying doesn't feel like a big risk on parry-oriented weapons. *Leaning.*
-- **Run speed** was a ballpark in horizontal screen widths. E1 stores it in metres per second (6 m/s with a camera that shows about 20 m across) so camera zoom doesn't change it. *Leaning.*
+- **Run speed** was a ballpark in horizontal screen widths. E1 stores it in metres per second (6 m/s) so camera zoom doesn't change it. With the camera pulled out to about 31 m across, that is now about 0.2 screen widths per second, slower on screen than the brief's 0.3. *Leaning.*
+- **Timing bars (stopgap):** until there are animations, a bar over each fighter fills through its wind-up (amber for players, red-orange for enemies) and recovery (slate) and disappears when full. *Settled* as a stopgap.
 - **Reference clips:** none; the timing numbers stand in for them.
 
 ### Classes and abilities

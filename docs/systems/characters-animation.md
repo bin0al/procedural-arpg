@@ -18,7 +18,7 @@ The shared base body, its skeleton, and how characters and enemies get animated.
 ## Technical
 
 - One shared base body and skeleton; all equipment fits it (see [gear-rendering.md](gear-rendering.md)).
-- Animation must read well with combat weight: wind-up, hit-pause, follow-through (see [combat.md](combat.md)).
+- Animation must read well with combat weight: wind-up, hit-pause, follow-through (see [combat.md](combat.md)). Until it exists, E1's timing bars show wind-up and recovery; animation has to make those phases at least as readable before the bars go.
 
 ## Open questions
 

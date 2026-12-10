@@ -199,7 +199,7 @@ func _on_hit_landed(result: HitResult) -> void:
 	# Spread numbers that land together; presentation only, so no seeded stream needed.
 	_number_count += 1
 	var spread: Vector3 = Vector3(0.35 * sin(_number_count * 2.4), 0.15 * cos(_number_count * 1.7), 0.0)
-	number.global_position = result.target.global_position + Vector3(0.0, result.target.body_height + 0.4, 0.0) + spread
+	number.global_position = result.target.global_position + Vector3(0.0, result.target.body_height + 0.9, 0.0) + spread
 
 
 func _on_exploded(center: Vector3, radius: float) -> void:
@@ -258,8 +258,11 @@ func _build_pillars() -> void:
 
 
 ## The demo bot: walk to the nearest enemy and hold attack; block a Stoic Soul's swing.
+## It keeps aim lock on, so the aim line shows.
 func _demo_input(fighter: PlayerFighter) -> CombatInput:
 	var input: CombatInput = CombatInput.new()
+	if not fighter.aim_locked and not fighter.dead:
+		input.commands.append(CombatInput.AIM_LOCK)
 	var target: Fighter = _world.closest_opponent(fighter, 80.0)
 	if target == null or fighter.dead:
 		return input

@@ -8,10 +8,10 @@ extends Fighter
 ## wind-up after the first; tapping pays the wind-up every time. Recovery delays every
 ## other action, so presses made during it wait in a short buffer. Blocking stops
 ## attacks and skills. The character faces where it moves unless the right stick (or the
-## mouse, while acting) aims.
+## mouse, while acting) aims, or aim lock holds its aim. Stick aim, locked or not, gets
+## AimAssist; the mouse is precise enough without it.
 
-## Metres per second for the average character: about 0.3 screen widths per second
-## with the camera showing about 20 m across.
+## Metres per second for the average character.
 const BASE_MOVE_SPEED: float = 6.0
 ## How long a press waits for the character to be free.
 const COMMAND_BUFFER_TIME: float = 0.4
@@ -34,6 +34,17 @@ var _loaded: Array[bool] = []
 ## The button that started the current action, and whether it stayed held since.
 var _action_button: StringName = &""
 var _held_since_start: bool = false
+## Aim lock (R3): the character keeps aiming at `locked_aim` while it moves, for
+## kiting. The right stick still re-aims it; R3 again or L3 ends it.
+var aim_locked: bool = false
+## The locked aim before assist: where the stick last pointed, or the facing when the
+## lock began.
+var locked_aim: Vector3 = Vector3.FORWARD
+## The direction most recently wanted before assist, so locking doesn't bake the
+## assist's bend into the locked aim.
+var _raw_facing: Vector3 = Vector3.ZERO
+var _assist_angles: PackedFloat64Array = PackedFloat64Array()
+var _assist_windows: PackedFloat64Array = PackedFloat64Array()
 
 
 func setup(def: PlayerClassDef, slot: int) -> void:
@@ -68,14 +79,26 @@ func revive(at: Vector3) -> void:
 	for weapon: WeaponSet in class_def.weapon_sets:
 		_loaded.append(weapon.starts_loaded)
 	_buffered = &""
+	aim_locked = false
+	_raw_facing = Vector3.ZERO
 
 
 func apply_input(input: CombatInput) -> void:
 	_input = input
 	for command: StringName in input.commands:
-		if command == CombatInput.SWAP_WEAPON or CombatInput.skill_slot(command) > 0 or CombatInput.item_slot(command) > 0:
+		if command == CombatInput.AIM_LOCK:
+			set_aim_locked(not aim_locked)
+		elif command == CombatInput.AIM_UNLOCK:
+			set_aim_locked(false)
+		elif command == CombatInput.SWAP_WEAPON or CombatInput.skill_slot(command) > 0 or CombatInput.item_slot(command) > 0:
 			_buffered = command
 			_buffer_left = COMMAND_BUFFER_TIME
+
+
+func set_aim_locked(locked: bool) -> void:
+	if locked and not aim_locked:
+		locked_aim = _raw_facing if _raw_facing != Vector3.ZERO else facing
+	aim_locked = locked and not dead
 
 
 func current_weapon() -> WeaponSet:
@@ -228,16 +251,52 @@ func _is_held(button: StringName) -> bool:
 
 func _wanted_facing() -> Vector3:
 	if _input.aim != Vector2.ZERO:
-		return Vector3(_input.aim.x, 0.0, _input.aim.y).normalized()
+		var stick: Vector3 = Vector3(_input.aim.x, 0.0, _input.aim.y).normalized()
+		_raw_facing = stick
+		if aim_locked:
+			locked_aim = stick
+		return _assisted(stick)
+	if aim_locked:
+		return _assisted(locked_aim)
 	var acting: bool = _input.primary or _input.secondary or not timeline.is_idle() or not _input.held_skills.is_empty()
 	if _input.has_aim_point and acting:
 		var to_point: Vector3 = _input.aim_point - global_position
 		to_point.y = 0.0
 		if to_point.length() > 0.2:
-			return to_point.normalized()
+			_raw_facing = to_point.normalized()
+			return _raw_facing
 	if _input.move != Vector2.ZERO:
-		return Vector3(_input.move.x, 0.0, _input.move.y).normalized()
+		_raw_facing = Vector3(_input.move.x, 0.0, _input.move.y).normalized()
+		return _raw_facing
 	return Vector3.ZERO
+
+
+## `aim` bent by AimAssist towards visible opponents in range.
+func _assisted(aim: Vector3) -> Vector3:
+	if world == null:
+		return aim
+	var raw: float = atan2(aim.x, aim.z)
+	_assist_angles.clear()
+	_assist_windows.clear()
+	var eye: Vector3 = global_position + Vector3(0.0, Fighter.AIM_HEIGHT, 0.0)
+	for target: Fighter in world.fighters:
+		if target.team == team or target.dead:
+			continue
+		var offset: Vector3 = target.global_position - global_position
+		offset.y = 0.0
+		var distance: float = offset.length()
+		if distance < 0.5 or distance > AimAssist.RANGE:
+			continue
+		var angle: float = atan2(offset.x, offset.z)
+		# Only windows that could hold the stick's angle, and the neighbours that split them.
+		if absf(angle_difference(raw, angle)) > AimAssist.MAX_WINDOW * 3.0:
+			continue
+		if world.wall_between(eye, eye + offset):
+			continue
+		_assist_angles.append(angle)
+		_assist_windows.append(AimAssist.window(distance))
+	var assisted: float = AimAssist.remap(raw, _assist_angles, _assist_windows)
+	return Vector3(sin(assisted), 0.0, cos(assisted))
 
 
 func _regenerate_mp(dt: float) -> void:

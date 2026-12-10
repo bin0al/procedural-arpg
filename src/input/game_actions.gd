@@ -40,6 +40,9 @@ const DPAD_RIGHT: StringName = &"dpad_right"
 const MENU: StringName = &"menu"
 ## Select.
 const VIEW: StringName = &"view"
+## R3 and L3: pressing the sticks in.
+const RIGHT_STICK_PRESS: StringName = &"right_stick_press"
+const LEFT_STICK_PRESS: StringName = &"left_stick_press"
 ## Keyboard-only keys for skills 3-6; a gamepad reaches them through the modifier.
 const SKILL_3_KEY: StringName = &"skill_3_key"
 const SKILL_4_KEY: StringName = &"skill_4_key"
@@ -47,7 +50,8 @@ const SKILL_5_KEY: StringName = &"skill_5_key"
 const SKILL_6_KEY: StringName = &"skill_6_key"
 
 const STICK_DEADZONE: float = 0.2
-const AIM_DEADZONE: float = 0.35
+## Low on purpose: ControlScheme applies the aim stick's real deadzone radially.
+const AIM_DEADZONE: float = 0.05
 const TRIGGER_DEADZONE: float = 0.25
 const BUTTON_DEADZONE: float = 0.5
 ## InputMap device value meaning "any device".
@@ -61,7 +65,7 @@ static func all() -> Array[StringName]:
 		PRIMARY, SECONDARY, SWAP_WEAPON, MODIFIER,
 		FACE_WEST, FACE_NORTH, FACE_SOUTH, FACE_EAST,
 		DPAD_UP, DPAD_LEFT, DPAD_DOWN, DPAD_RIGHT,
-		MENU, VIEW,
+		MENU, VIEW, RIGHT_STICK_PRESS, LEFT_STICK_PRESS,
 		SKILL_3_KEY, SKILL_4_KEY, SKILL_5_KEY, SKILL_6_KEY,
 	]
 
@@ -90,6 +94,8 @@ static func install() -> void:
 	_add(DPAD_RIGHT, BUTTON_DEADZONE, [_button(JOY_BUTTON_DPAD_RIGHT), _key(KEY_V)])
 	_add(MENU, BUTTON_DEADZONE, [_button(JOY_BUTTON_START), _key(KEY_TAB)])
 	_add(VIEW, BUTTON_DEADZONE, [_button(JOY_BUTTON_BACK), _key(KEY_ESCAPE)])
+	_add(RIGHT_STICK_PRESS, BUTTON_DEADZONE, [_button(JOY_BUTTON_RIGHT_STICK)])
+	_add(LEFT_STICK_PRESS, BUTTON_DEADZONE, [_button(JOY_BUTTON_LEFT_STICK)])
 	_add(SKILL_3_KEY, BUTTON_DEADZONE, [_key(KEY_3)])
 	_add(SKILL_4_KEY, BUTTON_DEADZONE, [_key(KEY_4)])
 	_add(SKILL_5_KEY, BUTTON_DEADZONE, [_key(KEY_5)])

@@ -72,6 +72,73 @@ func test_facing_follows_movement_unless_aiming() -> void:
 	assert_almost_eq(knight.facing.z, 1.0, 0.01, "the right stick overrides")
 
 
+# --- Aim lock and aim assist -----------------------------------------------------------
+
+func test_aim_lock_keeps_the_aim_while_moving() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_hold(knight, 0.3, func(input: CombatInput) -> void: input.aim = Vector2.RIGHT)
+	_command(knight, CombatInput.AIM_LOCK)
+	assert_true(knight.aim_locked)
+	_hold(knight, 0.5, func(input: CombatInput) -> void: input.move = Vector2.DOWN)
+	assert_almost_eq(knight.facing.x, 1.0, 0.001, "still aiming right while walking down")
+	assert_gt(knight.position.z, 1.0, "and it did walk")
+
+
+func test_the_stick_re_aims_a_locked_aim() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_command(knight, CombatInput.AIM_LOCK)
+	_hold(knight, 0.3, func(input: CombatInput) -> void: input.aim = Vector2.LEFT)
+	_hold(knight, 0.5, func(input: CombatInput) -> void: input.move = Vector2.RIGHT)
+	assert_almost_eq(knight.facing.x, -1.0, 0.001, "keeps the stick's last aim")
+
+
+func test_r3_toggles_and_l3_ends_aim_lock() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_command(knight, CombatInput.AIM_LOCK)
+	_command(knight, CombatInput.AIM_LOCK)
+	assert_false(knight.aim_locked, "R3 again")
+	_command(knight, CombatInput.AIM_LOCK)
+	_command(knight, CombatInput.AIM_UNLOCK)
+	assert_false(knight.aim_locked, "L3")
+	_command(knight, CombatInput.AIM_UNLOCK)
+	assert_false(knight.aim_locked, "L3 never locks")
+	_hold(knight, 0.5, func(input: CombatInput) -> void: input.move = Vector2.DOWN)
+	assert_almost_eq(knight.facing.z, 1.0, 0.001, "facing follows movement again")
+
+
+func test_aim_assist_bends_a_locked_aim_towards_an_enemy() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	var dummy: EnemyFighter = _dummy(Vector3(1.5, 0.0, -8.0))
+	_hold(knight, 0.3, func(input: CombatInput) -> void: input.aim = Vector2.UP)
+	var raw: float = atan2(0.0, -1.0)
+	var target: float = atan2(1.5, -8.0)
+	var aimed: float = atan2(knight.facing.x, knight.facing.z)
+	assert_lt(absf(angle_difference(target, aimed)), absf(angle_difference(target, raw)), "bent towards the enemy")
+	assert_gt(absf(angle_difference(target, aimed)), 0.05, "but not snapped onto it")
+	_command(knight, CombatInput.AIM_LOCK)
+	dummy.position = Vector3(-1.5, 0.0, -8.0)
+	_hold(knight, 0.5, func(input: CombatInput) -> void: input.move = Vector2.DOWN)
+	assert_gt(knight.position.z, 1.0, "kited backwards")
+	assert_lt(knight.facing.x, -0.01, "the locked aim leans towards the enemy's new side (-x)")
+	assert_almost_eq(knight.locked_aim.z, -1.0, 0.001, "the lock itself is the unbent stick aim")
+
+
+func test_movement_facing_gets_no_assist() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_dummy(Vector3(1.0, 0.0, -6.0))
+	_hold(knight, 0.3, func(input: CombatInput) -> void: input.move = Vector2.UP)
+	assert_almost_eq(knight.facing.x, 0.0, 0.0001)
+
+
+func test_aim_line_length_stops_at_the_first_enemy() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	var dummy: EnemyFighter = _dummy(Vector3(0.0, 0.0, -5.0))
+	_dummy(Vector3(0.0, 0.0, -3.0)).position.x = 2.0
+	var reach: float = world.distance_to_first(knight, Vector3.FORWARD, 10.0)
+	assert_almost_eq(reach, 5.0 - dummy.body_radius, 0.001)
+	assert_almost_eq(world.distance_to_first(knight, Vector3.BACK, 10.0), 10.0, 0.001, "nothing behind")
+
+
 # --- Block and parry -------------------------------------------------------------------
 
 func test_block_uses_the_higher_reduction_and_covers_the_front_only() -> void:
@@ -235,6 +302,7 @@ func test_dead_player_respawns() -> void:
 	assert_true(knight.dead)
 	_hold(knight, PlayerFighter.RESPAWN_TIME + 0.1, _nothing)
 	assert_false(knight.dead)
+	assert_false(knight.aim_locked)
 	assert_almost_eq(knight.hp, knight.max_hp, 0.001)
 	assert_almost_eq(knight.position.x, 3.0, 0.01)
 

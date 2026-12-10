@@ -12,4 +12,8 @@ func test_arena_runs_and_a_player_can_join() -> void:
 	router.players.join(LocalPlayers.KEYBOARD_MOUSE)
 	await wait_physics_frames(10)
 	assert_eq(world.players().size(), 1, "joining adds a character")
-	assert_false(world.players()[0].dead)
+	var player: PlayerFighter = world.players()[0]
+	assert_false(player.dead)
+	player.set_aim_locked(true)
+	await wait_physics_frames(5)
+	assert_true(player.aim_locked, "the aim line draws without errors")

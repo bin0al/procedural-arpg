@@ -5,6 +5,12 @@ extends RefCounted
 ## two-handing) and turns presses into one-shot commands, resolved at the moment of the
 ## press. Device-agnostic: gamepads and keyboard+mouse share it.
 
+## The aim stick's radial deadzone, with hysteresis: aiming starts past AIM_ENGAGE tilt
+## and stops below AIM_RELEASE, so a stick springing back to centre (and overshooting)
+## doesn't flick the aim the other way on its way to neutral.
+const AIM_ENGAGE: float = 0.5
+const AIM_RELEASE: float = 0.4
+
 ## Raw action -> command, without and with the modifier held.
 static var _plain: Dictionary[StringName, StringName] = {
 	GameActions.SWAP_WEAPON: CombatInput.SWAP_WEAPON,
@@ -18,6 +24,8 @@ static var _plain: Dictionary[StringName, StringName] = {
 	GameActions.DPAD_RIGHT: CombatInput.item_command(4),
 	GameActions.MENU: CombatInput.INVENTORY,
 	GameActions.VIEW: CombatInput.PAUSE,
+	GameActions.RIGHT_STICK_PRESS: CombatInput.AIM_LOCK,
+	GameActions.LEFT_STICK_PRESS: CombatInput.AIM_UNLOCK,
 	GameActions.SKILL_3_KEY: CombatInput.skill_command(3),
 	GameActions.SKILL_4_KEY: CombatInput.skill_command(4),
 	GameActions.SKILL_5_KEY: CombatInput.skill_command(5),
@@ -37,6 +45,8 @@ static var _modified: Dictionary[StringName, StringName] = {
 	GameActions.DPAD_RIGHT: CombatInput.item_command(8),
 	GameActions.MENU: CombatInput.INVENTORY,
 	GameActions.VIEW: CombatInput.PAUSE,
+	GameActions.RIGHT_STICK_PRESS: CombatInput.AIM_LOCK,
+	GameActions.LEFT_STICK_PRESS: CombatInput.AIM_UNLOCK,
 	GameActions.SKILL_3_KEY: CombatInput.skill_command(3),
 	GameActions.SKILL_4_KEY: CombatInput.skill_command(4),
 	GameActions.SKILL_5_KEY: CombatInput.skill_command(5),
@@ -52,6 +62,7 @@ var _commands: Array[StringName] = []
 ## Weapon buttons pressed since the last read, so a tap shorter than one tick still
 ## counts as held for that tick.
 var _tapped: Dictionary[StringName, bool] = {}
+var _aiming: bool = false
 
 
 func _init(input_player: PlayerInput) -> void:
@@ -69,7 +80,7 @@ static func command_for(action: StringName, modifier: bool) -> StringName:
 func read() -> CombatInput:
 	var input: CombatInput = CombatInput.new()
 	input.move = player.vector(GameActions.MOVE_LEFT, GameActions.MOVE_RIGHT, GameActions.MOVE_UP, GameActions.MOVE_DOWN)
-	input.aim = player.vector(GameActions.AIM_LEFT, GameActions.AIM_RIGHT, GameActions.AIM_UP, GameActions.AIM_DOWN)
+	input.aim = _aim()
 	input.modifier = player.is_pressed(GameActions.MODIFIER)
 	# The triggers two-hand while the modifier is held, so they don't also attack.
 	input.primary = _held(GameActions.PRIMARY) and not input.modifier
@@ -85,6 +96,12 @@ func read() -> CombatInput:
 	input.commands = _commands.duplicate()
 	_commands.clear()
 	return input
+
+
+func _aim() -> Vector2:
+	var stick: Vector2 = player.vector(GameActions.AIM_LEFT, GameActions.AIM_RIGHT, GameActions.AIM_UP, GameActions.AIM_DOWN)
+	_aiming = stick.length() >= (AIM_RELEASE if _aiming else AIM_ENGAGE)
+	return stick.normalized() if _aiming else Vector2.ZERO
 
 
 func _held(action: StringName) -> bool:

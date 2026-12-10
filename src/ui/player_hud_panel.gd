@@ -111,6 +111,8 @@ func _status_text() -> String:
 		parts.append("Guarding")
 	elif not fighter.timeline.is_idle():
 		parts.append("%s: %s" % [fighter.timeline.spec.display_name, _phase_name(fighter.timeline.phase)])
+	if fighter.aim_locked:
+		parts.append("Aim locked")
 	for buff: Buff in fighter.buffs:
 		if buff.remaining == Buff.UNTIL_SPENT:
 			parts.append("%s x%d" % [buff.label, buff.poison_charges])
