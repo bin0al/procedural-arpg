@@ -1,0 +1,90 @@
+[gd_resource type="Resource" script_class="PlayerClassDef" format=3]
+
+[ext_resource type="Script" path="res://src/combat/data/consumable_def.gd" id="1_i6ubo"]
+[ext_resource type="Script" path="res://src/combat/data/effects/restore_effect.gd" id="2_qtg36"]
+[ext_resource type="Script" path="res://src/combat/data/player_class_def.gd" id="3_ks1vc"]
+[ext_resource type="Script" path="res://src/combat/data/action_spec.gd" id="4_7cee7"]
+[ext_resource type="Script" path="res://src/combat/data/effects/buff_effect.gd" id="5_pln6j"]
+[ext_resource type="Script" path="res://src/combat/data/weapon_set.gd" id="6_lju4w"]
+[ext_resource type="Script" path="res://src/combat/data/effects/melee_effect.gd" id="7_1rtvk"]
+
+[sub_resource type="Resource" id="Resource_7uqx8"]
+script = ExtResource("2_qtg36")
+hp = 300.0
+
+[sub_resource type="Resource" id="Resource_prg2l"]
+script = ExtResource("1_i6ubo")
+display_name = "Health potion"
+effect = SubResource("Resource_7uqx8")
+
+[sub_resource type="Resource" id="Resource_46m4y"]
+script = ExtResource("2_qtg36")
+mp = 60.0
+
+[sub_resource type="Resource" id="Resource_tds2n"]
+script = ExtResource("1_i6ubo")
+display_name = "Magic potion"
+effect = SubResource("Resource_46m4y")
+
+[sub_resource type="Resource" id="Resource_5msbc"]
+script = ExtResource("5_pln6j")
+attack_bonus = 0.3
+threat_multiplier = 2.0
+threat_duration = 20.0
+
+[sub_resource type="Resource" id="Resource_b554q"]
+script = ExtResource("4_7cee7")
+display_name = "War Cry"
+active = 0.1
+hit_stop = 0.0
+mp_cost = 30.0
+effect = SubResource("Resource_5msbc")
+
+[sub_resource type="Resource" id="Resource_plvs8"]
+script = ExtResource("7_1rtvk")
+damage = 170.0
+reach = 2.7
+arc_degrees = 160.0
+
+[sub_resource type="Resource" id="Resource_tuk6d"]
+script = ExtResource("4_7cee7")
+display_name = "Wide swing"
+wind_up = 0.45
+active = 0.25
+hit_stop = 0.15
+recovery = 0.55
+effect = SubResource("Resource_plvs8")
+
+[sub_resource type="Resource" id="Resource_ih07x"]
+script = ExtResource("7_1rtvk")
+damage = 75.0
+reach = 2.4
+arc_degrees = 60.0
+
+[sub_resource type="Resource" id="Resource_af77r"]
+script = ExtResource("4_7cee7")
+display_name = "Quick chop"
+wind_up = 0.18
+active = 0.1
+hit_stop = 0.08
+recovery = 0.2
+defense_change = -0.15
+effect = SubResource("Resource_ih07x")
+
+[sub_resource type="Resource" id="Resource_vx4x7"]
+script = ExtResource("6_lju4w")
+display_name = "Greataxe"
+primary = SubResource("Resource_tuk6d")
+secondary = SubResource("Resource_af77r")
+
+[resource]
+script = ExtResource("3_ks1vc")
+display_name = "Barbarian"
+color = Color(0.75, 0.4, 0.25, 1)
+max_hp = 1200.0
+defense = 0.15
+move_speed_bonus = 0.1
+weapon_sets = Array[ExtResource("6_lju4w")]([SubResource("Resource_vx4x7")])
+skills = Array[ExtResource("4_7cee7")]([SubResource("Resource_b554q")])
+items = Array[ExtResource("1_i6ubo")]([SubResource("Resource_prg2l"), SubResource("Resource_tds2n"), null, null])
+mp_per_kill = 15.0

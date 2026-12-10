@@ -1,0 +1,145 @@
+[gd_resource type="Resource" script_class="PlayerClassDef" format=3]
+
+[ext_resource type="Script" path="res://src/combat/data/consumable_def.gd" id="1_frsde"]
+[ext_resource type="Script" path="res://src/combat/data/effects/restore_effect.gd" id="2_fn6nd"]
+[ext_resource type="Script" path="res://src/combat/data/player_class_def.gd" id="3_xvbnc"]
+[ext_resource type="Script" path="res://src/combat/data/action_spec.gd" id="4_x3l2i"]
+[ext_resource type="Script" path="res://src/combat/data/effects/buff_effect.gd" id="5_qhlin"]
+[ext_resource type="Script" path="res://src/combat/data/effects/leap_effect.gd" id="6_ywt85"]
+[ext_resource type="Script" path="res://src/combat/data/weapon_set.gd" id="7_287ki"]
+[ext_resource type="Script" path="res://src/combat/data/guard_spec.gd" id="8_ixpkq"]
+[ext_resource type="Script" path="res://src/combat/data/effects/melee_effect.gd" id="9_1sefi"]
+[ext_resource type="Script" path="res://src/combat/data/effects/projectile_effect.gd" id="10_bm4eu"]
+
+[sub_resource type="Resource" id="Resource_3c5fh"]
+script = ExtResource("2_fn6nd")
+hp = 300.0
+
+[sub_resource type="Resource" id="Resource_mk3h8"]
+script = ExtResource("1_frsde")
+display_name = "Health potion"
+effect = SubResource("Resource_3c5fh")
+
+[sub_resource type="Resource" id="Resource_1hvtb"]
+script = ExtResource("2_fn6nd")
+mp = 60.0
+
+[sub_resource type="Resource" id="Resource_rkefc"]
+script = ExtResource("1_frsde")
+display_name = "Magic potion"
+effect = SubResource("Resource_1hvtb")
+
+[sub_resource type="Resource" id="Resource_o1rq5"]
+script = ExtResource("5_qhlin")
+poison_charges = 10
+poison_dps = 12.0
+poison_duration = 4.0
+
+[sub_resource type="Resource" id="Resource_4gs2o"]
+script = ExtResource("4_x3l2i")
+display_name = "Apply Poison"
+wind_up = 0.4
+active = 0.1
+hit_stop = 0.0
+recovery = 0.2
+held_repeat_skips_wind_up = false
+mp_cost = 30.0
+effect = SubResource("Resource_o1rq5")
+
+[sub_resource type="Resource" id="Resource_p4ecr"]
+script = ExtResource("6_ywt85")
+
+[sub_resource type="Resource" id="Resource_6c5iu"]
+script = ExtResource("4_x3l2i")
+display_name = "Escape Plan"
+wind_up = 0.03
+active = 0.3
+hit_stop = 0.0
+recovery = 0.15
+held_repeat_skips_wind_up = false
+move_factor = 0.0
+mp_cost = 20.0
+cooldown = 1.0
+effect = SubResource("Resource_p4ecr")
+
+[sub_resource type="Resource" id="Resource_oujw8"]
+script = ExtResource("8_ixpkq")
+block_reduction = 0.3
+parry_window = 0.3
+mp_on_parry = 6.0
+
+[sub_resource type="Resource" id="Resource_klca2"]
+script = ExtResource("9_1sefi")
+damage = 50.0
+reach = 2.0
+arc_degrees = 90.0
+
+[sub_resource type="Resource" id="Resource_f7vo2"]
+script = ExtResource("4_x3l2i")
+display_name = "Twin slash"
+wind_up = 0.24
+active = 0.12
+hit_stop = 0.06
+recovery = 0.16
+effect = SubResource("Resource_klca2")
+
+[sub_resource type="Resource" id="Resource_0yvs8"]
+script = ExtResource("7_287ki")
+display_name = "Pair of scimitars"
+primary = SubResource("Resource_f7vo2")
+guard = SubResource("Resource_oujw8")
+
+[sub_resource type="Resource" id="Resource_q323w"]
+script = ExtResource("10_bm4eu")
+damage = 75.0
+speed = 34.0
+max_range = 24.0
+radius = 0.12
+color = Color(0.8, 1, 0.6, 1)
+
+[sub_resource type="Resource" id="Resource_tilcw"]
+script = ExtResource("4_x3l2i")
+display_name = "Shoot"
+wind_up = 0.2
+active = 0.05
+hit_stop = 0.0
+recovery = 0.65
+effect = SubResource("Resource_q323w")
+
+[sub_resource type="Resource" id="Resource_mkfea"]
+script = ExtResource("10_bm4eu")
+damage = 110.0
+speed = 40.0
+max_range = 32.0
+radius = 0.12
+color = Color(1, 1, 0.7, 1)
+
+[sub_resource type="Resource" id="Resource_8n8vk"]
+script = ExtResource("4_x3l2i")
+display_name = "Planted shot"
+wind_up = 0.2
+active = 0.05
+hit_stop = 0.0
+recovery = 0.5
+move_factor = 0.0
+effect = SubResource("Resource_mkfea")
+
+[sub_resource type="Resource" id="Resource_sqtub"]
+script = ExtResource("7_287ki")
+display_name = "Longbow"
+primary = SubResource("Resource_tilcw")
+secondary = SubResource("Resource_8n8vk")
+
+[resource]
+script = ExtResource("3_xvbnc")
+display_name = "Ranger"
+color = Color(0.4, 0.7, 0.4, 1)
+max_hp = 800.0
+max_mp = 150.0
+defense = 0.15
+move_speed_bonus = 0.2
+base_threat = 6.0
+weapon_sets = Array[ExtResource("7_287ki")]([SubResource("Resource_0yvs8"), SubResource("Resource_sqtub")])
+skills = Array[ExtResource("4_x3l2i")]([SubResource("Resource_4gs2o"), SubResource("Resource_6c5iu")])
+items = Array[ExtResource("1_frsde")]([SubResource("Resource_mk3h8"), SubResource("Resource_rkefc"), null, null])
+mp_per_hit = 2.0

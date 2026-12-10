@@ -1,0 +1,281 @@
+extends Node3D
+## E1 combat prototype (docs/roadmap.md): capsules on an open floor with a few pillars,
+## and groups of prototype spirits waiting to be engaged. Press a button on any
+## controller, or any key, to join; up to four local players.
+##
+## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
+## (Tab) respawns every enemy group. Run with `-- --demo` for a bot Knight that walks
+## into the nearest group and fights, for visual checks without input.
+
+const PILLARS: Array[Vector3] = [
+	Vector3(-8.0, 0.0, -6.0), Vector3(9.0, 0.0, -4.0), Vector3(-14.0, 0.0, 10.0),
+	Vector3(13.0, 0.0, 12.0), Vector3(0.0, 0.0, 19.0), Vector3(-19.0, 0.0, -17.0),
+	Vector3(18.0, 0.0, -18.0),
+]
+const FLOOR_SIZE: float = 140.0
+const GROUP_RADIUS: float = 3.5
+
+@export var arena_seed: int = 20261210
+@export var group_count: int = 8
+
+var _classes: Array[PlayerClassDef] = [
+	preload("res://data/combat/classes/knight.tres"),
+	preload("res://data/combat/classes/barbarian.tres"),
+	preload("res://data/combat/classes/scholar.tres"),
+	preload("res://data/combat/classes/ranger.tres"),
+]
+var _enemies: Array[EnemyDef] = [
+	preload("res://data/combat/enemies/thoughtful_soul.tres"),
+	preload("res://data/combat/enemies/furious_soul.tres"),
+	preload("res://data/combat/enemies/stoic_soul.tres"),
+]
+## Spawn mix from the D1 brief, in the order of _enemies.
+var _spawn_mix: Array[float] = [0.60, 0.35, 0.05]
+
+var _router: LocalInputRouter
+var _schemes: Dictionary[int, ControlScheme] = {}
+var _characters: Dictionary[int, PlayerFighter] = {}
+var _class_index: Dictionary[int, int] = {}
+var _wave: int = 0
+var _number_count: int = 0
+var _demo_fighter: PlayerFighter = null
+
+@onready var _world: CombatWorld = $World
+@onready var _camera: PartyCamera = $Camera
+@onready var _hud: CombatHud = $HUD
+
+
+func _ready() -> void:
+	GameActions.install()
+	_world.world_seed = arena_seed
+	_router = LocalInputRouter.new(LocalPlayers.new(GameActions.all(), 4))
+	add_child(_router)
+	_router.unclaimed_input.connect(_on_unclaimed_input)
+	_router.players.player_joined.connect(_on_player_joined)
+	_world.hit_landed.connect(_on_hit_landed)
+	_world.exploded.connect(_on_exploded)
+	_build_floor()
+	_build_pillars()
+	_spawn_groups()
+	_hud.set_info("E1 combat prototype  |  build %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % BuildInfo.describe())
+	if OS.get_cmdline_user_args().has("--demo"):
+		_demo_fighter = _add_character(0, 0)
+	_update_prompt()
+
+
+func _physics_process(delta: float) -> void:
+	for slot: int in _characters.keys():
+		if _characters[slot] == _demo_fighter:
+			continue
+		var input: CombatInput = _schemes[slot].read()
+		if input.has_command(CombatInput.PAUSE):
+			_cycle_class(slot)
+		if input.has_command(CombatInput.INVENTORY):
+			_respawn_groups()
+		if input.uses_pointer:
+			_aim_at_pointer(input)
+		_characters[slot].apply_input(input)
+		_hud.set_modifier_held(slot, input.modifier)
+	if _demo_fighter != null:
+		_demo_fighter.apply_input(_demo_input(_demo_fighter))
+	_world.step(delta)
+
+
+func _on_unclaimed_input(device: int, event: InputEvent) -> void:
+	if not event.is_pressed() or event is InputEventJoypadMotion or event is InputEventMouseMotion:
+		return
+	_router.players.join(device, Input.get_joy_guid(device) if device >= 0 else "")
+
+
+func _on_player_joined(player: PlayerInput) -> void:
+	_schemes[player.slot] = ControlScheme.new(player)
+	_add_character(player.slot, player.slot % _classes.size())
+	_update_prompt()
+
+
+func _add_character(slot: int, class_index: int) -> PlayerFighter:
+	var fighter: PlayerFighter = PlayerFighter.new()
+	fighter.setup(_classes[class_index], slot)
+	fighter.spawn_point = Vector3(-1.5 + 1.0 * slot, 0.0, 2.0)
+	_world.add_fighter(fighter, fighter.spawn_point)
+	_add_view(fighter, _classes[class_index].color, false)
+	_characters[slot] = fighter
+	_class_index[slot] = class_index
+	_camera.targets.append(fighter)
+	_hud.add_player(fighter)
+	return fighter
+
+
+func _cycle_class(slot: int) -> void:
+	var index: int = (_class_index[slot] + 1) % _classes.size()
+	_class_index[slot] = index
+	var fighter: PlayerFighter = _characters[slot]
+	fighter.apply_class(_classes[index])
+	for child: Node in fighter.get_children():
+		if child is FighterView:
+			child.queue_free()
+	_add_view(fighter, _classes[index].color, false)
+
+
+func _add_view(fighter: Fighter, color: Color, floating: bool) -> void:
+	var view: FighterView = FighterView.new()
+	fighter.add_child(view)
+	view.setup(fighter, color, floating)
+
+
+func _update_prompt() -> void:
+	var count: int = _router.players.player_count() + (1 if _demo_fighter != null else 0)
+	if count == 0:
+		_hud.set_prompt("Press any button or key to join")
+	elif count < _router.players.max_players:
+		_hud.set_prompt("")
+	else:
+		_hud.set_prompt("")
+
+
+func _aim_at_pointer(input: CombatInput) -> void:
+	var origin: Vector3 = _camera.project_ray_origin(input.pointer)
+	var direction: Vector3 = _camera.project_ray_normal(input.pointer)
+	var point: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, direction)
+	if point != null:
+		input.has_aim_point = true
+		input.aim_point = point
+
+
+func _spawn_groups() -> void:
+	var rng: RandomNumberGenerator = _world.rng_for("arena.groups.%d" % _wave)
+	var index: int = 0
+	for group: int in group_count:
+		var angle: float = TAU * float(group) / float(group_count) + rng.randf_range(-0.25, 0.25)
+		var centre: Vector3 = Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(24.0, 42.0)
+		for member: int in rng.randi_range(5, 9):
+			var offset: Vector3 = Vector3(rng.randf_range(-GROUP_RADIUS, GROUP_RADIUS), 0.0, rng.randf_range(-GROUP_RADIUS, GROUP_RADIUS))
+			_spawn_enemy(_roll_enemy(rng), centre + offset, index)
+			index += 1
+	# A lone Stoic Soul near the start for parry practice, outside the spawn mix.
+	_spawn_enemy(_enemies[2], Vector3(0.0, 0.0, -14.0), index)
+
+
+func _roll_enemy(rng: RandomNumberGenerator) -> EnemyDef:
+	var roll: float = rng.randf()
+	for i: int in _enemies.size():
+		roll -= _spawn_mix[i]
+		if roll < 0.0:
+			return _enemies[i]
+	return _enemies[0]
+
+
+func _spawn_enemy(def: EnemyDef, at: Vector3, index: int) -> void:
+	var enemy: EnemyFighter = EnemyFighter.new()
+	enemy.setup(def, _world.rng_for("arena.enemy.%d.%d" % [_wave, index]))
+	enemy.spawn_point = at
+	_world.add_fighter(enemy, at)
+	_add_view(enemy, def.color, true)
+
+
+func _respawn_groups() -> void:
+	for fighter: Fighter in _world.fighters.duplicate():
+		if fighter.team == Fighter.Team.ENEMIES:
+			_world.remove_fighter(fighter)
+	_wave += 1
+	_spawn_groups()
+
+
+func _on_hit_landed(result: HitResult) -> void:
+	var number: DamageNumber = DamageNumber.new()
+	var color: Color = Color.WHITE
+	var text: String = str(roundi(result.damage))
+	if result.parried:
+		color = Color(0.4, 1.0, 1.0)
+		text = "Parry" if result.damage < 0.5 else text
+	elif result.blocked:
+		color = Color(0.55, 0.65, 1.0)
+	elif result.periodic:
+		color = Color(0.5, 1.0, 0.4)
+	elif result.target.team == Fighter.Team.PLAYERS:
+		color = Color(1.0, 0.45, 0.4)
+	number.setup(text, color)
+	add_child(number)
+	# Spread numbers that land together; presentation only, so no seeded stream needed.
+	_number_count += 1
+	var spread: Vector3 = Vector3(0.35 * sin(_number_count * 2.4), 0.15 * cos(_number_count * 1.7), 0.0)
+	number.global_position = result.target.global_position + Vector3(0.0, result.target.body_height + 0.4, 0.0) + spread
+
+
+func _on_exploded(center: Vector3, radius: float) -> void:
+	var mesh: SphereMesh = SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(1.0, 0.55, 0.15, 0.45)
+	mesh.material = material
+	var blast: MeshInstance3D = MeshInstance3D.new()
+	blast.mesh = mesh
+	add_child(blast)
+	blast.global_position = center
+	blast.scale = Vector3.ONE * 0.2
+	var tween: Tween = create_tween()
+	tween.tween_property(blast, "scale", Vector3.ONE * radius, 0.15)
+	tween.tween_property(material, "albedo_color:a", 0.0, 0.25)
+	tween.tween_callback(blast.queue_free)
+
+
+func _build_floor() -> void:
+	var plane: PlaneMesh = PlaneMesh.new()
+	plane.size = Vector2(FLOOR_SIZE, FLOOR_SIZE)
+	var material: ShaderMaterial = ShaderMaterial.new()
+	material.shader = preload("res://src/combat/arena/arena_floor.gdshader")
+	plane.material = material
+	var ground: MeshInstance3D = MeshInstance3D.new()
+	ground.mesh = plane
+	add_child(ground)
+
+
+func _build_pillars() -> void:
+	var box: BoxMesh = BoxMesh.new()
+	box.size = Vector3(2.0, 3.0, 2.0)
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.albedo_color = Color(0.4, 0.38, 0.36)
+	box.material = material
+	var shape: BoxShape3D = BoxShape3D.new()
+	shape.size = box.size
+	for at: Vector3 in PILLARS:
+		var body: StaticBody3D = StaticBody3D.new()
+		body.collision_layer = Fighter.LAYER_WORLD
+		body.collision_mask = 0
+		var collider: CollisionShape3D = CollisionShape3D.new()
+		collider.shape = shape
+		collider.position.y = 1.5
+		body.add_child(collider)
+		var visual: MeshInstance3D = MeshInstance3D.new()
+		visual.mesh = box
+		visual.position.y = 1.5
+		body.add_child(visual)
+		add_child(body)
+		body.position = at
+
+
+## The demo bot: walk to the nearest enemy and hold attack; block a Stoic Soul's swing.
+func _demo_input(fighter: PlayerFighter) -> CombatInput:
+	var input: CombatInput = CombatInput.new()
+	var target: Fighter = _world.closest_opponent(fighter, 80.0)
+	if target == null or fighter.dead:
+		return input
+	var offset: Vector3 = target.global_position - fighter.global_position
+	var toward: Vector2 = Vector2(offset.x, offset.z).normalized()
+	if fighter.flat_distance_to(target) > 1.9:
+		input.move = toward
+	else:
+		input.aim = toward
+		input.primary = true
+	for enemy: Fighter in _world.living(Fighter.Team.ENEMIES):
+		var spirit: EnemyFighter = enemy as EnemyFighter
+		if spirit != null and spirit.def.guard != null and spirit.timeline.phase == ActionTimeline.Phase.WIND_UP \
+				and spirit.timeline.progress() > 0.6 and spirit.flat_distance_to(fighter) < 3.5:
+			var to_spirit: Vector3 = spirit.global_position - fighter.global_position
+			input.aim = Vector2(to_spirit.x, to_spirit.z).normalized()
+			input.primary = false
+			input.secondary = true
+	return input

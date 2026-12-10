@@ -1,0 +1,249 @@
+class_name PlayerFighter
+extends Fighter
+## A player's character, driven by one CombatInput per tick. Its test class is a flat
+## PlayerClassDef (stats, weapons, skills and items in one), so the real item and class
+## systems can replace it without changes here (docs/systems/combat.md, Technical).
+##
+## Rules from the D1 brief: holding a weapon button repeats its action, skipping the
+## wind-up after the first; tapping pays the wind-up every time. Recovery delays every
+## other action, so presses made during it wait in a short buffer. Blocking stops
+## attacks and skills. The character faces where it moves unless the right stick (or the
+## mouse, while acting) aims.
+
+## Metres per second for the average character: about 0.3 screen widths per second
+## with the camera showing about 20 m across.
+const BASE_MOVE_SPEED: float = 6.0
+## How long a press waits for the character to be free.
+const COMMAND_BUFFER_TIME: float = 0.4
+const RESPAWN_TIME: float = 3.0
+const PRIMARY_BUTTON: StringName = &"primary"
+const SECONDARY_BUTTON: StringName = &"secondary"
+
+var class_def: PlayerClassDef
+var player_slot: int = 0
+var weapon_set_index: int = 0
+var spawn_point: Vector3 = Vector3.ZERO
+var item_uses: Array[int] = []
+var kill_threat: float = 0.0
+var respawn_left: float = 0.0
+
+var _input: CombatInput = CombatInput.new()
+var _buffered: StringName = &""
+var _buffer_left: float = 0.0
+var _loaded: Array[bool] = []
+## The button that started the current action, and whether it stayed held since.
+var _action_button: StringName = &""
+var _held_since_start: bool = false
+
+
+func setup(def: PlayerClassDef, slot: int) -> void:
+	player_slot = slot
+	team = Fighter.Team.PLAYERS
+	if get_child_count() == 0:
+		setup_body(0.4, 1.8, Fighter.LAYER_PLAYERS, Fighter.LAYER_WORLD | Fighter.LAYER_ENEMIES)
+	apply_class(def)
+
+
+## Swaps to another test class and resets the character.
+func apply_class(def: PlayerClassDef) -> void:
+	class_def = def
+	display_name = def.display_name
+	max_hp = def.max_hp
+	max_mp = def.max_mp
+	base_defense = def.defense
+	move_speed = BASE_MOVE_SPEED * maxf(1.0 + def.move_speed_bonus, 0.1)
+	weapon_set_index = 0
+	cancel_action()
+	guard = null
+	revive(position)
+
+
+func revive(at: Vector3) -> void:
+	super.revive(at)
+	kill_threat = 0.0
+	item_uses.clear()
+	for item: ConsumableDef in class_def.items:
+		item_uses.append(item.uses if item != null else 0)
+	_loaded.clear()
+	for weapon: WeaponSet in class_def.weapon_sets:
+		_loaded.append(weapon.starts_loaded)
+	_buffered = &""
+
+
+func apply_input(input: CombatInput) -> void:
+	_input = input
+	for command: StringName in input.commands:
+		if command == CombatInput.SWAP_WEAPON or CombatInput.skill_slot(command) > 0 or CombatInput.item_slot(command) > 0:
+			_buffered = command
+			_buffer_left = COMMAND_BUFFER_TIME
+
+
+func current_weapon() -> WeaponSet:
+	return class_def.weapon_sets[weapon_set_index]
+
+
+func threat() -> float:
+	var multiplier: float = 1.0
+	for buff: Buff in buffs:
+		multiplier *= buff.threat_multiplier
+	return class_def.base_threat * multiplier + kill_threat
+
+
+func is_loaded() -> bool:
+	return _loaded[weapon_set_index]
+
+
+func set_loaded(loaded: bool) -> void:
+	_loaded[weapon_set_index] = loaded
+
+
+func skill(slot: int) -> ActionSpec:
+	return class_def.skills[slot - 1] if slot >= 1 and slot <= class_def.skills.size() else null
+
+
+func item(slot: int) -> ConsumableDef:
+	return class_def.items[slot - 1] if slot >= 1 and slot <= class_def.items.size() else null
+
+
+func on_hit_landed(_result: HitResult) -> void:
+	mp = minf(mp + class_def.mp_per_hit, max_mp)
+
+
+func on_kill(_victim: Fighter) -> void:
+	mp = minf(mp + class_def.mp_per_kill, max_mp)
+	kill_threat += ThreatRules.KILL_THREAT
+
+
+func _on_hit_taken(_hit: Hit, result: HitResult) -> void:
+	if result.parried:
+		mp = minf(mp + guard.mp_on_parry, max_mp)
+	elif result.blocked:
+		mp = minf(mp + guard.mp_on_block, max_mp)
+
+
+func _die() -> void:
+	super._die()
+	respawn_left = RESPAWN_TIME
+
+
+func _dead_step(dt: float) -> void:
+	respawn_left -= dt
+	if respawn_left <= 0.0:
+		revive(spawn_point)
+
+
+func _think(dt: float) -> void:
+	kill_threat = ThreatRules.decay_kill_threat(kill_threat, dt)
+	_regenerate_mp(dt)
+	_buffer_left -= dt
+	if _buffer_left <= 0.0:
+		_buffered = &""
+	if _action_button != &"" and not _is_held(_action_button):
+		_held_since_start = false
+	_desired_move = Vector3(_input.move.x, 0.0, _input.move.y)
+	_desired_facing = _wanted_facing()
+	_update_guard()
+	if timeline.is_idle() and guard == null:
+		_start_next(false)
+
+
+func _on_action_finished() -> void:
+	if _wants_guard():
+		return  # The guard goes up next tick.
+	_start_next(true)
+
+
+func _wants_guard() -> bool:
+	return _input.secondary and current_weapon().guard != null
+
+
+func _update_guard() -> void:
+	if _wants_guard() and timeline.is_idle():
+		if guard == null:
+			guard = current_weapon().guard
+			guard_started_at = world.time
+			_action_button = &""
+	else:
+		guard = null
+
+
+## Starts whatever the player asks for next. `chaining` means the previous action just
+## finished this tick, so a button held since it started skips the next wind-up.
+func _start_next(chaining: bool) -> void:
+	if _buffered != &"":
+		var command: StringName = _buffered
+		_buffered = &""
+		if _run_command(command):
+			return
+	var weapon: WeaponSet = current_weapon()
+	var repeat: bool = chaining and _held_since_start
+	if _input.primary:
+		_start(weapon.primary, PRIMARY_BUTTON, repeat and _action_button == PRIMARY_BUTTON)
+	elif _input.secondary and weapon.guard == null and weapon.secondary != null:
+		_start(weapon.secondary, SECONDARY_BUTTON, repeat and _action_button == SECONDARY_BUTTON)
+	elif repeat and _is_held(_action_button) and CombatInput.skill_slot(_action_button) > 0:
+		_start(skill(CombatInput.skill_slot(_action_button)), _action_button, true)
+
+
+func _start(spec: ActionSpec, button: StringName, skip_wind_up: bool) -> bool:
+	if not start_action(spec, skip_wind_up):
+		return false
+	_action_button = button
+	_held_since_start = true
+	return true
+
+
+func _run_command(command: StringName) -> bool:
+	if command == CombatInput.SWAP_WEAPON:
+		if class_def.weapon_sets.size() < 2:
+			return false
+		weapon_set_index = (weapon_set_index + 1) % class_def.weapon_sets.size()
+		return true
+	var slot: int = CombatInput.skill_slot(command)
+	if slot > 0:
+		return _start(skill(slot), command, false)
+	slot = CombatInput.item_slot(command)
+	if slot > 0:
+		return _use_item(slot)
+	return false
+
+
+func _use_item(slot: int) -> bool:
+	var consumable: ConsumableDef = item(slot)
+	if consumable == null or item_uses[slot - 1] <= 0 or consumable.effect == null:
+		return false
+	item_uses[slot - 1] -= 1
+	consumable.effect.release(self, null)
+	return true
+
+
+func _is_held(button: StringName) -> bool:
+	if button == PRIMARY_BUTTON:
+		return _input.primary
+	if button == SECONDARY_BUTTON:
+		return _input.secondary
+	var slot: int = CombatInput.skill_slot(button)
+	return slot > 0 and _input.held_skills.has(slot)
+
+
+func _wanted_facing() -> Vector3:
+	if _input.aim != Vector2.ZERO:
+		return Vector3(_input.aim.x, 0.0, _input.aim.y).normalized()
+	var acting: bool = _input.primary or _input.secondary or not timeline.is_idle() or not _input.held_skills.is_empty()
+	if _input.has_aim_point and acting:
+		var to_point: Vector3 = _input.aim_point - global_position
+		to_point.y = 0.0
+		if to_point.length() > 0.2:
+			return to_point.normalized()
+	if _input.move != Vector2.ZERO:
+		return Vector3(_input.move.x, 0.0, _input.move.y).normalized()
+	return Vector3.ZERO
+
+
+func _regenerate_mp(dt: float) -> void:
+	var rate: float = 0.0
+	for buff: Buff in buffs:
+		rate += buff.mp_per_second
+	if mp < max_mp * 0.5:
+		rate += class_def.mp_regen_below_half
+	mp = minf(mp + rate * dt, max_mp)

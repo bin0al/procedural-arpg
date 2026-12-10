@@ -1,0 +1,120 @@
+[gd_resource type="Resource" script_class="PlayerClassDef" format=3]
+
+[ext_resource type="Script" path="res://src/combat/data/consumable_def.gd" id="1_0g688"]
+[ext_resource type="Script" path="res://src/combat/data/effects/restore_effect.gd" id="2_hf7ek"]
+[ext_resource type="Script" path="res://src/combat/data/player_class_def.gd" id="3_5nreh"]
+[ext_resource type="Script" path="res://src/combat/data/action_spec.gd" id="4_afqvq"]
+[ext_resource type="Script" path="res://src/combat/data/effects/projectile_effect.gd" id="5_2qcnf"]
+[ext_resource type="Script" path="res://src/combat/data/weapon_set.gd" id="6_4got5"]
+[ext_resource type="Script" path="res://src/combat/data/effects/buff_effect.gd" id="7_lvedv"]
+
+[sub_resource type="Resource" id="Resource_km2vd"]
+script = ExtResource("2_hf7ek")
+hp = 300.0
+
+[sub_resource type="Resource" id="Resource_613ol"]
+script = ExtResource("1_0g688")
+display_name = "Health potion"
+effect = SubResource("Resource_km2vd")
+
+[sub_resource type="Resource" id="Resource_vnl4n"]
+script = ExtResource("2_hf7ek")
+mp = 60.0
+
+[sub_resource type="Resource" id="Resource_6jr8w"]
+script = ExtResource("1_0g688")
+display_name = "Magic potion"
+effect = SubResource("Resource_vnl4n")
+
+[sub_resource type="Resource" id="Resource_2uj8p"]
+script = ExtResource("5_2qcnf")
+damage = 55.0
+speed = 16.0
+max_range = 18.0
+radius = 0.2
+homing_range = 15.0
+color = Color(0.7, 0.5, 1, 1)
+
+[sub_resource type="Resource" id="Resource_j4xjj"]
+script = ExtResource("4_afqvq")
+display_name = "Magic Missile"
+wind_up = 0.25
+active = 0.05
+hit_stop = 0.0
+recovery = 0.3
+mp_cost = 8.0
+effect = SubResource("Resource_2uj8p")
+
+[sub_resource type="Resource" id="Resource_4jnmn"]
+script = ExtResource("5_2qcnf")
+damage = 220.0
+speed = 12.0
+max_range = 16.0
+radius = 0.35
+explode_radius = 3.5
+target_hit_stop = 0.1
+color = Color(1, 0.5, 0.1, 1)
+
+[sub_resource type="Resource" id="Resource_q8pe4"]
+script = ExtResource("4_afqvq")
+display_name = "Fireball"
+wind_up = 1.0
+active = 0.1
+hit_stop = 0.0
+recovery = 0.5
+held_repeat_skips_wind_up = false
+mp_cost = 50.0
+interrupted_by_damage = true
+effect = SubResource("Resource_4jnmn")
+
+[sub_resource type="Resource" id="Resource_dqj1b"]
+script = ExtResource("2_hf7ek")
+mp_fraction = 0.2
+
+[sub_resource type="Resource" id="Resource_py5tp"]
+script = ExtResource("4_afqvq")
+display_name = "Meditate"
+wind_up = 5.0
+active = 0.0
+hit_stop = 0.0
+recovery = 0.2
+held_repeat_skips_wind_up = false
+move_factor = 0.0
+interrupted_by_damage = true
+effect = SubResource("Resource_dqj1b")
+
+[sub_resource type="Resource" id="Resource_anhd6"]
+script = ExtResource("7_lvedv")
+duration = 30.0
+mp_per_second = 6.666666666666667
+
+[sub_resource type="Resource" id="Resource_xqfar"]
+script = ExtResource("4_afqvq")
+display_name = "Wellspring"
+wind_up = 0.5
+active = 0.1
+hit_stop = 0.0
+recovery = 0.3
+held_repeat_skips_wind_up = false
+mp_cost = 50.0
+effect = SubResource("Resource_anhd6")
+
+[sub_resource type="Resource" id="Resource_q5fpq"]
+script = ExtResource("6_4got5")
+display_name = "Magical tome"
+primary = SubResource("Resource_py5tp")
+secondary = SubResource("Resource_xqfar")
+
+[resource]
+script = ExtResource("3_5nreh")
+display_name = "Scholar"
+color = Color(0.6, 0.45, 0.8, 1)
+max_hp = 800.0
+max_mp = 200.0
+defense = 0.0
+move_speed_bonus = -0.1
+base_threat = 6.0
+weapon_sets = Array[ExtResource("6_4got5")]([SubResource("Resource_q5fpq")])
+skills = Array[ExtResource("4_afqvq")]([SubResource("Resource_j4xjj"), SubResource("Resource_q8pe4")])
+items = Array[ExtResource("1_0g688")]([SubResource("Resource_613ol"), SubResource("Resource_6jr8w"), null, null])
+mp_regen_below_half = 3.0

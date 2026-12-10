@@ -1,0 +1,111 @@
+[gd_resource type="Resource" script_class="PlayerClassDef" format=3]
+
+[ext_resource type="Script" path="res://src/combat/data/consumable_def.gd" id="1_4ifpg"]
+[ext_resource type="Script" path="res://src/combat/data/effects/restore_effect.gd" id="2_7n22d"]
+[ext_resource type="Script" path="res://src/combat/data/player_class_def.gd" id="3_mf6fd"]
+[ext_resource type="Script" path="res://src/combat/data/action_spec.gd" id="4_mnyf2"]
+[ext_resource type="Script" path="res://src/combat/data/effects/buff_effect.gd" id="5_tlvw0"]
+[ext_resource type="Script" path="res://src/combat/data/weapon_set.gd" id="6_kqthf"]
+[ext_resource type="Script" path="res://src/combat/data/guard_spec.gd" id="7_m8ey1"]
+[ext_resource type="Script" path="res://src/combat/data/effects/melee_effect.gd" id="8_cc810"]
+[ext_resource type="Script" path="res://src/combat/data/effects/projectile_effect.gd" id="9_0jkbv"]
+[ext_resource type="Script" path="res://src/combat/data/effects/reload_effect.gd" id="10_vd0ag"]
+
+[sub_resource type="Resource" id="Resource_8w4g3"]
+script = ExtResource("2_7n22d")
+hp = 300.0
+
+[sub_resource type="Resource" id="Resource_8uwbx"]
+script = ExtResource("1_4ifpg")
+display_name = "Health potion"
+effect = SubResource("Resource_8w4g3")
+
+[sub_resource type="Resource" id="Resource_54tp1"]
+script = ExtResource("2_7n22d")
+mp = 60.0
+
+[sub_resource type="Resource" id="Resource_bj064"]
+script = ExtResource("1_4ifpg")
+display_name = "Magic potion"
+effect = SubResource("Resource_54tp1")
+
+[sub_resource type="Resource" id="Resource_gdls0"]
+script = ExtResource("5_tlvw0")
+duration = 20.0
+attack_bonus = 0.2
+defense_bonus = 0.1
+
+[sub_resource type="Resource" id="Resource_dg73a"]
+script = ExtResource("4_mnyf2")
+display_name = "Righteous Oath"
+wind_up = 0.35
+active = 0.1
+hit_stop = 0.0
+recovery = 0.3
+mp_cost = 40.0
+effect = SubResource("Resource_gdls0")
+
+[sub_resource type="Resource" id="Resource_yej2d"]
+script = ExtResource("7_m8ey1")
+mp_on_block = 3.0
+mp_on_parry = 8.0
+
+[sub_resource type="Resource" id="Resource_hl24h"]
+script = ExtResource("8_cc810")
+
+[sub_resource type="Resource" id="Resource_y3bq0"]
+script = ExtResource("4_mnyf2")
+display_name = "Sword swing"
+effect = SubResource("Resource_hl24h")
+
+[sub_resource type="Resource" id="Resource_u60gc"]
+script = ExtResource("6_kqthf")
+display_name = "Straightsword and medium shield"
+primary = SubResource("Resource_y3bq0")
+guard = SubResource("Resource_yej2d")
+
+[sub_resource type="Resource" id="Resource_0f44n"]
+script = ExtResource("9_0jkbv")
+damage = 150.0
+speed = 30.0
+max_range = 26.0
+radius = 0.12
+uses_load = true
+color = Color(0.95, 0.85, 0.65, 1)
+
+[sub_resource type="Resource" id="Resource_7cw7s"]
+script = ExtResource("4_mnyf2")
+display_name = "Fire bolt"
+wind_up = 0.1
+active = 0.05
+hit_stop = 0.0
+recovery = 0.3
+effect = SubResource("Resource_0f44n")
+
+[sub_resource type="Resource" id="Resource_aydpw"]
+script = ExtResource("10_vd0ag")
+
+[sub_resource type="Resource" id="Resource_ffq8m"]
+script = ExtResource("4_mnyf2")
+display_name = "Reload"
+wind_up = 0.9
+active = 0.0
+hit_stop = 0.0
+recovery = 0.1
+held_repeat_skips_wind_up = false
+effect = SubResource("Resource_aydpw")
+
+[sub_resource type="Resource" id="Resource_bhagr"]
+script = ExtResource("6_kqthf")
+display_name = "Crossbow"
+primary = SubResource("Resource_7cw7s")
+secondary = SubResource("Resource_ffq8m")
+
+[resource]
+script = ExtResource("3_mf6fd")
+display_name = "Knight"
+color = Color(0.55, 0.65, 0.8, 1)
+base_threat = 12.0
+weapon_sets = Array[ExtResource("6_kqthf")]([SubResource("Resource_u60gc"), SubResource("Resource_bhagr")])
+skills = Array[ExtResource("4_mnyf2")]([SubResource("Resource_dg73a")])
+items = Array[ExtResource("1_4ifpg")]([SubResource("Resource_8uwbx"), SubResource("Resource_bj064"), null, null])

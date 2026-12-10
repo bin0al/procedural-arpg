@@ -1,0 +1,301 @@
+extends GutTest
+## The D1 rules in a running simulation: a CombatWorld with fighters, stepped at 60 Hz
+## with scripted input (docs/systems/combat.md).
+
+const STEP: float = 1.0 / 60.0
+const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
+const BARBARIAN: PlayerClassDef = preload("res://data/combat/classes/barbarian.tres")
+const SCHOLAR: PlayerClassDef = preload("res://data/combat/classes/scholar.tres")
+const RANGER: PlayerClassDef = preload("res://data/combat/classes/ranger.tres")
+const FURIOUS: EnemyDef = preload("res://data/combat/enemies/furious_soul.tres")
+const STOIC: EnemyDef = preload("res://data/combat/enemies/stoic_soul.tres")
+
+var world: CombatWorld
+var hit_times: Array[float] = []
+var results: Array[HitResult] = []
+
+
+func before_each() -> void:
+	world = CombatWorld.new()
+	world.world_seed = 7
+	add_child_autofree(world)
+	hit_times.clear()
+	results.clear()
+	world.hit_landed.connect(_on_hit_landed)
+
+
+# --- Attack timing ---------------------------------------------------------------------
+
+func test_held_attack_hits_at_045_then_every_065() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_dummy(Vector3(0.0, 0.0, -1.5))
+	_hold(knight, 2.5, _primary)
+	assert_eq(hit_times.size(), 4, "hits in 2.5 s")
+	var expected: Array[float] = [0.45, 1.1, 1.75, 2.4]
+	for i: int in mini(hit_times.size(), expected.size()):
+		assert_almost_eq(hit_times[i], expected[i], STEP * 0.5, "hit %d" % i)
+
+
+func test_tapping_pays_the_wind_up_again() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_dummy(Vector3(0.0, 0.0, -1.5))
+	_hold(knight, 0.5, _primary)
+	_hold(knight, 0.2, _nothing)
+	_hold(knight, 1.0, _primary)
+	assert_eq(hit_times.size(), 2)
+	assert_almost_eq(hit_times[1], 0.95 + 0.45, STEP * 0.5, "pressed again during recovery: full wind-up")
+
+
+func test_moving_while_attacking_is_30_percent_slower() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_hold(knight, 0.25, func(input: CombatInput) -> void:
+		input.primary = true
+		input.move = Vector2.RIGHT)
+	assert_almost_eq(knight.velocity.length(), PlayerFighter.BASE_MOVE_SPEED * 0.7, 0.05)
+	_hold(knight, 1.5, func(input: CombatInput) -> void: input.move = Vector2.RIGHT)
+	assert_almost_eq(knight.velocity.length(), PlayerFighter.BASE_MOVE_SPEED, 0.05, "full speed when free")
+
+
+func test_speed_bonus_is_movement_only() -> void:
+	var barbarian: PlayerFighter = _player(BARBARIAN)
+	_hold(barbarian, 0.5, func(input: CombatInput) -> void: input.move = Vector2.DOWN)
+	assert_almost_eq(barbarian.velocity.length(), PlayerFighter.BASE_MOVE_SPEED * 1.1, 0.05)
+
+
+func test_facing_follows_movement_unless_aiming() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_hold(knight, 0.5, func(input: CombatInput) -> void: input.move = Vector2.RIGHT)
+	assert_almost_eq(knight.facing.x, 1.0, 0.01, "faces where it moves")
+	_hold(knight, 0.5, func(input: CombatInput) -> void:
+		input.move = Vector2.RIGHT
+		input.aim = Vector2.DOWN)
+	assert_almost_eq(knight.facing.z, 1.0, 0.01, "the right stick overrides")
+
+
+# --- Block and parry -------------------------------------------------------------------
+
+func test_block_uses_the_higher_reduction_and_covers_the_front_only() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.mp = 0.0
+	_hold(knight, 0.5, _secondary)
+	var front: HitResult = knight.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
+	assert_true(front.blocked)
+	assert_false(front.parried, "guard held longer than the parry window")
+	assert_almost_eq(front.damage, 20.0, 0.001, "80% block beats 30% defense")
+	assert_almost_eq(knight.mp, 3.0, 0.001, "blocking restores the Knight's MP")
+	var back: HitResult = knight.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, 2.0), 0.0))
+	assert_false(back.blocked)
+	assert_almost_eq(back.damage, 70.0, 0.001, "defense only from behind")
+
+
+func test_a_fresh_guard_parries() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.mp = 0.0
+	_hold(knight, 0.1, _secondary)
+	var parry: HitResult = knight.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
+	assert_true(parry.parried)
+	assert_almost_eq(parry.damage, 0.0, 0.001)
+	assert_almost_eq(knight.mp, 8.0, 0.001)
+
+
+func test_blocking_prevents_attacks_and_skills() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_dummy(Vector3(0.0, 0.0, -1.5))
+	_hold(knight, 1.0, func(input: CombatInput) -> void:
+		input.secondary = true
+		input.primary = true)
+	assert_eq(hit_times.size(), 0)
+	assert_true(knight.timeline.is_idle())
+
+
+func test_parrying_the_stoic_soul_stuns_it() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	var stoic: EnemyFighter = _enemy(STOIC, Vector3(0.0, 0.0, -2.0))
+	for i: int in 600:
+		var input: CombatInput = CombatInput.new()
+		input.aim = Vector2.UP
+		var attack: ActionTimeline = stoic.timeline
+		input.secondary = attack.phase == ActionTimeline.Phase.ACTIVE \
+				or (attack.phase == ActionTimeline.Phase.WIND_UP and attack.elapsed >= 0.88)
+		knight.apply_input(input)
+		world.step(STEP)
+		if stoic.stun_left > 0.0:
+			break
+	assert_gt(stoic.stun_left, 0.0, "stunned")
+	var parried: Array[HitResult] = results.filter(func(result: HitResult) -> bool: return result.parried)
+	assert_eq(parried.size(), 1)
+	assert_almost_eq(knight.hp, knight.max_hp, 0.001, "the parry took no damage")
+	world.step(STEP)
+	assert_null(stoic.guard, "guard down while stunned")
+
+
+func test_the_stoic_soul_guards_its_front() -> void:
+	var stoic: EnemyFighter = _enemy(STOIC, Vector3.ZERO)
+	world.step(STEP)
+	assert_not_null(stoic.guard)
+	var front: HitResult = stoic.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
+	var back: HitResult = stoic.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, 2.0), 0.0))
+	assert_almost_eq(front.damage, 10.0, 0.001)
+	assert_almost_eq(back.damage, 90.0, 0.001, "flanking works")
+
+
+# --- Class kits ------------------------------------------------------------------------
+
+func test_meditation_restores_20_percent_mp() -> void:
+	var scholar: PlayerFighter = _player(SCHOLAR)
+	scholar.mp = 100.0  # At half, so the passive regeneration stays off.
+	_hold(scholar, 5.25, _primary)
+	assert_almost_eq(scholar.mp, 140.0, 0.01)
+
+
+func test_damage_interrupts_meditation() -> void:
+	var scholar: PlayerFighter = _player(SCHOLAR)
+	scholar.mp = 100.0
+	_hold(scholar, 2.0, _primary)
+	scholar.receive_hit(Hit.new(null, 10.0, Vector3(0.0, 0.0, -2.0), 0.0))
+	assert_true(scholar.timeline.is_idle(), "cast failed")
+	_hold(scholar, 3.5, _nothing)
+	assert_almost_eq(scholar.mp, 100.0, 0.01)
+
+
+func test_righteous_oath_raises_defense_and_attack() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_command(knight, CombatInput.skill_command(1))
+	_hold(knight, 1.0, _nothing)
+	assert_almost_eq(knight.defense(), 0.4, 0.0001)
+	assert_almost_eq(knight.attack_multiplier(), 1.2, 0.0001)
+	assert_almost_eq(knight.mp, 60.0, 0.0001)
+
+
+func test_escape_plan_leaps_back_untouchable() -> void:
+	var ranger: PlayerFighter = _player(RANGER)
+	_command(ranger, CombatInput.skill_command(2))
+	_hold(ranger, 0.1, _nothing)
+	assert_true(ranger.invulnerable)
+	assert_null(ranger.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0)))
+	_hold(ranger, 0.6, _nothing)
+	assert_false(ranger.invulnerable)
+	assert_almost_eq(ranger.position.z, 6.0, 0.3, "about 6 m backwards")
+
+
+func test_crossbow_needs_a_reload_after_each_shot() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	_command(knight, CombatInput.SWAP_WEAPON)
+	assert_eq(knight.weapon_set_index, 1)
+	_hold(knight, 0.2, _primary)
+	assert_false(knight.is_loaded(), "fired")
+	assert_eq(world.projectiles.size(), 1)
+	_hold(knight, 0.5, _primary)
+	assert_true(knight.timeline.is_idle(), "can't fire again while empty")
+	_hold(knight, 1.1, _secondary)
+	assert_true(knight.is_loaded())
+
+
+func test_apply_poison_charges_attacks() -> void:
+	var ranger: PlayerFighter = _player(RANGER)
+	var dummy: EnemyFighter = _dummy(Vector3(0.0, 0.0, -1.5))
+	_command(ranger, CombatInput.skill_command(1))
+	_hold(ranger, 0.8, _nothing)
+	_hold(ranger, 0.5, _primary)
+	assert_true(dummy.is_poisoned())
+	assert_eq(ranger.buffs[0].poison_charges, 9)
+	_hold(ranger, 0.5, _nothing)
+	var mp: float = ranger.mp
+	_command(ranger, CombatInput.skill_command(1))
+	_hold(ranger, 0.8, _nothing)
+	assert_almost_eq(ranger.mp, mp, 0.5, "no stacking while poisoned: not cast, no MP spent")
+	assert_eq(ranger.buffs.size(), 1)
+
+
+# --- Enemies ---------------------------------------------------------------------------
+
+func test_war_cry_threat_widens_detection() -> void:
+	var barbarian: PlayerFighter = _player(BARBARIAN)
+	var furious: EnemyFighter = _enemy(FURIOUS, Vector3(0.0, 0.0, -13.0))
+	_hold(barbarian, 0.5, _nothing)
+	assert_null(furious.target, "10 m detection at base threat")
+	_command(barbarian, CombatInput.skill_command(1))
+	_hold(barbarian, 1.0, _nothing)
+	assert_eq(furious.target, barbarian, "doubled threat reaches 16 m")
+
+
+func test_enemies_chase_whoever_hurt_them() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	var furious: EnemyFighter = _enemy(FURIOUS, Vector3(0.0, 0.0, -22.0))
+	_hold(knight, 0.5, _nothing)
+	assert_null(furious.target)
+	world.deliver_hit(knight, furious, Hit.new(knight, 10.0, knight.global_position, 0.0))
+	_hold(knight, 0.5, _nothing)
+	assert_eq(furious.target, knight)
+
+
+func test_dead_player_respawns() -> void:
+	var knight: PlayerFighter = _player(KNIGHT, Vector3(3.0, 0.0, 0.0))
+	knight.receive_hit(Hit.new(null, 5000.0, Vector3.ZERO, 0.0))
+	assert_true(knight.dead)
+	_hold(knight, PlayerFighter.RESPAWN_TIME + 0.1, _nothing)
+	assert_false(knight.dead)
+	assert_almost_eq(knight.hp, knight.max_hp, 0.001)
+	assert_almost_eq(knight.position.x, 3.0, 0.01)
+
+
+# --- Helpers ---------------------------------------------------------------------------
+
+func _player(def: PlayerClassDef, at: Vector3 = Vector3.ZERO) -> PlayerFighter:
+	var fighter: PlayerFighter = PlayerFighter.new()
+	fighter.setup(def, 0)
+	fighter.spawn_point = at
+	world.add_fighter(fighter, at)
+	return fighter
+
+
+func _enemy(def: EnemyDef, at: Vector3) -> EnemyFighter:
+	var enemy: EnemyFighter = EnemyFighter.new()
+	enemy.setup(def, Seeds.make_rng(3))
+	enemy.spawn_point = at
+	world.add_fighter(enemy, at)
+	return enemy
+
+
+## A stationary enemy that never attacks.
+func _dummy(at: Vector3) -> EnemyFighter:
+	var def: EnemyDef = EnemyDef.new()
+	def.display_name = "Dummy"
+	def.max_hp = 100000.0
+	def.move_speed = 0.0
+	return _enemy(def, at)
+
+
+## Steps the world for `seconds`, giving the player a fresh input each tick.
+func _hold(player: PlayerFighter, seconds: float, configure: Callable) -> void:
+	for i: int in roundi(seconds / STEP):
+		var input: CombatInput = CombatInput.new()
+		configure.call(input)
+		player.apply_input(input)
+		world.step(STEP)
+
+
+## One tick with a single command.
+func _command(player: PlayerFighter, command: StringName) -> void:
+	var input: CombatInput = CombatInput.new()
+	input.commands.append(command)
+	player.apply_input(input)
+	world.step(STEP)
+
+
+func _primary(input: CombatInput) -> void:
+	input.primary = true
+
+
+func _secondary(input: CombatInput) -> void:
+	input.secondary = true
+
+
+func _nothing(_input: CombatInput) -> void:
+	pass
+
+
+func _on_hit_landed(result: HitResult) -> void:
+	if not result.periodic:
+		hit_times.append(world.time)
+	results.append(result)

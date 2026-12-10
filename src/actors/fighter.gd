@@ -1,0 +1,398 @@
+class_name Fighter
+extends CharacterBody3D
+## Shared simulation for anything that fights: health and MP, facing, one timed action
+## at a time, guarding, buffs, poison and hit-stop. CombatWorld steps every fighter in a
+## fixed order; subclasses decide what to do in _think(). Presentation (FighterView)
+## only reads this state.
+
+signal hit_taken(result: HitResult)
+signal died(fighter: Fighter)
+
+enum Team { PLAYERS, ENEMIES }
+
+const LAYER_WORLD: int = 1
+const LAYER_PLAYERS: int = 2
+const LAYER_ENEMIES: int = 4
+## Metres per second per second toward the wanted velocity.
+const ACCELERATION: float = 45.0
+const POISON_TICK: float = 0.5
+## Projectiles fly at about chest height.
+const AIM_HEIGHT: float = 1.0
+## Collisions resolved per step when sliding along walls and bodies.
+const MAX_SLIDES: int = 4
+
+var world: CombatWorld
+var team: Team = Team.PLAYERS
+var display_name: String = ""
+var body_radius: float = 0.4
+var body_height: float = 1.8
+var max_hp: float = 100.0
+var hp: float = 100.0
+var max_mp: float = 0.0
+var mp: float = 0.0
+var base_defense: float = 0.0
+var move_speed: float = 6.0
+## Radians per second.
+var turn_rate: float = 14.0
+## Unit vector on the ground plane.
+var facing: Vector3 = Vector3.FORWARD
+var dead: bool = false
+var timeline: ActionTimeline = ActionTimeline.new()
+## The guard in use while guarding, otherwise null.
+var guard: GuardSpec = null
+## World time the current guard went up, for parry timing.
+var guard_started_at: float = 0.0
+var hit_stop_left: float = 0.0
+var invulnerable: bool = false
+var buffs: Array[Buff] = []
+
+## Wanted movement, length 0..1, and wanted facing (zero keeps the current one).
+var _desired_move: Vector3 = Vector3.ZERO
+var _desired_facing: Vector3 = Vector3.ZERO
+var _leap_velocity: Vector3 = Vector3.ZERO
+var _leaping: bool = false
+var _poison_dps: float = 0.0
+var _poison_left: float = 0.0
+var _poison_tick: float = 0.0
+var _poisoner: Fighter = null
+var _cooldowns: Dictionary[ActionSpec, float] = {}
+var _alive_layer: int = 0
+var _alive_mask: int = 0
+
+
+func setup_body(radius: float, height: float, layer: int, mask: int) -> void:
+	body_radius = radius
+	body_height = height
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	_alive_layer = layer
+	_alive_mask = mask
+	collision_layer = layer
+	collision_mask = mask
+	var shape: CapsuleShape3D = CapsuleShape3D.new()
+	shape.radius = radius
+	shape.height = maxf(height, radius * 2.0)
+	var collider: CollisionShape3D = CollisionShape3D.new()
+	collider.shape = shape
+	collider.position = Vector3(0.0, height * 0.5, 0.0)
+	add_child(collider)
+
+
+## One fixed simulation step. Called by CombatWorld.
+func sim_step(dt: float) -> void:
+	if dead:
+		_dead_step(dt)
+		return
+	_tick_effects(dt)
+	if dead:
+		return
+	if hit_stop_left > 0.0:
+		hit_stop_left = maxf(hit_stop_left - dt, 0.0)
+		velocity = Vector3.ZERO
+		return
+	_think(dt)
+	var leftover: float = timeline.advance(dt, _on_active_begin, _on_active_release)
+	if leftover >= 0.0:
+		_on_action_finished()
+		if not timeline.is_idle() and timeline.advance(leftover, _on_active_begin, _on_active_release) >= 0.0:
+			_on_action_finished()
+	_turn(dt)
+	_move(dt)
+
+
+## Starts an action if the fighter is free and can pay for it.
+func start_action(spec: ActionSpec, skip_wind_up: bool = false) -> bool:
+	if spec == null or dead or not timeline.is_idle() or guard != null:
+		return false
+	if mp < spec.mp_cost or cooldown_left(spec) > 0.0:
+		return false
+	if spec.effect != null and not spec.effect.can_start(self):
+		return false
+	if spec.cooldown > 0.0:
+		_cooldowns[spec] = spec.cooldown
+	timeline.start(spec, skip_wind_up and spec.held_repeat_skips_wind_up)
+	return true
+
+
+func cancel_action() -> void:
+	timeline.cancel()
+	end_leap()
+
+
+func cooldown_left(spec: ActionSpec) -> float:
+	return _cooldowns.get(spec, 0.0)
+
+
+func defense() -> float:
+	var value: float = base_defense
+	for buff: Buff in buffs:
+		value += buff.defense_bonus
+	if not timeline.is_idle():
+		value += timeline.spec.defense_change
+	return clampf(value, 0.0, 1.0)
+
+
+func attack_multiplier() -> float:
+	var value: float = 1.0
+	for buff: Buff in buffs:
+		value += buff.attack_bonus
+	return maxf(value, 0.0)
+
+
+## Enemies target by threat; only player characters have any.
+func threat() -> float:
+	return 0.0
+
+
+func is_loaded() -> bool:
+	return true
+
+
+func set_loaded(_loaded: bool) -> void:
+	pass
+
+
+## Seconds the current guard has been up.
+func guard_age() -> float:
+	return world.time - guard_started_at if guard != null else INF
+
+
+## Applies a hit from CombatWorld.deliver_hit(). Returns null if it couldn't land.
+func receive_hit(hit: Hit) -> HitResult:
+	if dead or invulnerable:
+		return null
+	var result: HitResult = HitResult.new()
+	result.target = self
+	if guard != null and DamageRules.is_in_front(facing, hit.source - global_position, guard.arc_degrees):
+		result.blocked = true
+		result.parried = DamageRules.is_parry(guard_age(), guard.parry_window)
+	var used_guard: GuardSpec = guard if result.blocked else null
+	result.damage = hit.damage * (1.0 - DamageRules.reduction(defense(), used_guard, result.parried))
+	hp -= result.damage
+	hit_stop_left = maxf(hit_stop_left, hit.hit_stop)
+	if result.damage > 0.0:
+		if hit.poison_dps > 0.0:
+			apply_poison(hit.poison_dps, hit.poison_duration, hit.attacker)
+		if timeline.phase == ActionTimeline.Phase.WIND_UP and timeline.spec.interrupted_by_damage:
+			cancel_action()
+	_on_hit_taken(hit, result)
+	hit_taken.emit(result)
+	if hp <= 0.0:
+		result.killed = true
+		_die()
+	return result
+
+
+## Damage that ignores guard and defense (poison ticks).
+func receive_periodic_damage(amount: float) -> HitResult:
+	if dead:
+		return null
+	var result: HitResult = HitResult.new()
+	result.target = self
+	result.periodic = true
+	result.damage = amount
+	hp -= amount
+	hit_taken.emit(result)
+	if hp <= 0.0:
+		result.killed = true
+		_die()
+	return result
+
+
+## No stacking: a new poison refreshes the old one.
+func apply_poison(dps: float, duration: float, source: Fighter) -> void:
+	_poison_dps = maxf(_poison_dps if _poison_left > 0.0 else 0.0, dps)
+	if _poison_left <= 0.0:
+		_poison_tick = POISON_TICK
+	_poison_left = maxf(_poison_left, duration)
+	_poisoner = source
+
+
+func is_poisoned() -> bool:
+	return _poison_left > 0.0
+
+
+func restore(hp_amount: float, mp_amount: float) -> void:
+	hp = minf(hp + hp_amount, max_hp)
+	mp = minf(mp + mp_amount, max_mp)
+
+
+func add_buff(buff: Buff) -> void:
+	buffs.append(buff)
+
+
+func has_buff_from(effect: ActionEffect) -> bool:
+	for buff: Buff in buffs:
+		if buff.source == effect:
+			return true
+	return false
+
+
+## Spends one Apply Poison charge, returning the buff it came from (or null).
+func consume_poison_charge() -> Buff:
+	for buff: Buff in buffs:
+		if buff.poison_charges > 0:
+			buff.poison_charges -= 1
+			return buff
+	return null
+
+
+func begin_leap(leap_velocity: Vector3, untouchable: bool) -> void:
+	_leaping = true
+	_leap_velocity = leap_velocity
+	invulnerable = untouchable
+
+
+func end_leap() -> void:
+	if _leaping:
+		_leaping = false
+		invulnerable = false
+		velocity = Vector3.ZERO
+
+
+func flat_distance_to(other: Node3D) -> float:
+	var offset: Vector3 = other.global_position - global_position
+	offset.y = 0.0
+	return offset.length()
+
+
+## Hooks for subclasses.
+func _think(_dt: float) -> void:
+	pass
+
+
+func _dead_step(_dt: float) -> void:
+	pass
+
+
+func _on_action_finished() -> void:
+	pass
+
+
+func _on_hit_taken(_hit: Hit, _result: HitResult) -> void:
+	pass
+
+
+## A hit this fighter dealt landed.
+func on_hit_landed(_result: HitResult) -> void:
+	pass
+
+
+func on_kill(_victim: Fighter) -> void:
+	pass
+
+
+## A defender parried this fighter's attack.
+func on_parried(_by: Fighter) -> void:
+	pass
+
+
+func revive(at: Vector3) -> void:
+	dead = false
+	hp = max_hp
+	mp = max_mp
+	buffs.clear()
+	_cooldowns.clear()
+	_poison_left = 0.0
+	hit_stop_left = 0.0
+	collision_layer = _alive_layer
+	collision_mask = _alive_mask
+	position = at
+	velocity = Vector3.ZERO
+
+
+func _die() -> void:
+	dead = true
+	hp = 0.0
+	cancel_action()
+	guard = null
+	velocity = Vector3.ZERO
+	_poison_left = 0.0
+	collision_layer = 0
+	collision_mask = 0
+	died.emit(self)
+
+
+func _move_factor() -> float:
+	if not timeline.is_idle():
+		return 0.0 if timeline.phase == ActionTimeline.Phase.HIT_STOP else timeline.spec.move_factor
+	if guard != null:
+		return guard.move_factor
+	return 1.0
+
+
+func _tick_effects(dt: float) -> void:
+	for i: int in range(buffs.size() - 1, -1, -1):
+		var buff: Buff = buffs[i]
+		if buff.remaining != Buff.UNTIL_SPENT:
+			buff.remaining -= dt
+		if buff.expired():
+			buffs.remove_at(i)
+	for spec: ActionSpec in _cooldowns.keys():
+		var left: float = _cooldowns[spec] - dt
+		if left <= 0.0:
+			_cooldowns.erase(spec)
+		else:
+			_cooldowns[spec] = left
+	if _poison_left > 0.0:
+		_poison_left -= dt
+		_poison_tick -= dt
+		if _poison_tick <= 0.0:
+			_poison_tick += POISON_TICK
+			var source: Fighter = _poisoner if is_instance_valid(_poisoner) else null
+			world.deliver_periodic_damage(source, self, _poison_dps * POISON_TICK)
+
+
+func _turn(dt: float) -> void:
+	if _desired_facing.length_squared() < 0.0001:
+		return
+	var current: float = atan2(facing.x, facing.z)
+	var wanted: float = atan2(_desired_facing.x, _desired_facing.z)
+	var step: float = turn_rate * dt
+	current += clampf(wrapf(wanted - current, -PI, PI), -step, step)
+	facing = Vector3(sin(current), 0.0, cos(current))
+
+
+func _move(dt: float) -> void:
+	if _leaping:
+		velocity = _leap_velocity
+	else:
+		var wanted: Vector3 = _desired_move * move_speed * _move_factor()
+		velocity = velocity.move_toward(wanted, ACCELERATION * dt)
+	velocity.y = 0.0
+	_slide(velocity * dt)
+
+
+## Moves by `motion`, sliding along whatever it hits. Uses the explicit step rather than
+## move_and_slide(), which reads the frame's delta and so drifts when the simulation is
+## stepped outside a physics frame (tests, replays, catch-up).
+func _slide(motion: Vector3) -> void:
+	var remaining: Vector3 = motion
+	for i: int in MAX_SLIDES:
+		var collision: KinematicCollision3D = move_and_collide(remaining)
+		if collision == null:
+			break
+		var normal: Vector3 = collision.get_normal()
+		normal.y = 0.0
+		if normal.length_squared() < 0.0001:
+			break
+		normal = normal.normalized()
+		remaining = collision.get_remainder().slide(normal)
+		velocity = velocity.slide(normal)
+		if remaining.length_squared() < 0.000001:
+			break
+	if position.y != 0.0:
+		position.y = 0.0
+
+
+func _on_active_begin() -> void:
+	var spec: ActionSpec = timeline.spec
+	if spec.effect != null:
+		spec.effect.begin(self, spec)
+
+
+func _on_active_release() -> int:
+	var spec: ActionSpec = timeline.spec
+	mp = maxf(mp - spec.mp_cost, 0.0)
+	if spec.effect == null:
+		return 0
+	return spec.effect.release(self, spec)

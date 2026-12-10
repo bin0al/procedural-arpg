@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="EnemyDef" format=3]
+
+[ext_resource type="Script" path="res://src/combat/data/effects/melee_effect.gd" id="1_i4fwj"]
+[ext_resource type="Script" path="res://src/combat/data/action_spec.gd" id="2_bxukn"]
+[ext_resource type="Script" path="res://src/combat/data/enemy_def.gd" id="3_n8ljj"]
+
+[sub_resource type="Resource" id="Resource_abgiy"]
+script = ExtResource("1_i4fwj")
+damage = 25.0
+reach = 1.6
+arc_degrees = 90.0
+
+[sub_resource type="Resource" id="Resource_xlmox"]
+script = ExtResource("2_bxukn")
+display_name = "Claw"
+wind_up = 0.35
+active = 0.1
+hit_stop = 0.05
+recovery = 0.45
+move_factor = 0.3
+effect = SubResource("Resource_abgiy")
+
+[resource]
+script = ExtResource("3_n8ljj")
+display_name = "Furious Soul"
+color = Color(1, 0.5, 0.35, 1)
+max_hp = 140.0
+move_speed = 5.0
+body_radius = 0.35
+body_height = 1.4
+attack = SubResource("Resource_xlmox")
+attack_range = 1.2
