@@ -4,7 +4,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 ## Dependencies
 
-- Needs: E1 (combat prototype informs the state model), E2 (transport spike), D8 (session flows), Q16 (camera).
+- Needs: E1 (combat prototype informs the state model), E2 (transport spike, done), Q11 (transport mix), D8 (session flows), Q16 (camera).
 - Unlocks: E3 (game state core), E4 (sessions and joining), and everything that syncs.
 
 ## Design
@@ -22,7 +22,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 - **Desktop:** direct links. The game opens a port automatically (UPnP), and the join code carries the host's address plus a password. NAT traversal for friends who can't connect directly comes later. *Leaning.*
 - **Browser:** publicly single-player and local co-op only. Online play is behind a developer mode, using WebRTC with signaling (and a relay if needed) on a small self-hosted VPS. *Settled* (Q7).
-- How desktop and browser players meet in one session is Q11.
+- How desktop and browser players meet in one session is Q11. The transport spike (E2) found that every option works; findings and a recommendation are under Technical.
 
 ### Balance
 
@@ -38,7 +38,78 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - **Item transfers** interrupted mid-way (disconnects) fail toward duplication, never deletion. Friends-only, so no anti-cheat.
 - **Players.** A player is one input device plus one character, identified by (peer, local slot). No "player 1" singletons or hardcoded device IDs.
 - **Input.** `LocalPlayers` (`src/input/`) owns the device-to-player slots and per-player action state. `LocalInputRouter` feeds it in-game and emits `unclaimed_input` for join prompts. A disconnected controller's player keeps their slot and gets it back when the same controller (GUID) reconnects.
-- **Browser constraints.** A browser can't open ports or act as a server, and a page on HTTPS can only open secure WebSockets, so browser online play needs WebRTC and a signaling server. Desktop WebRTC needs the `webrtc-native` GDExtension (needs approval, and custom web export templates).
+- **Browser constraints.** A browser can't open ports or accept ENet, and a page on HTTPS can only open secure WebSockets (`wss://`), so browser online play needs WebRTC and a signaling server. Desktop WebRTC needs the `webrtc-native` GDExtension. It is desktop-only and needs no custom web export templates (browsers have WebRTC built in); the web presets exclude `addons/webrtc_native/`.
+
+### Transport spike (E2)
+
+Throwaway spike for Q11, run 2026-12-10 on localhost (Windows 11 laptop, Godot 4.7.2, webrtc-native 1.2.2, Chromium in the Claude app's browser pane). There was no second machine, so nothing was measured over a LAN or the internet.
+
+**What was built**
+
+- `src/platform/net/`: `NetTransport` opens a session's `MultiplayerPeer` and hides the transport; game code then uses only the `MultiplayerAPI`. `EnetTransport` makes direct links. `WebRtcTransport` goes through the signaling server. `MixedHostTransport` hosts on several transports at once, and `MultiplexPeer` merges their peers into one. Tested headless in `tests/unit/platform/`.
+- `tools/signaling/`: a Node signaling server (lobby codes, peer ids, offer/answer/candidate relay in a star around the host). Depends only on `ws` 8.23.2, pinned, with install scripts off. `npm test` covers it.
+- `src/dev/transport_spike/`: capsules each player moves, host-authoritative. Clients send a move intent every physics tick (60 Hz); the host simulates and broadcasts 30 Hz snapshots; both sides ping four times a second. It reports round trips and traffic.
+
+**What works.** Every combination tried connected and replicated on the first run:
+
+- desktop ↔ desktop over ENet;
+- desktop ↔ desktop over WebRTC (webrtc-native loaded on Godot 4.7.2 unchanged);
+- browser → desktop host over WebRTC;
+- a mixed session: one desktop host on ENet + WebRTC at once, a desktop client on ENet and a browser on WebRTC. All three saw each other. The ENet client and the browser reached each other through the `MultiplayerAPI`'s server relay, and the browser could reload and rejoin mid-session.
+
+No STUN server was needed on localhost.
+
+**Numbers** (localhost; one player per machine)
+
+| Link | Connect (join → connected) | RPC round trip at 60 fps, p50 / p95 | At ~120 fps (headless) | Transport-level round trip |
+|---|---|---|---|---|
+| ENet, desktop ↔ desktop | 5–62 ms | 17–33 / 33–48 ms | 16 / 31–33 ms | ENet's own stat: 8–27 ms (measured per frame) |
+| WebRTC, desktop ↔ desktop | 34–134 ms | 33 / 34 ms | 17 / 35 ms | not exposed by webrtc-native |
+| WebRTC, browser → desktop host | 283 ms | 31–33 / 34–35 ms | (browser runs at 60 fps) | ICE: 0–1 ms |
+
+- **Latency is set by the frame loop, not the transport.** An RPC round trip takes one to two frames on every transport, because the `MultiplayerAPI` polls once per frame. The transport itself adds under a millisecond on localhost. E3 can try polling right after the simulation step to save a frame.
+- **Connecting** over WebRTC adds the signaling round trips, ICE, DTLS and SCTP: about 0.1–0.3 s against ENet's few tens of milliseconds. That's fine for a join.
+- **Bandwidth.** The application traffic is identical on both transports. Per client, uploads were about 1.15 KB/s (68 messages/s of about 17 bytes). Downloads were 1.24 KB/s with 2 players and 1.72 KB/s with 3; a snapshot grows 16 bytes per player.
+  - On the wire, ENet adds about 10 bytes per message: about 1.6–2.1 KB/s each way.
+  - WebRTC adds about 70 bytes per message plus SCTP acknowledgements: about 5.7–5.9 KB/s each way, roughly 3× ENet. This comes from the browser's getStats.
+  - Add 28 bytes per packet of UDP/IPv4 to both. Every figure is far below what home connections carry, so bandwidth doesn't decide Q11.
+- **Signaling cost** was about 1 KB each way per join (offer, answer, a few ICE candidates). Signaling load on the VPS is negligible. A TURN relay is a different matter: it would carry all game traffic for each relayed peer, about 6 KB/s each way in this spike.
+
+**Setup friction**
+
+- **ENet:** none. It is built into Godot, but desktop only. Over the internet the host needs a reachable port: UPnP or port forwarding (E4).
+- **WebRTC in the browser:** works in the stock single-threaded web export. It needs a signaling server. Over the internet it also needs STUN, plus TURN for peers behind strict NATs. A page served over HTTPS (GitHub Pages) can only reach `wss://` signaling, so the VPS needs TLS.
+- **WebRTC on desktop:** webrtc-native ships one library per OS and build type, about 4 MB each: roughly 16 MB for Windows and Linux x86_64, debug and release. The Windows export copies the DLL next to the exe automatically. For desktop exports it has to be committed (LFS) or fetched in CI; for the spike it is gitignored. To install it, take `godot-extension-webrtc_native.zip` from the 1.2.2-stable release on github.com/godotengine/webrtc-native (sha256 `98e9446921740d995bd9ca1be48798dc3c2ceed51e044a25ce18b3cff11f56e5`), copy its `addons/webrtc_native/` into the project, and re-import. There is no console build of webrtc-native.
+- **Web exports:** when the addon is in the project, a web export packs its manifest, and the page logs three GDExtension errors at startup. Excluding `addons/webrtc_native/*` in the web presets fixes this.
+- **Signaling for desktop sessions:** desktop sessions over WebRTC need signaling too: the VPS, or a signaling server on the LAN.
+- **Godot quirks the spike hit:**
+  - ENet rejects "send to everyone but peer X" when it doesn't know X; `MultiplexPeer` routes around this.
+  - Polling a closed ENet peer logs an error.
+  - An ENet client reports itself connected one packet before the server registers it.
+- **Background tabs:** a browser tab in the background is throttled to about 1 fps. Its player sends at most once per frame, and round trips climbed to a second. The browser online branch needs to handle players who switch tabs.
+
+**Mixing desktop and browser players.** The `MultiplayerAPI` takes one peer, so a session with both kinds of player needs a host peer that speaks both transports. `MultiplexPeer` does this in about 200 lines: it merges an ENet server and a WebRTC server (both id 1) and routes by peer id. Peer ids come from two random 31-bit spaces; on a collision it drops the newer peer. The constraints are:
+
+- Whoever hosts a browser player must speak WebRTC, so a desktop host needs webrtc-native.
+- A browser host can only take WebRTC peers, so desktop players joining it must use WebRTC too. The spike can host in a browser, but this wasn't measured.
+- Join codes have to say how to reach the host on each transport: an address for ENet, a lobby code for WebRTC. That's for D8/E4.
+
+**Can a desktop host serve browser peers?** Yes, with webrtc-native: that was measured above. Without it, no. A browser can't speak ENet, and a WebSocket link from an HTTPS page to a home machine would need a trusted TLS certificate there.
+
+**Options for Q11**
+
+- **A. ENet for desktop links, WebRTC for browsers, and desktop hosts accept both through `MultiplexPeer`.** Desktop-to-desktop play needs no server. Browser players need the VPS. A session is mixed whenever a desktop hosts. webrtc-native ships on desktop builds.
+- **B. WebRTC everywhere.** One transport, and STUN/TURN gives desktop NAT traversal without UPnP. But every online session depends on the signaling server, which makes the VPS critical for all multiplayer (Q7 says it shouldn't be). Desktop always needs the GDExtension, and a console port would need WebRTC too.
+- **C. ENet for desktop, WebRTC for browsers, no mixing.** No GDExtension at all, but desktop and browser players can't share a session, which works against Q8.
+
+**Recommendation (for the user to decide): A.** It keeps desktop play serverless, as Q7 wants. Mixing proved cheap, and the same interface takes Steam, EOS or console peers later as more `MultiplexPeer` sub-peers. A side benefit: once desktop builds ship webrtc-native, E4 can use WebRTC with the VPS's STUN/TURN as its fallback for friends who can't connect directly, instead of building NAT punching for ENet. The cost is two transports to keep tested, and webrtc-native in the desktop builds (LFS or a CI fetch).
+
+**Rerunning it**
+
+- Signaling: `npm ci` then `node server.mjs` in `tools/signaling` (or the `signaling` config in `.claude/launch.json`).
+- Desktop: `godot --path . res://src/dev/transport_spike/transport_spike.tscn -- --host=mixed --lobby=TEST --bot`, and the same with `--join=enet --bot`. The scene's header lists every option: measurement window, JSON report, screenshot.
+- Browser: export the `Web (transport spike)` preset to `build/web-spike/`, serve it (the `web-spike` config, port 8061), and open `http://localhost:8061/?join=webrtc&lobby=TEST&bot`.
+- Without arguments the scene shows a menu. Any key or controller button adds a local player.
 
 ## Open questions
 

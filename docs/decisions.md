@@ -17,7 +17,7 @@ Roughly in the order they block work. "Blocks" names roadmap items.
 
 | ID | Question | Blocks | Notes |
 |---|---|---|---|
-| Q11 | Transport mix: ENet direct links for desktop plus WebRTC for browsers, or WebRTC everywhere (desktop needs the `webrtc-native` GDExtension, which needs approval)? | Browser online branch | Answered by the transport spike (E2). |
+| Q11 | Transport mix: ENet direct links for desktop plus WebRTC for browsers, or WebRTC everywhere (desktop needs the `webrtc-native` GDExtension, which needs approval)? | E4 join codes, browser online branch | E2 spike done 2026-12-10: every option worked on localhost, including one desktop host taking ENet and browser peers at once. Findings, numbers and a recommendation (ENet for desktop links, WebRTC for browsers, desktop hosts accept both) are in [multiplayer.md](systems/multiplayer.md#transport-spike-e2). Either WebRTC option means committing webrtc-native (LFS) or fetching it in CI. |
 | Q4 | Does quest progress, fast-travel unlocks, generation modifiers and saved designs belong to the character or the world? | E12 saves | |
 | Q6 | Channel layout for masks in generated meshes (vertex colours or textures). | E10 gear generator | Technical; Claude can propose. |
 | Q5 | Final art style, settled by the side-by-side style test. | E9, E10, D3 | |

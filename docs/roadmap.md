@@ -45,7 +45,7 @@ flowchart TD
   Q16{{"Q16 Mixed-session camera"}}:::decision
 
   E1["E1 Combat prototype ✓"]:::done
-  E2["E2 Transport spike"]:::eng
+  E2["E2 Transport spike ✓"]:::done
   E3["E3 Game state core"]:::eng
   E4["E4 Sessions and joining"]:::eng
   E5["E5 Mapgen layout"]:::eng
@@ -73,6 +73,7 @@ flowchart TD
   E2 --> E3
   E2 --> Q11
   E3 --> E4
+  Q11 --> E4
   D8 --> E4
   Q16 --> E4
   D8 --> E16
@@ -171,7 +172,6 @@ Done:
 
 | ID | Work | Notes |
 |---|---|---|
-| E2 | Transport spike: two desktop instances over ENet, plus a browser over WebRTC with signaling on a local server | Answers Q11. Throwaway. |
 | E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. |
@@ -192,6 +192,7 @@ Done:
 
 | ID | Work | Finished | Notes |
 |---|---|---|---|
+| E2 | Transport spike: desktop over ENet, desktop and browser over WebRTC with a local Node signaling server, and one host taking both through `MultiplexPeer`. | 2026-12-10 | Findings and a recommendation for Q11 in [multiplayer.md](systems/multiplayer.md#transport-spike-e2). The spike scene (`src/dev/transport_spike/`) is throwaway; `src/platform/net/` and `tools/signaling/` are a starting point for E3/E4. |
 | E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, block and parry. Playtests added aim lock, angular-remapping aim assist, a radial aim deadzone, timing bars and a wider, more top-down camera. | 2026-12-10 | The arena (`src/combat/arena/`) is the main scene. The simulation (`CombatWorld`, fighters, rules) is the starting point for E3 and E7. |
 
 ### Branches after M1
@@ -212,7 +213,7 @@ Done:
 
 Two tracks run side by side before they meet:
 
-- **Combat and network track:** D1 ✓ → E1 ✓, E2 → E3 → E4, E7.
+- **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 → E4 (after Q11), E7.
 - **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10.
 
 Then loot, saves, travel, levels and UI close out M1.
