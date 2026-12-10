@@ -98,7 +98,7 @@ Starting values for the average character. *Leaning:* tune in E1.
 - **Getting hit** doesn't interrupt attacks or skills, except those that say so (the Scholar's tome cast and Fireball). A poise-style system may come later. *Settled* for now.
 - **Speed** on classes and items means movement speed only. Weapon timings are set per weapon. Some later stats may change both. *Settled.*
 - **Hit-stop** scales with weapon weight (about 0.06 s for scimitars, 0.15 s for the greataxe), happens once per swing however many enemies it hits, and freezes only the attacker and its targets. *Leaning.*
-- **Parry windows by weapon:** about 0.2 s on the Knight's medium shield and 0.3 s on scimitars, wide enough that parrying doesn't feel like a big risk on parry-oriented weapons. *Leaning.*
+- **Parry windows by weapon:** about 0.2 s on the Knight's medium shield and 0.3 s on scimitars, wide enough that parrying doesn't feel like a big risk on parry-oriented weapons. *Leaning.* In the first E1 playtest (2026-12-10) they felt good, perhaps slightly easy with the timing bars showing exact wind-ups. They stay as they are until animations replace the bars, then get re-tuned if needed. *Settled* for now.
 - **Run speed** was a ballpark in horizontal screen widths. E1 stores it in metres per second (6 m/s) so camera zoom doesn't change it. With the camera pulled out to about 31 m across, that is now about 0.2 screen widths per second, slower on screen than the brief's 0.3. *Leaning.*
 - **Timing bars (stopgap):** until there are animations, a bar over each fighter fills through its wind-up (amber for players, red-orange for enemies) and recovery (slate) and disappears when full. *Settled* as a stopgap.
 - **Reference clips:** none; the timing numbers stand in for them.
