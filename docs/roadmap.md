@@ -171,7 +171,7 @@ Done:
 
 | ID | Work | Notes |
 |---|---|---|
-| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, parry and counter | Throwaway where needed; proves feel before architecture hardens. Unblocked: D1 is done. |
+| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, block and parry | Throwaway where needed; proves feel before architecture hardens. First playable on 2026-12-10 (the arena is the main scene). Done once playtests have tuned the feel. |
 | E2 | Transport spike: two desktop instances over ENet, plus a browser over WebRTC with signaling on a local server | Answers Q11. Throwaway. |
 | E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |

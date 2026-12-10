@@ -27,10 +27,13 @@ Throwaway test class from D1: a lightweight fighter who dual-wields up close and
 
 Hitting enemies and parrying attacks restore MP.
 
-## Not yet defined
+## E1 placeholders
 
-- Scimitar recovery time.
-- Arrow damage, speed and range for both bow functions.
-- Apply Poison's MP cost, poison damage and duration; whether bow shots count toward the 10 attacks; whether the poison survives a weapon swap.
-- Escape Plan's MP cost, any cooldown, distance and duration.
-- MP restored per hit and per parry.
+Values the brief left open, as set in `data/combat/classes/ranger.tres`. Placeholders, tuned through play.
+
+- **Scimitars:** 0.24 s wind-up, 0.12 s swing, 0.06 s hit-stop, 0.16 s recovery. 50 damage, 2.0 m reach, 90° arc. Parry window about 0.3 s.
+- **Shoot (bow primary):** 75 damage, 34 m/s, range 24 m. Held, one shot every 0.7 s.
+- **Planted shot (bow secondary):** 110 damage, 40 m/s, range 32 m. Roots the Ranger. Held, one shot every 0.55 s.
+- **Apply Poison:** 30 MP, can't be recast while charges remain. Poison deals 12 damage per second for 4 s. Arrows count toward the 10 attacks (a charge is used when an arrow hits), and the charges survive a weapon swap. A new dose on a poisoned target refreshes the duration instead of stacking.
+- **Escape Plan:** 20 MP, 1 s cooldown. Leaps 6 m backwards over 0.3 s, invulnerable during the leap.
+- **MP recovery:** +2 per hit, +6 per parry.

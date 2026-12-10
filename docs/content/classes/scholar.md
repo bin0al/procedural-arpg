@@ -26,9 +26,12 @@ No weapon set 2.
 
 MP slowly regenerates at all times while below 50% of max.
 
-## Not yet defined
+## E1 placeholders
 
-- Magic Missile's MP cost, damage and lock-on range, and what "quick when cast repeatedly" means (holding the button skips the wind-up, as with weapon attacks?).
-- Fireball's MP cost, damage, radius and start-up time. Whether it hurts other players is a co-op rule for D4; E1 has no friendly fire.
-- Whether the tome's secondary can be recast while it is active.
-- The passive regeneration rate below 50% MP.
+Values the brief left open, as set in `data/combat/classes/scholar.tres`. Placeholders, tuned through play.
+
+- **Magic Missile:** 8 MP, 0.25 s wind-up, 0.3 s recovery. 55 damage, 16 m/s, range 18 m; homes on enemies within 15 m. "Quick when cast repeatedly" works like weapon attacks: holding the button skips the wind-up after the first cast.
+- **Fireball:** 50 MP, spent only if the cast completes. 1.0 s wind-up that damage interrupts. 220 damage in a 3.5 m explosion, 12 m/s, range 16 m. No friendly fire in E1.
+- **Wellspring (tome secondary):** 0.5 s cast; can't be recast while active.
+- **Meditate (tome primary):** rooted, and damage interrupts it.
+- **Passive regeneration:** 3 MP per second below 50% MP.

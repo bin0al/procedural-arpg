@@ -25,9 +25,11 @@ No weapon set 2.
 
 Killing enemies restores MP.
 
-## Not yet defined
+## E1 placeholders
 
-- Greataxe timings for both functions, as numbers or as multipliers of the straightsword's; damage and arc width.
-- How much defense the secondary costs, and for how long.
-- War Cry's MP cost, any cooldown, and how much threat it adds.
-- MP restored per kill.
+Values the brief left open, as set in `data/combat/classes/barbarian.tres`. Placeholders, tuned through play.
+
+- **Wide swing (primary):** 0.45 s wind-up, 0.25 s swing, 0.15 s hit-stop, 0.55 s recovery. 170 damage, 2.7 m reach, 160° arc.
+- **Quick chop (secondary):** 0.18 s wind-up, 0.1 s swing, 0.08 s hit-stop, 0.2 s recovery. 75 damage, 2.4 m reach, 60° arc. Defense drops by 15 points (15% to 0%) for the length of each chop.
+- **War Cry:** 30 MP, no cooldown, can't be recast while active. +30% attack for 10 s; threat doubled for 20 s.
+- **MP recovery:** +15 per kill.

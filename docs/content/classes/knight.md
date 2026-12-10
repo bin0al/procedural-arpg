@@ -26,9 +26,11 @@ Throwaway test class from D1. The Knight is the "average" character that every f
 
 Blocking and parrying attacks restore MP.
 
-## Not yet defined
+## E1 placeholders
 
-- Straightsword damage, reach and swing arc.
-- Crossbow fire and reload times, bolt damage, speed and range; whether the Knight can move while reloading.
-- Righteous Oath's MP cost and any cooldown. Whether +10% defense means 30% → 40% or 30% → 33%.
-- MP restored per block and per parry.
+Values the brief left open, as set in `data/combat/classes/knight.tres`. Placeholders, tuned through play.
+
+- **Straightsword:** 100 damage, 2.2 m reach, 100° arc.
+- **Crossbow:** firing takes 0.1 s wind-up and 0.3 s recovery; reloading takes 1.0 s, and the Knight moves at −30% while reloading. Bolts deal 150 damage at 30 m/s, range 26 m.
+- **Righteous Oath:** 40 MP, 0.35 s cast, no cooldown, can't be recast while active. Defense bonuses add percentage points, so +10% takes 30% to 40%.
+- **MP recovery:** +3 per block, +8 per parry.

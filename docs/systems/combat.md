@@ -40,7 +40,11 @@ The default mapping, in Xbox layout. *Settled* as the default. Players will be a
 
 - While the modifier is held, the HUD shows that it is held and swaps its skill and item icons to the modified set ([ui.md](ui.md)). *Settled.*
 - **Loadouts:** skills go into slots 1–6 and items onto the modified D-pad on a dedicated screen, which only opens in towns and checkpoint rooms. Players should never manage inventory or spells under pressure. *Settled.*
-- **Mouse and keyboard mapping** for the one KB+M player: E1 drafts one. *Proposed.*
+- **Mouse and keyboard mapping** for the one KB+M player, drafted in E1 (`src/input/game_actions.gd`). *Proposed.*
+  - WASD move. The mouse aims: the character faces the cursor while attacking or casting, and its movement direction otherwise.
+  - Left and right mouse buttons: primary and secondary. Q swaps weapon sets. Shift is the modifier.
+  - 1, 2, E and M are the X, Y, A and B buttons (skill 1, skill 2, interact, map; skills 3–6 with Shift). Keys 3–6 also cast skills 3–6 directly.
+  - R, F, C and V are D-pad up, left, down and right. Tab is Start, Esc is Select.
 - **Facing:** the character faces its movement direction. Using the right stick turns it away from that to aim. *Settled.* Weapons and skills may later add their own auto-aim, which is a lever to balance around. *Proposed.*
 - **Two-handing:** what it changes is not yet defined. One reading: it empties the offhand, so the weapon's own secondary function becomes available. *Open.*
 
