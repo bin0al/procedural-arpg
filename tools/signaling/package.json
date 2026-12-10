@@ -1,0 +1,16 @@
+{
+  "name": "procedural-arpg-signaling",
+  "private": true,
+  "description": "WebRTC signaling server for browser online play (E2 transport spike).",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "8.23.2"
+  }
+}
