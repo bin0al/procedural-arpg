@@ -53,6 +53,7 @@ Layouts are built from hand-made room bitmaps joined by connector rules. The roo
 - Room **layout** (bitmap) is separate from **theme** (materials, props, mob pool, lighting), so layouts are reusable across regions.
 - Generators are pure: `(definition, seed, modifiers) -> layout data`, in `src/mapgen/`, with no scene tree. Golden-seed tests and a contact sheet are required.
 - The pixel legend for room bitmaps is defined by D2 and recorded here once agreed.
+- Inputs for D2 from D1: enemies wait in groups at spawn markers for players to approach, rather than spawning continuously ([combat.md](combat.md)). Checkpoint rooms ([world.md](world.md)) need a way to be marked.
 
 ## Open questions
 

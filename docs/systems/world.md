@@ -20,6 +20,7 @@ The world map is a fixed, hand-authored layout of towns, dungeons and landmarks.
 
 - **Regeneration rhythm** for wilds is Q12. Proposal: a predictable in-world cycle (seasons, a recurring storm, the land shifting), so players, and any mechanic that predicts or steers regeneration, can plan around it. *Proposed.*
 - **Fast travel** between towns and discovered landmarks, so regenerated wilds stay fresh rather than tedious. *Proposed.*
+- **Checkpoint rooms:** safe rooms where, as in towns, players can change their loadout (skills and assigned items; see [ui.md](ui.md)). The concept is *Settled* (D1); where they appear and what else they offer (respawn, fast travel) is *Open*.
 - **Orientation:** distant landmarks (towers, mountains, a giant tree) visible beyond the playable area, so players navigate by sight even when paths change. *Proposed.*
 
 ## Technical

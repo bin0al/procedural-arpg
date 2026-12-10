@@ -11,6 +11,7 @@ The shared base body, its skeleton, and how characters and enemies get animated.
 
 - **Humanoids:** a stock animation library as the baseline, transferred onto the shared skeleton, with hand-keyed animation only where it matters. *Proposed.*
 - **Enemy shapes that animate by code:** constructs, many-legged creatures, floating geometry and swarms. *Proposed.*
+- **Prototype enemies are floating spirits** (D1, [combat.md](combat.md)), so they need no walk cycles. *Settled* for the prototype.
 - **The camera helps:** a top-down view hides much animation detail, so effort goes into silhouettes and timing. *Proposed.*
 - **An optional theme:** generators tend to produce slightly wrong, alien-feeling shapes. If parts of the world are meant to be incomprehensible (anomalies, artifacts, things that obey rules the player must work out), that weakness becomes the look. Part of Q14. *Open.*
 

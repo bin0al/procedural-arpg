@@ -1,11 +1,12 @@
 # Combat
 
-Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, deliberate hits. Classes, abilities and the enemy roster are not designed yet (D1).
+Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, deliberate hits. Every weapon has two functions on the triggers, skills sit on the face buttons, and the main non-boss combat is fighting crowds of enemies that the players chose to engage. The D1 combat brief (2026-12-10) set the control scheme, the feel targets, four throwaway test classes and three prototype enemies.
 
 ## Dependencies
 
-- Needs: D1 (combat brief).
-- Unlocks: E1 (combat prototype), E7 (enemies and AI), E15 (basic audio hooks).
+- Needs: D1 (combat brief), done.
+- Unlocks: E1 (combat prototype), E7 (enemies and AI), and E15 (basic audio hooks) through E1.
+- Feeds: D4 (stats model inputs, see [items-loot.md](items-loot.md)), D8 (HUD and loadout screen, see [ui.md](ui.md)).
 
 ## Design
 
@@ -16,20 +17,117 @@ Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, de
 - **Occlusion:** tree canopies and walls near players fade or cut away. Trees hit this first, so solve it early. *Proposed.*
 - **Shared screen:** in local co-op, one camera frames every local player, and players are held within the screen as in Dark Alliance. *Proposed.* How this works in mixed local and online sessions is Q16.
 
+### Controls
+
+The default mapping, in Xbox layout. *Settled* as the default. Players will be able to rebind once the design of modifier-style buttons has settled. *Leaning.*
+
+| Input | Default | While the modifier (L1) is held |
+|---|---|---|
+| Left stick | Move; speed scales with stick tilt | |
+| Right stick | Aim direction | |
+| R2 (RT) | Weapon primary function | Two-hand the right-hand weapon, or return to normal |
+| L2 (LT) | Weapon secondary function | Two-hand the left-hand weapon, or return to normal |
+| R1 (RB) | Swap weapon set | |
+| L1 (LB) | Modifier (hold) | |
+| X | Skill 1 | Skill 3 |
+| Y | Skill 2 | Skill 4 |
+| A | Interact | Skill 5 |
+| B | Map | Skill 6 |
+| D-pad | Default items: up health potion, left magic potion, down and right not yet chosen | The player's assigned items |
+| Start | Inventory and skills | |
+| Select | Pause and settings | |
+| Guide (Xbox) button | Never bound. Platform overlays such as Steam Big Picture own it. | |
+
+- While the modifier is held, the HUD shows that it is held and swaps its skill and item icons to the modified set ([ui.md](ui.md)). *Settled.*
+- **Loadouts:** skills go into slots 1–6 and items onto the modified D-pad on a dedicated screen, which only opens in towns and checkpoint rooms. Players should never manage inventory or spells under pressure. *Settled.*
+- **Mouse and keyboard mapping** for the one KB+M player: E1 drafts one. *Proposed.*
+- **Facing:** the character faces its movement direction. Using the right stick turns it away from that to aim. *Settled.* Weapons and skills may later add their own auto-aim, which is a lever to balance around. *Proposed.*
+- **Two-handing:** what it changes is not yet defined. One reading: it empties the offhand, so the weapon's own secondary function becomes available. *Open.*
+
+### Weapon functions
+
+- Two weapon functions are always available: primary (R2) and secondary (L2). *Settled.*
+- **Primary** is the attack. Each weapon class has a default primary shared across the class; items in a class differ mostly in speed and damage. *Settled.* Examples, not committed: wands fire a short-range projectile, bows a long-range one, and each tome has its own effect (MP restoration, a defence buff). *Proposed.*
+- **Secondary** is the weapon's own secondary only when the offhand is empty. Otherwise L2 triggers the offhand item's primary (a shield's primary is block and parry). Valid dual-wield pairs are an exception, with details to come. *Settled* (rule); dual-wield details *Open*.
+- Secondary functions carry most special and rare weapon abilities. For most weapons the secondary is shared across the class. *Settled.*
+- Each weapon class should change the playstyle and the tempo of combat. *Settled.* Examples: most martial weapons block and parry; rapiers and scimitars parry well and block poorly; greatswords block strongly, so parry timing matters less; a longbow's secondary roots the archer for more damage and range; a crossbow's secondary reloads, which is needed after every shot. *Proposed.*
+- **Costs:** primaries cost nothing, and basic arrows and bolts are unlimited. Secondaries cost MP only for special abilities, most often on caster items (staves, wands, tomes) and rares. This is a rule for common items only; special items may break it, such as a cursed sword whose primary costs HP. *Leaning.*
+- R1 swaps between two weapon sets. *Settled.*
+
+### Block and parry
+
+- **Blocking** is holding the secondary (or a shield's primary). A **parry** is a block whose button was pressed within the parry window before the hit lands; nothing else distinguishes it. *Settled.*
+- Block and parry damage reduction, and the gap between them, are set per weapon class. The gap decides how much timing matters for that class. *Settled.*
+- **Parries control damage; they are not counters.** A well-timed block always reduces damage further, by the class's parry value. Effects beyond that, such as the Stoic Soul's stun, belong to individual enemies, and mostly to rarer enemies that deserve more attention. Crowds, the main non-boss fight, stay simple. *Settled.*
+- **No limit on blocking:** no guard meter or other cost. *Settled.*
+- **While blocking,** the character can't attack or use skills, and moves at the same penalty as while attacking. *Settled* for the medium shield. Blocking is likely to keep this default. Greatshields may root the character in exchange for more reduction, and medium shields may get a slightly larger penalty so light shields have an edge. *Proposed.*
+- **Block arc:** a block covers only damage arriving from the half the character faces (180°). *Settled.* E1 treats projectiles like any other hit, so a block stops them from the front. *Proposed.*
+- **Block and defense don't stack:** a hit uses whichever reduction is higher. With 50% from armour and a weapon that blocks 30%, blocking still gives 50%. *Settled.*
+
 ### Feel
 
 - **Weight:** wind-up, hit-pause and follow-through. This also supports the serious tone. *Leaning.*
 - **Readability:** characters, enemies and attack warnings get a visual channel the environment never uses (rim light, outline or saturation). *Leaning.*
+- **Baseline:** all speed and responsiveness numbers are for an "average" character: medium armour, a basic straightsword, a medium shield and a new character's stats. Stats and items modify them by percentages of this baseline, summed: +10% from light armour and −20% from a greatsword give −10%. *Settled.*
 
-### Classes, abilities, enemies
+Starting values for the average character. *Leaning:* tune in E1.
 
-*Open.* Classes will be distinct, with varied combat styles. D1 defines the control scheme (including ability and spell selection, parry and counter), a few abstract test classes that span those styles, basic abilities for each, and three enemy behaviours for the prototype. The test classes are throwaway; final classes come later. Specific classes go in `content/classes/`, enemies in `content/enemies/`.
+| Measure | Value |
+|---|---|
+| Max run speed | 0.3 screen lengths per second |
+| Parry window | 0.2 s (the brief's 0.5 s proved too wide on review) |
+| Attack wind-up | 0.3 s |
+| Swing | 0.15 s |
+| Hit-stop | 0.1 s |
+| Recovery | 0.4 s |
+
+- The first attack from idle takes 0.95 s. While the attack button is held, follow-up attacks skip the wind-up and the recovery stands in for it, so held attacks repeat every 0.65 s. Recovery also delays any other action. *Leaning.*
+- These totals assume a hit; a miss has no hit-stop.
+- **Holding, not tapping:** combat works in modes: attacking repeatedly, blocking, and kiting to cast or shoot. A player who taps pays the wind-up on every attack, a deliberate small penalty that tells players to hold. *Settled.*
+- **Moving while acting:** unless an action says otherwise, the character can move and turn through its wind-up, swing and recovery, at 30% less speed. *Leaning.*
+- **Getting hit** doesn't interrupt attacks or skills, except those that say so (the Scholar's tome cast and Fireball). A poise-style system may come later. *Settled* for now.
+- **Speed** on classes and items means movement speed only. Weapon timings are set per weapon. Some later stats may change both. *Settled.*
+- **Hit-stop** scales with weapon weight (about 0.06 s for scimitars, 0.15 s for the greataxe), happens once per swing however many enemies it hits, and freezes only the attacker and its targets. *Leaning.*
+- **Parry windows by weapon:** about 0.2 s on the Knight's medium shield and 0.3 s on scimitars, wide enough that parrying doesn't feel like a big risk on parry-oriented weapons. *Leaning.*
+- **Run speed** was a ballpark in horizontal screen widths. E1 stores it in metres per second (6 m/s with a camera that shows about 20 m across) so camera zoom doesn't change it. *Leaning.*
+- **Reference clips:** none; the timing numbers stand in for them.
+
+### Classes and abilities
+
+- Four test classes, all throwaway: stats, weapons and armour are defined as part of each class. *Settled.* Specs are in [content/classes/](../content/classes/).
+
+| Combat style (D1) | Test class |
+|---|---|
+| Sword and shield | [Knight](../content/classes/knight.md), weapon set 1 |
+| Heavy two-handed melee | [Barbarian](../content/classes/barbarian.md) |
+| Light caster | [Scholar](../content/classes/scholar.md) |
+| Light dual-wield | [Ranger](../content/classes/ranger.md), weapon set 1 |
+| Archer | Ranger, weapon set 2 (longbow). The Knight's weapon set 2 (crossbow) adds a second ranged style. |
+| Heavy close-range caster | Dropped from the test: the Scholar's cast timing and the Barbarian's slow melee cover the fundamentals. *Settled.* |
+
+- Six skill slots: 1–2 unmodified, 3–6 with the modifier. *Settled.*
+- Each class recovers MP its own way (blocking, kills, hits, passive regeneration). *Settled* for the test classes.
+- Values the brief left out (damage, MP costs, cooldowns, ranges) start as E1 placeholders, tuned through play. *Settled.*
+
+### Enemies
+
+- **Targeting by threat:** enemies target characters by a calculated threat value. Actions, skills and gear all raise a character's threat. *Settled.*
+- Hitting an enemy raises the attacker's threat for that enemy only, in proportion to the damage. Kills add threat that decays over time. *Settled.*
+- **Detection range scales with threat:** low-threat characters are noticed later. This allows limited stealth that still works in co-op. *Settled.*
+- Keep the threat system simple. Extras, such as a one-time threat bonus for every enemy on screen when combat starts, are added only if tuning needs them. *Leaning.*
+- Enemies' first attacks out of idle or movement get a random delay, so a group never attacks in lockstep. *Settled.*
+- **Encounters:** enemies wait in groups for players to approach and start the fight, instead of spawning continuously and streaming toward them. Crowds build up and must be dealt with. *Settled.*
+- **Prototype enemies:** three spirits ([content/enemies/](../content/enemies/)): the ranged [Thoughtful Soul](../content/enemies/thoughtful-soul.md), the swarming [Furious Soul](../content/enemies/furious-soul.md) and the guarding [Stoic Soul](../content/enemies/stoic-soul.md). Spawn mix: 60% Thoughtful, 35% Furious, 5% Stoic. *Settled.* Both common types deal little damage and die quickly; left alone, they build up until their chip damage becomes a real threat. Spirits float, so their animation stays simple.
+- Enemy numbers, group sizes, when enemies lose interest and threat numbers start as E1 placeholders. *Leaning.*
 
 ## Technical
 
-- Read gameplay input per player through `LocalPlayers` (`src/input/`), never the global `Input` singleton.
-- Combat resolves on the host (Q1). Clients predict their own movement; hits, damage and deaths are host decisions.
-- Hit-pause must not desynchronise the simulation: treat it as a presentation effect, or apply it identically on all peers. To be settled in E1/E3.
+- Read gameplay input per player through `LocalPlayers` (`src/input/`), never the global `Input` singleton. The modifier is a held layer on top of the per-player action state.
+- Combat resolves on the host (Q1). Clients predict their own movement; hits, damage and deaths are host decisions. Threat and AI also run on the host.
+- Hit-pause must not desynchronise the simulation: treat it as a presentation effect, or apply it identically on all peers. To be settled in E1/E3. It applies to the attacker and its targets only, never globally, because several players fight at once. *Settled.*
+- **Parry timing under latency:** judge a parry against what the defending player saw (their block press relative to the attack's wind-up on their own screen). Friends-only play means the host can trust the client's timing, and latency won't shrink the window. *Settled.*
+- **Percentage modifiers:** sum them, apply them once, and clamp the result to a floor so stacked penalties never reach zero. *Proposed.*
+- **Test classes are replaceable:** each class is one flattened definition (stats, weapons, armour). Combat code reads stats, weapon functions and timings through a small interface, so the real item, stat and class systems (D4, E11, E17) can replace the test data without changes to combat code.
 
 ## Open questions
 

@@ -31,7 +31,7 @@ Legend: gray = done, purple = design work (`D`), amber hexagon = open decision (
 flowchart TD
   F0["Foundations ✓<br/>seeds, contact sheets, input,<br/>CI, OKLab dyes, pixel SDF"]:::done
 
-  D1["D1 Combat brief"]:::design
+  D1["D1 Combat brief ✓"]:::done
   D2["D2 Room authoring spec"]:::design
   D4["D4 Stats, items,<br/>co-op rules"]:::design
   D5["D5 Progression basics"]:::design
@@ -153,26 +153,31 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
-| D1 | **Combat brief**: control scheme (movement, attacks, ability and spell selection, parry and counter), feel targets (wind-up and hit-pause ranges, reference clips), a few abstract test classes that span the combat styles (heavy two-handed melee, light dual-wield, sword and shield, heavy close-range caster, light caster, archer), basic abilities for each, and 3 enemy behaviours. Test classes are throwaway. | E1, E7 | [combat.md](systems/combat.md), `content/classes/` |
 | D2 | **Room authoring spec**: what a room bitmap can express (floor, walls, height, connector keys, spawn and prop markers, sealed connectors). Starts from Travis's room definitions from an earlier project; Claude adapts them to the rules in mapgen.md. Includes a few sample rooms. | E5 | [mapgen.md](systems/mapgen.md) |
-| D8 | **UI and session flows**: how players host, join by code, join locally, leave and rejoin; HUD; inventory. Answers Q16 with it. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
-| D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op. | E11, E17 | [items-loot.md](systems/items-loot.md) |
+| D8 | **UI and session flows**: how players host, join by code, join locally, leave and rejoin; HUD (including the modifier's icon swap); inventory and the loadout screen. Answers Q16 with it. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
+| D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op, friendly fire. Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
 | D5 | **Progression basics**: XP curve, what a level gives. Skill trees wait for their branch. | E17 | [progression.md](systems/progression.md) |
 | D3 | **Biome 1 content**: room set, mob pool, boss, region definition (Beginner Forest). After Q5. | Vertical slice | `content/biomes/` |
 | D7 | **Generation influence v1**: one NPC, item or skill that steers generation. | World-shaping branch | [world-shaping.md](systems/world-shaping.md) |
 
+Done:
+
+| ID | Work | Finished | Doc |
+|---|---|---|---|
+| D1 | **Combat brief**: control scheme, feel targets, four test classes (Knight, Barbarian, Scholar, Ranger) and three prototype enemies. Gaps still open are tagged *Open* in combat.md and listed under "Not yet defined" in each content spec. | 2026-12-10 | [combat.md](systems/combat.md), [content/classes/](content/classes/), [content/enemies/](content/enemies/) |
+
 ### Engineering (owner: Claude)
 
 | ID | Work | Notes |
 |---|---|---|
-| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, parry and counter | Throwaway where needed; proves feel before architecture hardens. |
+| E1 | Combat prototype: capsules, camera, movement, the control scheme, the test classes' kits, hit-pause, parry and counter | Throwaway where needed; proves feel before architecture hardens. Unblocked: D1 is done. |
 | E2 | Transport spike: two desktop instances over ENet, plus a browser over WebRTC with signaling on a local server | Answers Q11. Throwaway. |
 | E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
-| E7 | Enemies and AI: three placeholder behaviours | |
+| E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |
 | E8 | Style test: one room in 2–3 candidate styles, side by side | Feeds Q5. |
 | E9 | Base body, skeleton, animation pipeline (stock library retargeting) | |
 | E10 | Gear generator: layered armour, materials, weathering masks, dyes on meshes, motifs; basic inspection view | Builds on OKLab and PixelSdf. |
@@ -202,7 +207,7 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 Two tracks run side by side before they meet:
 
-- **Combat and network track:** D1 → E1, E2 → E3 → E4, E7.
+- **Combat and network track:** D1 ✓ → E1, E2 → E3 → E4, E7.
 - **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10.
 
 Then loot, saves, travel, levels and UI close out M1.
