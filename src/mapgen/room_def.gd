@@ -47,6 +47,21 @@ var tags: PackedStringArray = PackedStringArray()
 var markers: Array[Marker] = []
 
 
+## Layout may turn the room by quarter turns (Q23).
+func can_rotate() -> bool:
+	return not tags.has("no_rotate")
+
+
+## Layout may mirror the room east-west, swapping east and west (Q23).
+func can_mirror_ew() -> bool:
+	return not tags.has("no_mirror_ew")
+
+
+## Layout may mirror the room north-south, swapping north and south (Q23).
+func can_mirror_ns() -> bool:
+	return not tags.has("no_mirror_ns")
+
+
 func id() -> String:
 	return "%s/%s" % [set_name, name]
 

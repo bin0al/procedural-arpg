@@ -119,6 +119,10 @@ jobs:
         run: |
           mkdir -p build/web/editor
           cp -r tools/room-editor/index.html tools/room-editor/validator.html tools/room-editor/style.css tools/room-editor/js build/web/editor/
+          # Tile sets for when the editor opens a folder without data/tiles (one set's rooms).
+          mkdir -p build/web/editor/tiles
+          cp data/tiles/*.json build/web/editor/tiles/
+          node -e "const fs = require('fs'); fs.writeFileSync('build/web/editor/tiles/index.json', JSON.stringify(fs.readdirSync('data/tiles').filter((f) => f.endsWith('.json')).sort()))"
           test -f build/web/editor/js/main.js
 
       - name: Upload Pages artifact

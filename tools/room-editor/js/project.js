@@ -1,12 +1,14 @@
-// The project the editor works on: the repository folder, opened with the File System
-// Access API (Chromium), so rooms save straight into content/rooms/ and the tile sets
-// come from data/tiles/ as they are on disk. Elsewhere, rooms are opened as files and
-// saved as downloads.
+// The rooms the editor works on. A folder opened with the File System Access API
+// (Chromium) saves rooms straight back into it; elsewhere a folder is read through a
+// directory <input> and saving downloads the files. The folder can be the repository,
+// its content/rooms, or one set's folder such as content/rooms/forest. Tile sets come
+// from data/tiles when the folder has it, else from the copy deployed with the editor.
 import { decodePng, encodePng } from './png.js';
 import { parseTileSet, roomFromFiles, roomRgba, serializeSidecar, sidecarPalette, sharedPalette, suggestColor } from './format.js';
 import { findConnectors } from './connectors.js';
 
 const DB_NAME = 'room-editor';
+const ROOM_FILE = /\.(png|json)$/;
 
 function database() {
   return new Promise((resolve, reject) => {
@@ -36,14 +38,14 @@ async function recall(key) {
   });
 }
 
-async function child(dir, path, kind) {
-  let handle = dir;
-  const parts = path.split('/');
-  for (let i = 0; i < parts.length; i++) {
-    const last = i === parts.length - 1;
-    handle = last && kind === 'file' ? await handle.getFileHandle(parts[i]) : await handle.getDirectoryHandle(parts[i]);
+async function subfolder(dir, path) {
+  try {
+    let handle = dir;
+    for (const part of path.split('/')) handle = await handle.getDirectoryHandle(part);
+    return handle;
+  } catch {
+    return null;
   }
-  return handle;
 }
 
 async function readText(dir, name) {
@@ -68,12 +70,21 @@ function download(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The tile sets deployed with the editor (tiles/, from data/tiles at the last push). */
+async function deployedTileSets() {
+  const response = await fetch('tiles/index.json', { cache: 'no-cache' });
+  if (!response.ok) throw new Error("The folder has no data/tiles, and the editor's own copy of the tile sets is missing.");
+  const files = await response.json();
+  return Promise.all(files.map(async (file) => parseTileSet(file, await (await fetch(`tiles/${file}`, { cache: 'no-cache' })).text())));
+}
+
 export class Project {
   constructor() {
-    /** 'folder' (File System Access) or 'files' (opened files, saved as downloads). */
+    /** 'folder' (File System Access: saves in place) or 'files' (read-only: saving downloads). */
     this.mode = null;
     this.name = '';
-    this.root = null;
+    /** 'project' (data/tiles in the opened folder) or 'deployed'. */
+    this.tilesFrom = null;
     this.tileSets = [];
     /** Tile ID -> tile, and its position in the registry. */
     this.tiles = new Map();
@@ -84,7 +95,11 @@ export class Project {
     this.files = new Map();
     /** Colours chosen this session for tiles no room used yet: "set|tile|connector" -> colour. */
     this.chosen = new Map();
-    this._connectorCache = new Map();
+    this._cache = new Map();
+    this._setDirs = new Map();
+    this._roomsDir = null;
+    this._setDir = null;
+    this._tilesDir = null;
   }
 
   static get canOpenFolders() {
@@ -99,73 +114,96 @@ export class Project {
     }
   }
 
-  /** Opens the repository folder (a handle from the picker or from lastFolder()). */
+  /** Opens a folder from the picker or from lastFolder(). */
   async openFolder(handle) {
     if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted') {
       if ((await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('The editor needs permission to read and write that folder.');
     }
-    let tilesDir, roomsDir;
-    try {
-      tilesDir = await child(handle, 'data/tiles', 'dir');
-      roomsDir = await child(handle, 'content/rooms', 'dir');
-    } catch {
-      throw new Error(`"${handle.name}" has no data/tiles and content/rooms: pick the repository's top folder.`);
+    const tilesDir = await subfolder(handle, 'data/tiles');
+    let roomsDir = await subfolder(handle, 'content/rooms');
+    let setDir = null;
+    if (!roomsDir) {
+      let hasRooms = false, hasFolders = false;
+      for await (const [name, entry] of handle.entries()) {
+        if (entry.kind === 'file' && ROOM_FILE.test(name)) hasRooms = true;
+        else if (entry.kind === 'directory') hasFolders = true;
+      }
+      if (hasRooms) setDir = handle;
+      else if (hasFolders && handle.name === 'rooms') roomsDir = handle;
+      else throw new Error(`"${handle.name}" holds no rooms: pick the repository, content/rooms, or a set's folder such as content/rooms/forest.`);
     }
     this.mode = 'folder';
     this.name = handle.name;
-    this.root = handle;
     this._tilesDir = tilesDir;
     this._roomsDir = roomsDir;
+    this._setDir = setDir;
     await this.reload();
     remember('project', handle).catch(() => {});
   }
 
-  /** Opens loose files instead: tile set JSONs plus room PNGs and sidecars. */
-  async openFiles(fileList) {
+  /** Opens a folder picked with <input type=file webkitdirectory> (read-only). */
+  async openFileList(fileList) {
+    const files = [...fileList].map((file) => ({ file, parts: (file.webkitRelativePath || file.name).split('/') }));
+    const contentAt = (parts) => parts.findIndex((p, i) => p === 'content' && parts[i + 1] === 'rooms');
+    const isTileSet = (parts) => parts.length >= 3 && parts.at(-3) === 'data' && parts.at(-2) === 'tiles' && parts.at(-1).endsWith('.json');
+    const inRepo = files.some(({ parts }) => contentAt(parts) >= 0);
+    const tiles = files.filter(({ parts }) => isTileSet(parts));
+    const rooms = files.filter(({ parts }) => {
+      if (!ROOM_FILE.test(parts.at(-1)) || isTileSet(parts)) return false;
+      if (!inRepo) return true;
+      const at = contentAt(parts);
+      return at >= 0 && parts.length === at + 4;
+    });
+    if (!rooms.length) throw new Error("That folder holds no rooms: pick the repository, content/rooms, or a set's folder such as content/rooms/forest.");
     this.mode = 'files';
-    this.name = 'opened files';
+    this.name = files[0].parts[0];
     this.files.clear();
     this.rooms.clear();
-    const texts = [];
-    const pngs = new Map();
-    for (const file of fileList) {
-      if (file.name.endsWith('.png')) pngs.set(file.name.slice(0, -4), new Uint8Array(await file.arrayBuffer()));
-      else if (file.name.endsWith('.json')) texts.push([file.name, await file.text()]);
+    this._cache.clear();
+    if (tiles.length) {
+      this._setTileSets(await Promise.all(tiles.map(async ({ file }) => parseTileSet(file.name, await file.text()))), 'project');
+    } else {
+      this._setTileSets(await deployedTileSets(), 'deployed');
     }
-    const tileSets = [];
-    const sidecars = new Map();
-    for (const [name, text] of texts) {
-      let data = null;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        /* Not ours to judge here. */
-      }
-      if (data && data.tiles && data.set) tileSets.push(parseTileSet(name, text));
-      else sidecars.set(name.slice(0, -5), text);
+    const sets = new Map();
+    for (const { file, parts } of rooms) {
+      const set = parts.length > 1 ? parts.at(-2) : 'rooms';
+      const name = file.name.replace(ROOM_FILE, '');
+      if (!sets.has(set)) sets.set(set, new Set());
+      sets.get(set).add(name);
+      const id = `${set}/${name}`;
+      const entry = this.files.get(id) || { sidecar: null, png: null };
+      if (file.name.endsWith('.png')) entry.png = new Uint8Array(await file.arrayBuffer());
+      else entry.sidecar = await file.text();
+      this.files.set(id, entry);
     }
-    this._setTileSets(tileSets);
-    const set = tileSets[0]?.name || 'rooms';
-    const names = [...new Set([...pngs.keys(), ...sidecars.keys()])].sort();
-    this.rooms.set(set, names);
-    for (const name of names) this.files.set(`${set}/${name}`, { sidecar: sidecars.get(name) ?? null, png: pngs.get(name) ?? null });
+    for (const [set, names] of [...sets.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) this.rooms.set(set, [...names].sort());
   }
 
   /** Reads the tile sets and the room list again (folder mode). */
   async reload() {
-    const tileSets = [];
-    for await (const [name, entry] of this._tilesDir.entries()) {
-      if (entry.kind === 'file' && name.endsWith('.json')) tileSets.push(parseTileSet(name, await readText(this._tilesDir, name)));
+    if (this._tilesDir) {
+      const tileSets = [];
+      for await (const [name, entry] of this._tilesDir.entries()) {
+        if (entry.kind === 'file' && name.endsWith('.json')) tileSets.push(parseTileSet(name, await readText(this._tilesDir, name)));
+      }
+      this._setTileSets(tileSets, 'project');
+    } else {
+      this._setTileSets(await deployedTileSets(), 'deployed');
     }
-    tileSets.sort((a, b) => (a.file < b.file ? -1 : 1));
-    this._setTileSets(tileSets);
+    this._setDirs.clear();
+    if (this._roomsDir) {
+      for await (const [set, dir] of this._roomsDir.entries()) if (dir.kind === 'directory') this._setDirs.set(set, dir);
+    } else {
+      this._setDirs.set(this._setDir.name, this._setDir);
+    }
     this.rooms.clear();
     this.files.clear();
-    for await (const [set, dir] of this._roomsDir.entries()) {
-      if (dir.kind !== 'directory') continue;
+    this._cache.clear();
+    for (const [set, dir] of [...this._setDirs.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const names = new Set();
       for await (const [file, entry] of dir.entries()) {
-        if (entry.kind === 'file' && /\.(png|json)$/.test(file)) names.add(file.replace(/\.(png|json)$/, ''));
+        if (entry.kind === 'file' && ROOM_FILE.test(file)) names.add(file.replace(ROOM_FILE, ''));
       }
       this.rooms.set(set, [...names].sort());
       for (const name of names) {
@@ -178,12 +216,12 @@ export class Project {
         this.files.set(`${set}/${name}`, { sidecar, png: null });
       }
     }
-    this.rooms = new Map([...this.rooms.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-    this._connectorCache.clear();
   }
 
-  _setTileSets(tileSets) {
+  _setTileSets(tileSets, from) {
+    tileSets.sort((a, b) => (a.file < b.file ? -1 : 1));
     this.tileSets = tileSets;
+    this.tilesFrom = from;
     this.tiles.clear();
     this.tileOrder.clear();
     for (const set of tileSets) {
@@ -198,12 +236,19 @@ export class Project {
     return [...this.rooms.keys()];
   }
 
+  /** Sets a new room can go in: with one set's folder open, only that one. */
+  get newRoomSets() {
+    if (this.mode === 'folder' && this._setDir) return this.sets;
+    return [...new Set([...this.tileSets.map((s) => s.name), ...this.sets])].sort();
+  }
+
   async _pngBytes(set, name) {
     const files = this.files.get(`${set}/${name}`);
     if (files?.png) return files.png;
-    if (this.mode !== 'folder') return null;
+    const dir = this._setDirs.get(set);
+    if (this.mode !== 'folder' || !dir) return null;
     try {
-      const bytes = await readBytes(await this._roomsDir.getDirectoryHandle(set), name + '.png');
+      const bytes = await readBytes(dir, name + '.png');
       if (files) files.png = bytes;
       return bytes;
     } catch {
@@ -254,15 +299,21 @@ export class Project {
     return { png: await encodePng(room.width, room.height, roomRgba(room)), sidecar: serializeSidecar(room, palette) };
   }
 
+  /** Where saving puts a room's files, for messages. */
+  savePath(room) {
+    if (this.mode !== 'folder') return `${room.name}.png and .json (downloaded)`;
+    return this._setDir ? `${this.name}/${room.name}.png and .json` : `${room.id}.png and .json`;
+  }
+
   async save(room) {
     const { png, sidecar } = await this.encode(room);
     if (this.mode === 'folder') {
-      let dir;
-      try {
+      let dir = this._setDirs.get(room.set);
+      if (!dir && this._roomsDir) {
         dir = await this._roomsDir.getDirectoryHandle(room.set, { create: true });
-      } catch (error) {
-        throw new Error(`Can't open content/rooms/${room.set}: ${error.message}`);
+        this._setDirs.set(room.set, dir);
       }
+      if (!dir) throw new Error(`Only the "${this.name}" folder is open: open content/rooms to save into "${room.set}".`);
       await write(dir, room.name + '.png', png);
       await write(dir, room.name + '.json', sidecar);
     } else {
@@ -272,27 +323,28 @@ export class Project {
     this.files.set(room.id, { sidecar, png });
     const names = this.rooms.get(room.set) || [];
     if (!names.includes(room.name)) this.rooms.set(room.set, [...names, room.name].sort());
-    this._connectorCache.delete(room.id);
+    this._cache.delete(room.id);
   }
 
   exists(set, name) {
     return (this.rooms.get(set) || []).includes(name);
   }
 
-  /** Every other room's connectors in `set`, for finding partners. */
+  /** Every other room's tags and connectors in `set`, for finding partners. */
   async connectorsOf(set, except) {
     const out = [];
     for (const name of this.rooms.get(set) || []) {
       const id = `${set}/${name}`;
       if (id === except) continue;
-      if (!this._connectorCache.has(id)) {
+      if (!this._cache.has(id)) {
         try {
-          this._connectorCache.set(id, findConnectors(await this.loadRoom(set, name)));
+          const room = await this.loadRoom(set, name);
+          this._cache.set(id, { tags: room.tags, connectors: findConnectors(room) });
         } catch {
-          this._connectorCache.set(id, []);
+          this._cache.set(id, { tags: [], connectors: [] });
         }
       }
-      out.push({ room: name, connectors: this._connectorCache.get(id) });
+      out.push({ room: name, ...this._cache.get(id) });
     }
     return out;
   }

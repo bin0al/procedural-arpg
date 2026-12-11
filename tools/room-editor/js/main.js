@@ -5,8 +5,8 @@ import { History } from './history.js';
 import { View } from './view.js';
 import { Validator } from './validator.js';
 import { Room, DEFAULT_RADIUS, FACINGS } from './format.js';
-import { stamp, line, fillRect, floodFill } from './tools.js';
-import { findConnectors, describeTiles, partnersOf } from './connectors.js';
+import { stamp, line, fillRect, floodFill, pathPixels, paintPixels, copyArea, clearArea, orientClip, pasteClip } from './tools.js';
+import { findConnectors, describeTiles, partnersOf, describeOrientation } from './connectors.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,6 +27,7 @@ function el(tag, props = {}, ...children) {
 const LAST_ROOM_KEY = 'room-editor.last-room';
 const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 const FACING_NAMES = { n: 'north', e: 'east', s: 'south', w: 'west' };
+const PAINT_TOOLS = ['pencil', 'eraser', 'rect', 'fill', 'path'];
 
 const project = new Project();
 const history = new History();
@@ -39,17 +40,26 @@ const state = {
   tool: 'pencil',
   lastPaintTool: 'pencil',
   brush: 1,
+  brushShape: 'square',
   tile: null,
   connector: false,
   selectedMarker: -1,
   /** A marker type waiting for a click on the canvas. */
   placing: null,
+  /** The path being drawn: {points: [{x, y, in, out}], selected: {index, part} | null}. */
+  path: null,
+  /** The selected area {x0, y0, x1, y1}, inclusive. */
+  selection: null,
+  /** A paste being placed: {clip, x, y, lifted}. Lifted ones were cut out of this room. */
+  floating: null,
   connectors: [],
   partners: [],
   focusConnector: -1,
   errors: [],
   checked: false,
 };
+/** Survives switching rooms, so areas copy between rooms. */
+let clipboard = null;
 
 // ---------------------------------------------------------------- messages
 
@@ -59,7 +69,7 @@ function say(text, kind = '') {
   box.textContent = text;
   box.className = kind;
   clearTimeout(messageTimer);
-  if (kind !== 'error') messageTimer = setTimeout(() => (box.textContent = ''), 4000);
+  if (kind !== 'error') messageTimer = setTimeout(() => (box.textContent = ''), 5000);
 }
 
 // ---------------------------------------------------------------- validator
@@ -85,7 +95,9 @@ async function runCheck() {
   try {
     const others = await project.connectorsOf(room.set, room.id);
     if (room !== state.room) return;
-    state.partners = state.connectors.map((c) => partnersOf(c, others));
+    // A room can join another copy of itself, unless it may appear only once.
+    if (room.maxCount !== 1) others.push({ room: `${room.name} (another copy)`, tags: room.tags, connectors: state.connectors });
+    state.partners = state.connectors.map((c) => partnersOf(c, room.tags, others));
     renderConnectors();
     if (validator.state !== 'ready') return;
     const { png, sidecar } = await project.encode(room);
@@ -112,13 +124,16 @@ async function openFolder(handle) {
 }
 
 async function projectOpened() {
-  $('project-name').textContent = project.mode === 'folder' ? project.name : `${project.name} (saving downloads)`;
+  const notes = [project.tilesFrom === 'deployed' ? 'tile sets from the last push' : null, project.mode === 'files' ? 'saving downloads' : null].filter(Boolean);
+  $('project-name').textContent = project.name + (notes.length ? ` (${notes.join(', ')})` : '');
+  $('project-name').title = project.tilesFrom === 'deployed' ? "This folder has no data/tiles, so the tile sets are the ones deployed with the editor. Open the repository to use tile sets you haven't pushed yet." : '';
   $('reopen').hidden = true;
   $('new-room').disabled = false;
   $('reload').disabled = project.mode !== 'folder';
   $('save').textContent = project.mode === 'folder' ? 'Save' : 'Download';
   const problems = project.tileSets.filter((s) => s.error).map((s) => s.error);
   if (problems.length) say(problems.join('; '), 'error');
+  state.dirty = false;
   renderRoomList();
   const last = localStorage.getItem(LAST_ROOM_KEY);
   const [set, name] = last ? last.split('/') : [];
@@ -147,6 +162,9 @@ function setRoom(room, unsaved) {
   state.dirty = unsaved;
   state.selectedMarker = -1;
   state.placing = null;
+  state.path = null;
+  state.selection = null;
+  state.floating = null;
   state.errors = [];
   state.checked = false;
   state.partners = [];
@@ -173,12 +191,13 @@ function setTiles(set) {
 async function save() {
   const room = state.room;
   if (!room) return;
+  if (state.floating) placeFloating();
   try {
     await project.save(room);
     state.dirty = false;
     state.unsaved = false;
     localStorage.setItem(LAST_ROOM_KEY, room.id);
-    say(project.mode === 'folder' ? `Saved content/rooms/${room.id}.png and .json` : `Downloaded ${room.name}.png and ${room.name}.json`, 'ok');
+    say(`Saved ${project.savePath(room)}`, 'ok');
     renderRoomList();
     scheduleCheck(0);
   } catch (error) {
@@ -216,13 +235,14 @@ function changed({ pixels = true } = {}) {
 }
 
 /** Records an undo step, runs `edit`, and drops the step if `edit` returns false. */
-function edit(fn, options) {
-  history.record(state.room);
+function edit(fn, options, meta = null) {
+  history.record(state.room, meta);
   if (fn() === false) {
     history.drop();
-    return;
+    return false;
   }
   changed(options);
+  return true;
 }
 
 function paintEntry() {
@@ -235,26 +255,49 @@ function paintEntry() {
 }
 
 function undo() {
-  if (state.room && history.undo(state.room)) changed();
+  if (!state.room) return;
+  if (state.floating) return cancelFloating();
+  if (state.path?.points.length) {
+    // While drawing a path, undo takes back its last point.
+    state.path.points.pop();
+    state.path.selected = null;
+    if (!state.path.points.length) state.path = null;
+    return updateOverlay();
+  }
+  const step = history.undo(state.room);
+  if (!step) return;
+  if (step.meta?.path) {
+    state.path = { points: structuredClone(step.meta.path), selected: null };
+    setTool('path');
+    say('The path is back for editing: Enter draws it again, Esc drops it.');
+  }
+  changed();
 }
 
 function redo() {
-  if (state.room && history.redo(state.room)) changed();
+  if (!state.room) return;
+  const step = history.redo(state.room);
+  if (!step) return;
+  if (step.meta?.path) state.path = null;
+  changed();
 }
 
 function selectTile(tile, connector) {
   state.tile = tile;
   state.connector = connector;
-  if (!['pencil', 'rect', 'fill'].includes(state.tool)) setTool(state.lastPaintTool === 'eraser' ? 'pencil' : state.lastPaintTool);
+  if (!['pencil', 'rect', 'fill', 'path'].includes(state.tool)) setTool(state.lastPaintTool === 'eraser' ? 'pencil' : state.lastPaintTool);
   renderPalette();
+  updateOverlay();
 }
 
 function setTool(tool) {
-  if (tool !== state.tool && ['pencil', 'eraser', 'rect', 'fill'].includes(tool)) state.lastPaintTool = tool;
+  if (tool !== state.tool && PAINT_TOOLS.includes(tool)) state.lastPaintTool = tool;
+  if (tool !== 'select' && state.floating) placeFloating();
   state.tool = tool;
   if (tool !== 'marker') state.placing = null;
   for (const button of document.querySelectorAll('[data-tool]')) button.classList.toggle('active', button.dataset.tool === tool);
-  $('canvas').style.cursor = tool === 'marker' ? (state.placing ? 'copy' : 'default') : 'crosshair';
+  $('canvas').style.cursor = tool === 'marker' ? (state.placing ? 'copy' : 'default') : tool === 'select' ? 'cell' : 'crosshair';
+  renderContext();
   updateOverlay();
 }
 
@@ -278,6 +321,139 @@ function deleteMarker(index) {
     state.room.markers.splice(index, 1);
     if (state.selectedMarker >= index) state.selectedMarker--;
   }, { pixels: false });
+}
+
+// ---------------------------------------------------------------- paths
+
+function commitPath() {
+  const path = state.path;
+  if (!path?.points.length) return;
+  const pixels = pathPixels(path.points, state.brush, state.room.width, state.room.height);
+  const painted = edit(() => {
+    const entry = paintEntry();
+    return entry !== null && paintPixels(state.room, pixels, entry);
+  }, undefined, { path: structuredClone(path.points) });
+  if (painted) {
+    state.path = null;
+    say('Path drawn. Ctrl+Z brings it back for editing.');
+  }
+  renderContext();
+  updateOverlay();
+}
+
+function cancelPath() {
+  state.path = null;
+  renderContext();
+  updateOverlay();
+}
+
+function deletePathPoint() {
+  const path = state.path;
+  if (!path?.selected) return false;
+  path.points.splice(path.selected.index, 1);
+  path.selected = null;
+  if (!path.points.length) state.path = null;
+  renderContext();
+  updateOverlay();
+  return true;
+}
+
+/** The anchor or handle under a point: {index, part: 'anchor' | 'in' | 'out'} or null. */
+function hitPath(p) {
+  const reach = Math.max(0.6, 7 / view.zoom);
+  const points = state.path?.points || [];
+  for (let i = points.length - 1; i >= 0; i--) {
+    const a = points[i];
+    for (const part of ['in', 'out']) {
+      const [dx, dy] = a[part];
+      if ((dx || dy) && Math.hypot(p.fx - a.x - dx, p.fy - a.y - dy) <= reach) return { index: i, part };
+    }
+  }
+  for (let i = points.length - 1; i >= 0; i--) {
+    if (Math.hypot(p.fx - points[i].x, p.fy - points[i].y) <= reach) return { index: i, part: 'anchor' };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- selection, copy, paste
+
+const inArea = (area, x, y) => area && x >= area.x0 && x <= area.x1 && y >= area.y0 && y <= area.y1;
+
+function copySelection() {
+  if (!state.selection) return say('Select an area first (M).');
+  clipboard = copyArea(state.room, state.selection);
+  say(`Copied ${clipboard.w} × ${clipboard.h}${clipboard.markers.length ? ` and ${clipboard.markers.length} markers` : ''}.`);
+}
+
+function cutSelection() {
+  if (!state.selection) return say('Select an area first (M).');
+  clipboard = copyArea(state.room, state.selection);
+  edit(() => clearArea(state.room, state.selection));
+}
+
+function paste() {
+  if (!state.room) return;
+  if (!clipboard) return say('Nothing copied yet.');
+  if (state.floating) placeFloating();
+  const hover = view.overlay.hover;
+  const at = hover && state.room.inBounds(hover.x, hover.y) ? [hover.x - (clipboard.w >> 1), hover.y - (clipboard.h >> 1)] : state.selection ? [state.selection.x0, state.selection.y0] : [0, 0];
+  state.floating = { clip: structuredClone(clipboard), x: at[0], y: at[1], lifted: false };
+  state.selection = null;
+  setTool('select');
+  say('Drag the paste into place; R turns it, F mirrors it, Shift+F flips it; Enter places it.');
+}
+
+/** Cuts the selection out of the room so it can be dragged; one undo step with its placing. */
+function liftSelection() {
+  const area = state.selection;
+  history.record(state.room);
+  const clip = copyArea(state.room, area);
+  clearArea(state.room, area);
+  state.floating = { clip, x: area.x0, y: area.y0, lifted: true };
+  state.selection = null;
+  view.invalidate();
+  renderContext();
+}
+
+function placeFloating() {
+  const floating = state.floating;
+  if (!floating) return;
+  state.floating = null;
+  const entryOf = (cell) => (cell.tile ? state.room.entryFor(cell.tile, cell.connector, project.colorFor(state.room, cell.tile, cell.connector)) : state.room.entryFor(null, false, cell.color));
+  const place = () => pasteClip(state.room, floating.clip, floating.x, floating.y, entryOf);
+  if (floating.lifted) {
+    place();
+    changed();
+  } else {
+    edit(place);
+  }
+  state.selection = { x0: Math.max(0, floating.x), y0: Math.max(0, floating.y), x1: Math.min(state.room.width - 1, floating.x + floating.clip.w - 1), y1: Math.min(state.room.height - 1, floating.y + floating.clip.h - 1) };
+  if (state.selection.x0 > state.selection.x1 || state.selection.y0 > state.selection.y1) state.selection = null;
+  renderContext();
+  updateOverlay();
+}
+
+function cancelFloating() {
+  const floating = state.floating;
+  if (!floating) return;
+  state.floating = null;
+  if (floating.lifted) {
+    // Put the cut-out area back as it was.
+    history.revert(state.room);
+    view.invalidate();
+  }
+  renderContext();
+  updateOverlay();
+}
+
+function orientFloating(how) {
+  const floating = state.floating;
+  if (!floating) return;
+  const cx = floating.x + floating.clip.w / 2, cy = floating.y + floating.clip.h / 2;
+  floating.clip = orientClip(floating.clip, how);
+  floating.x = Math.round(cx - floating.clip.w / 2);
+  floating.y = Math.round(cy - floating.clip.h / 2);
+  updateOverlay();
 }
 
 // ---------------------------------------------------------------- canvas input
@@ -315,29 +491,65 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   if (event.button !== 0) return;
-  if (event.altKey || state.tool === 'eyedropper') {
+  if (event.altKey && state.tool !== 'path') {
     pick(p.x, p.y);
     return;
   }
-  if (state.tool === 'pencil' || state.tool === 'eraser') {
+  const tool = state.tool;
+  if (tool === 'eyedropper') {
+    pick(p.x, p.y);
+  } else if (tool === 'pencil' || tool === 'eraser') {
     history.record(room);
     const entry = paintEntry();
     if (entry === null) {
       history.drop();
       return;
     }
-    drag = { kind: 'paint', entry, last: p, changed: stamp(room, p.x, p.y, state.brush, entry) };
+    drag = { kind: 'paint', entry, last: p, changed: stamp(room, p.x, p.y, state.brush, entry, state.brushShape) };
     view.invalidate();
-  } else if (state.tool === 'rect') {
+  } else if (tool === 'rect') {
     drag = { kind: 'rect', start: p };
     view.overlay.rect = [p.x, p.y, p.x, p.y];
     view.render();
-  } else if (state.tool === 'fill') {
+  } else if (tool === 'fill') {
     edit(() => {
       const entry = paintEntry();
       return entry !== null && floodFill(room, p.x, p.y, entry);
     });
-  } else if (state.tool === 'marker') {
+  } else if (tool === 'path') {
+    const hit = hitPath(p);
+    if (hit) {
+      state.path.selected = hit;
+      drag = { kind: 'path', ...hit, independent: event.altKey };
+    } else {
+      // A new point at the end, on a pixel centre; dragging pulls out its handles.
+      if (!state.path) state.path = { points: [], selected: null };
+      const point = { x: p.x + 0.5, y: p.y + 0.5, in: [0, 0], out: [0, 0] };
+      state.path.points.push(point);
+      state.path.selected = { index: state.path.points.length - 1, part: 'anchor' };
+      drag = { kind: 'path', index: state.path.points.length - 1, part: 'new' };
+      renderContext();
+    }
+    updateOverlay();
+  } else if (tool === 'select') {
+    if (state.floating) {
+      const f = state.floating;
+      if (inArea({ x0: f.x, y0: f.y, x1: f.x + f.clip.w - 1, y1: f.y + f.clip.h - 1 }, p.x, p.y)) {
+        drag = { kind: 'float', dx: p.x - f.x, dy: p.y - f.y };
+        return;
+      }
+      placeFloating();
+    }
+    if (inArea(state.selection, p.x, p.y)) {
+      liftSelection();
+      drag = { kind: 'float', dx: p.x - state.floating.x, dy: p.y - state.floating.y };
+      updateOverlay();
+      return;
+    }
+    drag = { kind: 'select', start: p, moved: false };
+    state.selection = null;
+    updateOverlay();
+  } else if (tool === 'marker') {
     if (state.placing) {
       if (!room.inBounds(p.x, p.y)) return;
       const marker = state.placing === 'chest' ? { type: 'chest', at: [p.x, p.y], facing: 's' } : { type: 'spawn_group', at: [p.x, p.y], radius: DEFAULT_RADIUS };
@@ -372,12 +584,38 @@ canvas.addEventListener('pointermove', (event) => {
     drag.x = event.clientX;
     drag.y = event.clientY;
   } else if (drag.kind === 'paint') {
-    drag.changed = line(room, drag.last.x, drag.last.y, p.x, p.y, state.brush, drag.entry) || drag.changed;
+    drag.changed = line(room, drag.last.x, drag.last.y, p.x, p.y, state.brush, drag.entry, state.brushShape) || drag.changed;
     drag.last = p;
     view.invalidate();
   } else if (drag.kind === 'rect') {
     view.overlay.rect = [drag.start.x, drag.start.y, p.x, p.y];
     view.render();
+  } else if (drag.kind === 'path') {
+    const point = state.path.points[drag.index];
+    if (drag.part === 'anchor') {
+      point.x = p.x + 0.5;
+      point.y = p.y + 0.5;
+    } else {
+      // Handles mirror each other unless dragged with Alt.
+      const offset = [p.fx - point.x, p.fy - point.y];
+      const part = drag.part === 'new' ? 'out' : drag.part;
+      const other = part === 'out' ? 'in' : 'out';
+      point[part] = offset;
+      if (!drag.independent || drag.part === 'new') point[other] = [-offset[0], -offset[1]];
+    }
+    updateOverlay();
+  } else if (drag.kind === 'select') {
+    drag.moved = drag.moved || p.x !== drag.start.x || p.y !== drag.start.y;
+    const clamp = (v, max) => Math.max(0, Math.min(max - 1, v));
+    state.selection = {
+      x0: clamp(Math.min(drag.start.x, p.x), room.width), y0: clamp(Math.min(drag.start.y, p.y), room.height),
+      x1: clamp(Math.max(drag.start.x, p.x), room.width), y1: clamp(Math.max(drag.start.y, p.y), room.height),
+    };
+    updateOverlay();
+  } else if (drag.kind === 'float') {
+    state.floating.x = p.x - drag.dx;
+    state.floating.y = p.y - drag.dy;
+    updateOverlay();
   } else if (drag.kind === 'marker') {
     const marker = room.markers[drag.index];
     const x = Math.max(0, Math.min(room.width - 1, p.x)), y = Math.max(0, Math.min(room.height - 1, p.y));
@@ -411,6 +649,10 @@ function endDrag(event) {
       return entry !== null && fillRect(room, x0, y0, x1, y1, entry);
     });
     view.render();
+  } else if (finished.kind === 'select') {
+    if (!finished.moved) state.selection = null;
+    renderContext();
+    updateOverlay();
   } else if (finished.kind === 'marker' && finished.recorded) {
     changed({ pixels: false });
   }
@@ -445,34 +687,62 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !event.target.closest('dialog')) event.target.blur();
     return;
   }
-  if (ctrl && key === 'z') {
-    event.preventDefault();
-    if (event.shiftKey) redo();
-    else undo();
+  if (!state.room) return;
+  if (ctrl) {
+    const actions = {
+      z: () => (event.shiftKey ? redo() : undo()),
+      y: redo,
+      c: copySelection,
+      x: cutSelection,
+      v: paste,
+      a: () => {
+        setTool('select');
+        state.selection = { x0: 0, y0: 0, x1: state.room.width - 1, y1: state.room.height - 1 };
+        renderContext();
+        updateOverlay();
+      },
+    };
+    if (actions[key]) {
+      event.preventDefault();
+      actions[key]();
+    }
     return;
   }
-  if (ctrl && key === 'y') {
+  if (event.altKey) return;
+  if (state.floating && (key === 'r' || key === 'f')) {
+    orientFloating(key === 'r' ? 'turn' : event.shiftKey ? 'flip' : 'mirror');
     event.preventDefault();
-    redo();
     return;
   }
-  if (ctrl || event.altKey) return;
-  const tools = { b: 'pencil', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', v: 'marker' };
+  const tools = { b: 'pencil', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', v: 'marker', p: 'path', m: 'select' };
   if (tools[key]) setTool(tools[key]);
   else if (key === 'x' && state.tile) selectTile(state.tile, !state.connector);
   else if (key === '[') setBrush(state.brush - 1);
   else if (key === ']') setBrush(state.brush + 1);
+  else if (key === 'o') setBrushShape(state.brushShape === 'square' ? 'circle' : 'square');
   else if (key === '0') view.fit();
   else if (key === 'c') toggle('show-connectors');
   else if (key === 'h') toggle('show-radii');
-  else if ((key === 'delete' || key === 'backspace') && state.selectedMarker >= 0) deleteMarker(state.selectedMarker);
-  else if (key === 'escape') {
+  else if (key === 'enter') {
+    if (state.floating) placeFloating();
+    else if (state.path) commitPath();
+    else return;
+  } else if (key === 'delete' || key === 'backspace') {
+    if (state.tool === 'path' && deletePathPoint()) return event.preventDefault();
+    if (state.selectedMarker >= 0 && state.tool === 'marker') deleteMarker(state.selectedMarker);
+    else if (state.floating) cancelFloating();
+    else if (state.selection) edit(() => clearArea(state.room, state.selection));
+    else if (state.selectedMarker >= 0) deleteMarker(state.selectedMarker);
+    else return;
+  } else if (key === 'escape') {
+    if (state.floating) cancelFloating();
+    else if (state.path) cancelPath();
+    else if (state.selection) state.selection = null;
     state.placing = null;
     setTool(state.tool);
   } else if (key === ' ') {
     spaceDown = true;
     canvas.style.cursor = 'grab';
-    event.preventDefault();
   } else return;
   event.preventDefault();
 });
@@ -495,6 +765,12 @@ function setBrush(size) {
   updateOverlay();
 }
 
+function setBrushShape(shape) {
+  state.brushShape = shape;
+  $('brush-shape').value = shape;
+  updateOverlay();
+}
+
 // ---------------------------------------------------------------- rendering
 
 function refreshAll() {
@@ -504,6 +780,7 @@ function refreshAll() {
   renderMarkers();
   renderConnectors();
   renderProblems();
+  renderContext();
   updateOverlay();
   showRoomStatus();
   $('undo').disabled = !history.canUndo;
@@ -512,8 +789,10 @@ function refreshAll() {
 
 function updateOverlay() {
   const o = view.overlay;
+  const room = state.room;
   o.tool = state.tool;
   o.brush = state.brush;
+  o.brushShape = state.brushShape;
   o.connectors = state.connectors;
   o.focusConnector = state.focusConnector;
   o.showConnectors = $('show-connectors').checked;
@@ -521,7 +800,45 @@ function updateOverlay() {
   o.selectedMarker = state.selectedMarker;
   o.errorPixels = state.errors.flatMap(coordinates);
   o.walkable = (tile) => project.tiles.get(tile)?.walkable === true;
+  o.selection = state.selection;
+  o.floating = state.floating;
+  o.path = room && state.path ? {
+    points: state.path.points,
+    selected: state.path.selected,
+    pixels: pathPixels(state.path.points, state.brush, room.width, room.height),
+    color: state.tile ? project.colorFor(room, state.tile, state.connector) : '#ffffff',
+  } : null;
   view.render();
+}
+
+/** Buttons for what's in progress: a path being drawn, or a paste being placed. */
+function renderContext() {
+  const box = $('context');
+  box.replaceChildren();
+  const button = (text, title, onclick) => el('button', { type: 'button', textContent: text, title, onclick });
+  if (state.floating) {
+    box.append(
+      button('Turn', 'Turn a quarter clockwise (R)', () => orientFloating('turn')),
+      button('Mirror', 'Mirror east-west (F)', () => orientFloating('mirror')),
+      button('Flip', 'Flip north-south (Shift+F)', () => orientFloating('flip')),
+      button('Place', 'Place the paste (Enter)', placeFloating),
+      button('Cancel', 'Drop the paste (Esc)', cancelFloating),
+    );
+  } else if (state.path) {
+    box.append(
+      el('span', { class: 'muted', textContent: `${state.path.points.length} points` }),
+      button('Draw path', 'Paint the path with the selected tile, at the current size (Enter)', commitPath),
+      button('Cancel', 'Drop the path (Esc)', cancelPath),
+    );
+  } else if (state.selection) {
+    const s = state.selection;
+    box.append(
+      el('span', { class: 'muted', textContent: `${s.x1 - s.x0 + 1} × ${s.y1 - s.y0 + 1}` }),
+      button('Copy', 'Copy (Ctrl+C)', copySelection),
+      button('Cut', 'Cut (Ctrl+X)', cutSelection),
+    );
+  }
+  if (clipboard && !state.floating) box.append(button('Paste', 'Paste (Ctrl+V)', paste));
 }
 
 function coordinates(error) {
@@ -563,7 +880,7 @@ function renderRoomList() {
       list.append(el('button', { type: 'button', class: current ? 'current' : '', textContent: label, title: current && state.dirty ? 'Unsaved changes' : '', onclick: () => current || openRoom(set, name) }));
     }
   }
-  if (!sets.size) list.append(el('p', { class: 'hint', textContent: project.mode ? 'No rooms yet: make one with New room.' : 'Open the project folder to list its rooms.' }));
+  if (!sets.size) list.append(el('p', { class: 'hint', textContent: project.mode ? 'No rooms yet: make one with New room.' : 'Open a folder of rooms to list them.' }));
 }
 
 function renderPalette() {
@@ -617,6 +934,11 @@ function renderProps() {
   const room = state.room;
   if (!room) return;
   const number = (value, onchange, props = {}) => el('input', { type: 'number', value: value ?? '', onchange, ...props });
+  /** A checkbox for a tag; `on` means the tag is present, or absent when `inverted`. */
+  const tagBox = (label, title, tag, inverted) => el('label', { title }, label, el('input', { type: 'checkbox', checked: room.tags.includes(tag) !== inverted, onchange: (e) => {
+    const present = e.target.checked !== inverted;
+    edit(() => (room.tags = present ? [...room.tags.filter((t) => t !== tag), tag] : room.tags.filter((t) => t !== tag)), { pixels: false });
+  } }));
   box.append(
     el('div', { class: 'row' }, el('span', { textContent: `${room.width} × ${room.height} m` }), el('button', { type: 'button', textContent: 'Resize…', onclick: openResize })),
     el('label', { title: 'How likely the layout generator is to pick this room (relative to the set)' }, 'Weight', number(room.weight, (e) => {
@@ -631,10 +953,10 @@ function renderProps() {
       const value = e.target.value.trim();
       edit(() => (room.exit = value), { pixels: false });
     } })),
-    el('label', { title: 'Players respawn here' }, 'Checkpoint', el('input', { type: 'checkbox', checked: room.tags.includes('checkpoint'), onchange: (e) => {
-      const on = e.target.checked;
-      edit(() => (room.tags = on ? [...room.tags, 'checkpoint'] : room.tags.filter((t) => t !== 'checkpoint')), { pixels: false });
-    } })),
+    tagBox('Checkpoint', 'Players respawn here', 'checkpoint', false),
+    tagBox('Layout may turn it', 'Quarter turns during generation (off: the no_rotate tag, Q23)', 'no_rotate', true),
+    tagBox('Layout may mirror it east–west', 'Swap east and west during generation (off: the no_mirror_ew tag, Q23)', 'no_mirror_ew', true),
+    tagBox('Layout may mirror it north–south', 'Swap north and south during generation (off: the no_mirror_ns tag, Q23)', 'no_mirror_ns', true),
   );
 }
 
@@ -672,6 +994,15 @@ function renderMarkers() {
   });
 }
 
+function describePartner(p) {
+  const name = `${p.room} #${p.index + 1}`;
+  const selfMoved = p.self.turns || p.self.mirror;
+  const otherMoved = p.other.turns || p.other.mirror;
+  if (!selfMoved && !otherMoved) return name;
+  if (!selfMoved) return `${name} (${describeOrientation(p.other)})`;
+  return `${name} (this room ${describeOrientation(p.self)}, that one ${describeOrientation(p.other)})`;
+}
+
 function renderConnectors() {
   const box = $('connectors');
   box.replaceChildren();
@@ -683,8 +1014,8 @@ function renderConnectors() {
     let joins;
     if (!connector.touchesOutside) joins = el('div', { class: 'joins none', textContent: "Doesn't touch the outside." });
     else if (!partners) joins = el('div', { class: 'joins', textContent: 'Finding partners…' });
-    else if (!partners.length) joins = el('div', { class: 'joins none', textContent: `No room in ${room.set} joins this one.` });
-    else joins = el('div', { class: 'joins', textContent: 'Joins ' + partners.map((p) => `${p.room} #${p.index + 1}`).join(', ') });
+    else if (!partners.length) joins = el('div', { class: 'joins none', textContent: `No room in ${room.set} joins this one, in any orientation the rooms allow.` });
+    else joins = el('div', { class: 'joins', textContent: 'Joins ' + partners.map(describePartner).join('; ') });
     box.append(el('div', {
       class: 'connector-row',
       title: 'Click to centre on it',
@@ -727,7 +1058,7 @@ function renderProblems() {
 
 function openNewRoom() {
   if (!confirmDiscard()) return;
-  const sets = [...new Set([...project.tileSets.map((s) => s.name), ...project.sets])].sort();
+  const sets = project.newRoomSets;
   const setSelect = $('new-set');
   setSelect.replaceChildren(...sets.map((s) => el('option', { value: s, textContent: s, selected: s === state.room?.set })));
   const fillChoices = () => {
@@ -797,6 +1128,7 @@ $('resize-form').addEventListener('submit', (event) => {
   }
   const room = state.room;
   if (width === room.width && height === room.height) return;
+  state.selection = null;
   edit(() => room.resize(width, height, anchor));
   view.fit();
 });
@@ -807,6 +1139,7 @@ $('resize-cancel').addEventListener('click', () => $('resize-dialog').close());
 
 for (const button of document.querySelectorAll('[data-tool]')) button.addEventListener('click', () => setTool(button.dataset.tool));
 $('brush').addEventListener('change', (e) => setBrush(Number(e.target.value)));
+$('brush-shape').addEventListener('change', (e) => setBrushShape(e.target.value));
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('show-connectors').addEventListener('change', updateOverlay);
@@ -823,6 +1156,10 @@ $('add-chest').addEventListener('click', () => startPlacing('chest'));
 
 $('open-folder').addEventListener('click', async () => {
   if (!confirmDiscard()) return;
+  if (!Project.canOpenFolders) {
+    $('open-dir').click();
+    return;
+  }
   try {
     await openFolder(await window.showDirectoryPicker({ id: 'room-editor', mode: 'readwrite' }));
   } catch (error) {
@@ -830,10 +1167,10 @@ $('open-folder').addEventListener('click', async () => {
   }
 });
 
-$('open-files').addEventListener('change', async (event) => {
-  if (!event.target.files.length || !confirmDiscard()) return;
+$('open-dir').addEventListener('change', async (event) => {
+  if (!event.target.files.length) return;
   try {
-    await project.openFiles(event.target.files);
+    await project.openFileList(event.target.files);
     await projectOpened();
   } catch (error) {
     say(error.message, 'error');
@@ -854,8 +1191,6 @@ if (Project.canOpenFolders) {
     button.onclick = () => openFolder(handle);
   });
 } else {
-  $('open-folder').hidden = true;
-  $('folder-hint').hidden = true;
   $('files-hint').hidden = false;
 }
 

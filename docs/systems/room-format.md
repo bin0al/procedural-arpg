@@ -100,7 +100,7 @@ Connector pixels are those whose palette entry has `"connector": true`. The colo
 | `weight` | no | Number above 0, default 1. Relative chance of picking this room among the rooms that fit. |
 | `max_count` | no | Integer, at least 1. The most copies of this room in one region. No limit by default. |
 | `exit` | no | Destination ID, such as `"town_a"`. Makes this an exit room: the region definition maps each destination to an exit zone, and the room is placed only there. |
-| `tags` | no | v1 knows one tag: `"checkpoint"` (a safe room for changing loadouts; see world.md). |
+| `tags` | no | v1 knows four tags: `"checkpoint"` (a safe room for changing loadouts; see world.md); and `"no_rotate"`, `"no_mirror_ew"` and `"no_mirror_ns"`, which stop layout from turning the room, mirroring it east–west, or mirroring it north–south (Q23; all are allowed by default). |
 | `markers` | no | List of markers, below. |
 
 ### Markers

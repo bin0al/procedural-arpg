@@ -184,6 +184,15 @@ func test_marker_fields() -> void:
 	_fails(_load(ROOM, _sidecar({"markers": [{"type": "chest", "at": [3, 2], "radius": 2}]})), "unknown field \"radius\"")
 
 
+func test_orientation_tags() -> void:
+	var plain: RoomDef = _load(ROOM, _sidecar({})).room
+	assert_true(plain.can_rotate() and plain.can_mirror_ew() and plain.can_mirror_ns(), "all allowed by default")
+	var fixed: RoomDef = _load(ROOM, _sidecar({"tags": ["no_rotate", "no_mirror_ns"]})).room
+	assert_false(fixed.can_rotate())
+	assert_true(fixed.can_mirror_ew())
+	assert_false(fixed.can_mirror_ns())
+
+
 func test_unknown_fields_and_tags_catch_typos() -> void:
 	_fails(_load(ROOM, _sidecar({"wieght": 2})), "unknown field \"wieght\"")
 	_fails(_load(ROOM, _sidecar({"tags": ["exit"]})), "unknown tag \"exit\"")

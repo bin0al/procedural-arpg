@@ -7,8 +7,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng } from '../js/png.js';
 import { Room, roomFromFiles, roomRgba, serializeSidecar, sidecarPalette, sharedPalette, parseTileSet, suggestColor } from '../js/format.js';
-import { findConnectors, partnersOf, describeTiles } from '../js/connectors.js';
+import { findConnectors, partnersOf, describeTiles, orientations, orientConnector, orientPoint } from '../js/connectors.js';
 
+const FIXED = ['no_rotate', 'no_mirror_ew', 'no_mirror_ns'];
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const roomsDir = join(repo, 'content/rooms/forest');
 
@@ -82,13 +83,18 @@ test('the shared palette fills in tiles a room does not paint', async () => {
 
 test('connectors and their partners in the real rooms', async () => {
   const rooms = await loadRooms();
-  const found = rooms.map((r) => ({ room: r.name, connectors: findConnectors(r.room) }));
+  const found = rooms.map((r) => ({ room: r.name, tags: r.room.tags, connectors: findConnectors(r.room) }));
   assert.deepEqual(found.map((f) => f.connectors.length), [3, 4, 3, 1]);
   const village = found.find((f) => f.room === 'Village_A_Exit').connectors[0];
   assert.equal(village.facing, 'n');
   assert.equal(describeTiles(village), 'dense_forest, grass ×9, dirt_path ×8, grass ×9, dense_forest');
-  const partners = partnersOf(village, found).map((p) => p.room).sort();
-  assert.deepEqual(partners, ['MixedTee_nES_1', 'Tee_ESW_1'], 'south-facing wide connectors');
+  const asDrawn = partnersOf(village, FIXED, found.map((f) => ({ ...f, tags: FIXED })));
+  assert.deepEqual(asDrawn.map((p) => p.room).sort(), ['MixedTee_nES_1', 'Tee_ESW_1'], 'as drawn: the south-facing wide connectors');
+  const turned = partnersOf(village, [], found);
+  assert.ok(turned.length > asDrawn.length, 'turning rooms finds more partners');
+  for (const f of found) {
+    for (const c of f.connectors) assert.ok(partnersOf(c, f.tags, found.filter((o) => o.room !== f.room)).length > 0, `${f.room} ${c.facing} has a partner`);
+  }
   const tee = found.find((f) => f.room === 'Tee_ESW_1').connectors;
   assert.deepEqual(tee.map((c) => c.facing).sort(), ['e', 's', 'w']);
 });
@@ -131,4 +137,73 @@ test('paint tools change only what they cover', async () => {
   assert.ok(floodFill(room, 5, 0, b), 'fills the grass, 4-connected');
   assert.equal(room.get(4, 2), b);
   assert.equal(room.get(0, 3), -1, 'transparent stays');
+});
+
+test('orientations follow the tags', () => {
+  assert.equal(orientations([]).length, 8);
+  assert.equal(orientations(['no_mirror_ns']).length, 8, 'turns make up the other mirror');
+  assert.equal(orientations(['no_mirror_ew', 'no_mirror_ns']).length, 4);
+  assert.deepEqual(orientations(['no_rotate']), [{ turns: 0, mirror: false }, { turns: 2, mirror: false }, { turns: 0, mirror: true }, { turns: 2, mirror: true }], 'both mirrors at once make a half turn');
+  assert.deepEqual(orientations(['no_rotate', 'no_mirror_ns']), [{ turns: 0, mirror: false }, { turns: 0, mirror: true }], 'an exit that may only swap east and west');
+  assert.deepEqual(orientations(['no_rotate', 'no_mirror_ew']), [{ turns: 0, mirror: false }, { turns: 2, mirror: true }]);
+  assert.deepEqual(orientations(['no_rotate', 'no_mirror_ew', 'no_mirror_ns']), [{ turns: 0, mirror: false }]);
+  assert.deepEqual(orientPoint(0, 0, 4, 2, { turns: 1, mirror: false }), [1, 0], 'top-left goes top-right of the 2 x 4 result');
+  assert.deepEqual(orientPoint(0, 0, 4, 2, { turns: 0, mirror: true }), [3, 0]);
+});
+
+test('an off-centre connector matches its partner only mirrored', () => {
+  // Two north-facing 3-pixel connectors whose path pixel sits at opposite ends.
+  const make = (tiles) => ({ pixels: [[0, 0], [1, 0], [2, 0]], tiles, facing: 'n', touchesOutside: true, roomSize: [3, 3] });
+  const a = make(['g', 'g', 'p']);
+  const b = { ...make(['p', 'g', 'g']), pixels: [[0, 2], [1, 2], [2, 2]], facing: 's' };
+  assert.equal(partnersOf(a, FIXED, [{ room: 'b', tags: FIXED, connectors: [b] }]).length, 0);
+  const [join] = partnersOf(a, FIXED, [{ room: 'b', tags: ['no_rotate', 'no_mirror_ns'], connectors: [b] }]);
+  assert.deepEqual(join.other, { turns: 0, mirror: true });
+  assert.equal(orientConnector(b, { turns: 0, mirror: true }).key, orientConnector(a, { turns: 0, mirror: false }).key);
+});
+
+test('brush shapes', async () => {
+  const { brushOffsets } = await import('../js/tools.js');
+  assert.equal(brushOffsets(3, 'square').length, 9);
+  assert.equal(brushOffsets(3, 'circle').length, 5, 'a plus');
+  assert.equal(brushOffsets(2, 'circle').length, 4);
+  assert.equal(brushOffsets(5, 'circle').length, 21);
+  assert.ok(!brushOffsets(6, 'circle').some(([x, y]) => (x === -2 && y === -2)), 'corners cut');
+});
+
+test('a path covers its width along the curve', async () => {
+  const { pathPixels } = await import('../js/tools.js');
+  const straight = [{ x: 2.5, y: 5.5, in: [0, 0], out: [0, 0] }, { x: 17.5, y: 5.5, in: [0, 0], out: [0, 0] }];
+  const one = pathPixels(straight, 1, 20, 12);
+  assert.equal(one.length, 16, 'one pixel wide, end to end');
+  assert.ok(one.every((i) => Math.floor(i / 20) === 5));
+  assert.equal(pathPixels(straight, 3, 20, 12).filter((i) => i % 20 === 10).length, 3, 'three wide');
+  const curved = [{ x: 2.5, y: 10.5, in: [0, 0], out: [0, -8] }, { x: 17.5, y: 10.5, in: [0, -8], out: [0, 0] }];
+  const arc = pathPixels(curved, 1, 20, 12);
+  assert.ok(Math.min(...arc.map((i) => Math.floor(i / 20))) <= 5, 'the handles pull the curve up');
+});
+
+test('clips turn, mirror and paste with their markers', async () => {
+  const { copyArea, orientClip, pasteClip, clearArea } = await import('../js/tools.js');
+  const room = new Room('r', 'forest', 4, 3);
+  const g = room.entryFor('forest.grass', false, '#3bd46d');
+  const d = room.entryFor('forest.dirt_path', false, '#a59571');
+  room.put(0, 0, g);
+  room.put(1, 0, d);
+  room.markers.push({ type: 'chest', at: [1, 0], facing: 'e' });
+  const clip = copyArea(room, { x0: 0, y0: 0, x1: 1, y1: 0 });
+  assert.deepEqual([clip.w, clip.h, clip.markers.length], [2, 1, 1]);
+  const turned = orientClip(clip, 'turn');
+  assert.deepEqual([turned.w, turned.h], [1, 2]);
+  assert.deepEqual(turned.markers[0].at, [0, 1]);
+  assert.equal(turned.markers[0].facing, 's');
+  const mirrored = orientClip(clip, 'mirror');
+  assert.equal(mirrored.cells[0].tile, 'forest.dirt_path');
+  assert.equal(mirrored.markers[0].facing, 'w');
+  assert.equal(orientClip(clip, 'flip').markers[0].facing, 'e', 'north-south flip keeps east');
+  assert.ok(clearArea(room, { x0: 0, y0: 0, x1: 1, y1: 0 }));
+  assert.deepEqual([room.get(0, 0), room.markers.length], [-1, 0]);
+  assert.ok(pasteClip(room, turned, 3, 1, (cell) => room.entryFor(cell.tile, cell.connector, cell.color)));
+  assert.deepEqual([room.get(3, 1), room.get(3, 2)], [g, d]);
+  assert.deepEqual(room.markers[0].at, [3, 2]);
 });

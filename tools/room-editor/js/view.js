@@ -1,6 +1,8 @@
 // The room canvas: the room's pixels at a zoom, with overlays for connectors, markers
-// and their radii, the cursor and brush, and pixels the validator complains about.
+// and their radii, the cursor and brush, paths being drawn, the selection and a
+// floating paste, and pixels the validator complains about.
 import { roomRgba } from './format.js';
+import { brushOffsets, pathPolyline } from './tools.js';
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 64;
@@ -18,7 +20,11 @@ export class View {
     this._checker = null;
     /** What the editor wants drawn on top; main.js fills it in. */
     this.overlay = {
-      hover: null, brush: 1, rect: null, tool: 'pencil',
+      hover: null, brush: 1, brushShape: 'square', rect: null, tool: 'pencil',
+      /** {points, pixels, color, selected: {index, part}} while drawing a path. */
+      path: null,
+      /** {x0, y0, x1, y1} inclusive, and {clip, x, y} while pasting. */
+      selection: null, floating: null,
       connectors: [], focusConnector: -1, showConnectors: true,
       selectedMarker: -1, showRadii: true,
       errorPixels: [], walkable: () => true,
@@ -138,8 +144,17 @@ export class View {
       ctx.lineWidth = 1;
       ctx.strokeRect(ox + rx * z + 0.5, oy + ry * z + 0.5, rw * z - 1, rh * z - 1);
     }
+    if (o.path) this._drawPath(ctx, o.path, z, ox, oy);
+    if (o.selection) this._drawArea(ctx, o.selection, z, ox, oy);
+    if (o.floating) this._drawFloating(ctx, o.floating, z, ox, oy);
+
     if (o.hover && room.inBounds(o.hover.x, o.hover.y)) {
       const painting = ['pencil', 'eraser'].includes(o.tool);
+      if (painting && o.brush > 1) {
+        // The brush's footprint, so a circle shows as a circle.
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        for (const [dx, dy] of brushOffsets(o.brush, o.brushShape)) ctx.fillRect(ox + (o.hover.x + dx) * z, oy + (o.hover.y + dy) * z, z, z);
+      }
       const size = painting ? o.brush : 1;
       const start = -Math.floor((size - 1) / 2);
       ctx.strokeStyle = '#ffffff';
@@ -148,6 +163,85 @@ export class View {
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
       ctx.strokeRect(ox + (o.hover.x + start) * z - 0.5, oy + (o.hover.y + start) * z - 0.5, size * z + 1, size * z + 1);
     }
+  }
+
+  _drawPath(ctx, path, z, ox, oy) {
+    const width = this.room.width;
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = path.color;
+    for (const i of path.pixels) ctx.fillRect(ox + (i % width) * z, oy + Math.floor(i / width) * z, z, z);
+    ctx.globalAlpha = 1;
+    const sx = (x) => ox + x * z, sy = (y) => oy + y * z;
+    const line = pathPolyline(path.points);
+    if (line.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(sx(line[0][0]), sy(line[0][1]));
+      for (const [x, y] of line.slice(1)) ctx.lineTo(sx(x), sy(y));
+      // A thin guide, so the preview pixels underneath stay visible.
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    path.points.forEach((p, index) => {
+      const selected = path.selected?.index === index;
+      for (const part of ['in', 'out']) {
+        const [dx, dy] = p[part];
+        if (!dx && !dy) continue;
+        ctx.beginPath();
+        ctx.moveTo(sx(p.x), sy(p.y));
+        ctx.lineTo(sx(p.x + dx), sy(p.y + dy));
+        ctx.strokeStyle = '#5b9dff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(sx(p.x + dx), sy(p.y + dy), 4, 0, Math.PI * 2);
+        ctx.fillStyle = selected && path.selected.part === part ? '#ffffff' : '#5b9dff';
+        ctx.fill();
+        ctx.strokeStyle = '#0d1626';
+        ctx.stroke();
+      }
+      ctx.fillStyle = selected ? '#ffffff' : '#5b9dff';
+      ctx.fillRect(sx(p.x) - 4, sy(p.y) - 4, 8, 8);
+      ctx.strokeStyle = '#0d1626';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx(p.x) - 4.5, sy(p.y) - 4.5, 9, 9);
+    });
+  }
+
+  _drawArea(ctx, area, z, ox, oy) {
+    const x = ox + area.x0 * z, y = oy + area.y0 * z;
+    const w = (area.x1 - area.x0 + 1) * z, h = (area.y1 - area.y0 + 1) * z;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = '#000000';
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.lineDashOffset = 5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+
+  _drawFloating(ctx, floating, z, ox, oy) {
+    const { clip, x, y } = floating;
+    ctx.globalAlpha = 0.85;
+    for (let cy = 0; cy < clip.h; cy++) {
+      for (let cx = 0; cx < clip.w; cx++) {
+        const cell = clip.cells[cy * clip.w + cx];
+        if (!cell) continue;
+        ctx.fillStyle = cell.color;
+        ctx.fillRect(ox + (x + cx) * z, oy + (y + cy) * z, z, z);
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (const marker of clip.markers) {
+      ctx.fillStyle = marker.type === 'chest' ? '#f2c14e' : '#ff6b6b';
+      ctx.fillRect(ox + (x + marker.at[0] + 0.5) * z - 3, oy + (y + marker.at[1] + 0.5) * z - 3, 6, 6);
+    }
+    this._drawArea(ctx, { x0: x, y0: y, x1: x + clip.w - 1, y1: y + clip.h - 1 }, z, ox, oy);
   }
 
   _drawConnectors(ctx, o, z, ox, oy) {

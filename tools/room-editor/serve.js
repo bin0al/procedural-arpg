@@ -1,14 +1,16 @@
 // Local server for the room editor: /editor/ is this folder, everything else is the web
-// build in build/web/, the same layout as GitHub Pages. No dependencies.
+// build in build/web/, the same layout as GitHub Pages. /editor/tiles/ is data/tiles/
+// plus an index.json listing it, as CI deploys it. No dependencies.
 //   node tools/room-editor/serve.js [--port=8070]
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const editorRoot = here;
 const buildRoot = resolve(here, '../../build/web');
+const tilesRoot = resolve(here, '../../data/tiles');
 const port = Number((process.argv.find((a) => a.startsWith('--port=')) || '--port=8070').split('=')[1]);
 
 const TYPES = {
@@ -35,9 +37,16 @@ createServer(async (request, response) => {
     response.writeHead(301, { Location: '/editor/' }).end();
     return;
   }
+  if (path === '/editor/tiles/index.json') {
+    const files = (await readdir(tilesRoot)).filter((f) => f.endsWith('.json')).sort();
+    response.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-cache' }).end(JSON.stringify(files));
+    return;
+  }
+  const fromTiles = path.startsWith('/editor/tiles/');
   const fromEditor = path.startsWith('/editor/');
-  const root = fromEditor ? editorRoot : buildRoot;
-  if (fromEditor) path = path.slice('/editor'.length);
+  const root = fromTiles ? tilesRoot : fromEditor ? editorRoot : buildRoot;
+  if (fromTiles) path = path.slice('/editor/tiles'.length);
+  else if (fromEditor) path = path.slice('/editor'.length);
   if (path.endsWith('/')) path += 'index.html';
   const file = inside(root, path);
   try {

@@ -9,15 +9,25 @@ The in-house tool for painting rooms (E18a): a client-side web app in plain Java
 
 ## Using it
 
-- **Open the project:** in Chrome or Edge, *Open project folder…* and pick the repository's top folder. The editor reads `data/tiles/*.json` and `content/rooms/<set>/`, and *Save* writes the PNG and sidecar straight back. The browser remembers the folder: next time, *Reopen* asks for permission again. Other browsers can't open folders: *Open files…* takes a tile set plus room PNGs and sidecars, and saving downloads them.
+- **Open a folder:** *Open folder…* takes one set's folder (`content/rooms/forest`), all of `content/rooms`, or the repository. In Chrome and Edge, *Save* writes the PNG and sidecar straight back into it, and the browser remembers the folder: next time, *Reopen* asks for permission again. Other browsers can only read the folder, so saving downloads the files.
+  - Tile sets come from the folder's `data/tiles` when you open the repository, otherwise from the copy deployed with the editor (`/editor/tiles/`, as of the last push). The header says which. A tile you haven't pushed yet needs the repository open.
 - **Paint** by tile, not colour. Each tile in the room's set has a plain swatch and a connector swatch. **X** switches between them.
-  - Tools: pencil (B), eraser (E), filled rectangle (R), flood fill (G) and pick (I, or Alt+click).
-  - Brush size: `[` and `]`.
+  - Tools: pencil (B), eraser (E), filled rectangle (R), flood fill (G), path (P), select (M) and pick (I, or Alt+click).
+  - Brush size: `[` and `]`; shape, square or circle: O.
   - The eraser makes pixels transparent, which counts as outside the room.
+- **Paths** (P) are for curved features like the dirt paths. Click to add points; drag while adding one to pull out its handles.
+  - Drag a point or a handle to reshape the path. A point's two handles mirror each other unless you drag one with Alt. Delete removes the selected point, and Ctrl+Z takes back the last one.
+  - The path's width is the size field. The pixels it will cover show in the selected tile's colour, and nothing is painted until *Draw path* (Enter); Esc drops it.
+  - Undoing a drawn path brings it back for editing, so it can be tuned and drawn again.
+- **Copy and paste:** select an area (M) and Ctrl+C or Ctrl+X; Ctrl+V pastes at the cursor. Dragging inside a selection moves it.
+  - A paste floats until placed. Drag it, turn it (R), mirror it east–west (F) or flip it north–south (Shift+F), then Enter places it and Esc drops it.
+  - Markers inside the area come along, and chests turn with it. Transparent pixels in a paste leave the room underneath as it is.
+  - Copied areas carry tiles, not colours, so they paste into any room, including another set's. Delete clears the selection to transparent, and Ctrl+A selects the whole room.
 - **Markers:** *+ Spawn group* or *+ Chest*, then click in the room. Markers (V) selects and drags them. The panel edits coordinates, radius and facing. Delete removes the selected one.
   - Spawn radii are drawn over the tiles, with pixels enemies can't stand on (not walkable, a connector or outside) shaded red.
   - Toggle the radii with H and the connectors with C.
-- **Connectors:** the panel lists each connector's side, size and tiles, and which rooms in the set it joins (same shape and tiles, opposite side). Hover a connector to highlight it; click to centre on it.
+- **Connectors:** the panel lists each connector's side, size and tiles, and which rooms in the set it joins: same shape and tiles, facing each other, in some orientation both rooms allow (Q23). It says how a partner has to be turned or mirrored, and counts another copy of the same room unless its max count is 1. Hover a connector to highlight it; click to centre on it.
+- **Room panel:** weight, max count, exit and checkpoint, plus *Layout may turn it*, *Layout may mirror it east–west* and *Layout may mirror it north–south*. Unticking those writes the `no_rotate`, `no_mirror_ew` and `no_mirror_ns` tags (Q23).
 - **Problems** come from the game's validator. Clicking one centres on its first pixel, and every pixel an error names is outlined in red.
 - **Navigate:**
   - Zoom with the wheel; 0 fits the room.
@@ -36,10 +46,10 @@ Plain ES modules in `tools/room-editor/js/`, no build step or dependencies:
 |---|---|
 | `png.js` | PNG decode and encode, done by hand so colours are exact: the browser's image pipeline may colour-manage or premultiply. Reads 8-bit and lower depths, every colour type, and non-interlaced files; writes 8-bit RGBA tagged sRGB, like Aseprite. |
 | `format.js` | The room model (pixels as palette indices), reading and writing the sidecar in the hand-written style (one palette entry or marker per line), and the shared palette. |
-| `connectors.js` | Connector blobs (8-connected), their side, tile runs, and partners. |
+| `connectors.js` | Connector blobs (8-connected), their side, tile runs, orientations (Q23), and partners. |
 | `project.js` | The project folder (File System Access API) or opened files, loading and saving rooms. |
 | `validator.js`, `validator.html` | The validator bridge (below). |
-| `view.js`, `tools.js`, `history.js`, `main.js` | Canvas and overlays, paint operations, snapshot undo, and the page. |
+| `view.js`, `tools.js`, `history.js`, `main.js` | Canvas and overlays; brushes, paths, and copy and paste; snapshot undo; and the page. |
 
 **Palette.** A set shares one palette. A tile no room in the set has used yet gets the registry's suggested `color`, or a generated one that no room in the set uses. Saving writes the room's own palette entries in their order, then any shared colours it lacks, so saving an unchanged room changes nothing.
 
@@ -48,12 +58,12 @@ Plain ES modules in `tools/room-editor/js/`, no build step or dependencies:
 - The editor posts each change, debounced, as `{set, name, png (base64), sidecar, tile_sets}`. RoomService parses it with the tile sets as they are on disk and answers with the errors.
 - The validator therefore needs the web build next to the editor: on Pages it is, and locally see below. Without it the editor still works, and the problems panel says the validator isn't running.
 
-**Deploy.** CI runs the editor's tests (`node --test` in `tools/room-editor`) and copies the editor into `build/web/editor/` before the Pages upload.
+**Deploy.** CI runs the editor's tests (`node --test` in `tools/room-editor`) and copies the editor into `build/web/editor/` before the Pages upload, with `data/tiles/*.json` and an `index.json` listing them in `editor/tiles/`.
 
 ## Running it locally
 
 1. Export the web build: `godot_console --headless --path . --export-release "Web" build/web/index.html`.
-2. Start the local server: `node tools/room-editor/serve.js` (or the `room-editor` config in `.claude/launch.json`). It serves `/editor/` from `tools/room-editor/` and everything else from `build/web/`, as Pages does. Open `http://localhost:8070/editor/`.
+2. Start the local server: `node tools/room-editor/serve.js` (or the `room-editor` config in `.claude/launch.json`). It serves `/editor/` from `tools/room-editor/`, `/editor/tiles/` from `data/tiles/`, and everything else from `build/web/`, as Pages does. Open `http://localhost:8070/editor/`.
 3. To run the tests: `node --test` in `tools/room-editor/`. They check PNG round trips, sidecar round trips and connectors against the real rooms.
 
 Editing the editor needs only a reload. Changes to `RoomLoader` reach the editor's validator after a new web export.
@@ -62,5 +72,4 @@ Editing the editor needs only a reload. Changes to `RoomLoader` reach the editor
 
 - The 3D preview (E18b), with the real renderer.
 - Changing a set's colour for a tile across every room in the set.
-- Selection, copy and paste, and mirroring rooms.
 - Painting several rooms side by side to check that connectors line up.
