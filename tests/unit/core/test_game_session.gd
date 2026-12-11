@@ -76,6 +76,7 @@ func _pump(ticks: int, each_tick: Callable = Callable()) -> void:
 		host.session.step()
 		if client != null:
 			client.session.step()
+			client.session.update_replicas(GameSession.TICK)  # As _process() would.
 	_poll()
 	_poll()
 
@@ -419,6 +420,22 @@ func test_a_lost_input_is_recovered_from_the_next_message() -> void:
 	_pump(1)
 	var on_host: PlayerFighter = host.session.players()[0]
 	assert_eq(on_host.input_ack, 5, "the 5th message carried the 4th input too")
+
+
+func test_hits_on_a_remote_player_wait_for_their_lag() -> void:
+	_connect_client()
+	_lag(3)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(20)
+	_drive(60, CombatInput.new())
+	var on_host: PlayerFighter = host.session.players()[0]
+	var ticks: float = on_host.hit_delay / GameSession.TICK
+	assert_gt(ticks, GameSession.INTERPOLATION_TICKS + 3.0, "at least interpolation plus the one-way lag")
+	assert_lt(ticks, GameSession.MAX_HIT_DELAY_TICKS)
+	host.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	var hosts_own: PlayerFighter = host.session.local_player(0)
+	assert_eq(hosts_own.hit_delay, 0.0, "the host's own players are judged at once")
 
 
 func test_inputs_are_applied_one_per_tick_in_order() -> void:

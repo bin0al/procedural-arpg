@@ -50,6 +50,11 @@ const INPUT_QUEUE_KEEP: int = 2
 ## Each input message repeats this many of the newest inputs, so one lost packet
 ## doesn't cost the host a tick of input.
 const INPUT_REDUNDANCY: int = 3
+## Hits on a remote player wait their lag plus this margin, so a block they made while
+## seeing the hit arrives first (CombatWorld.deliver_hit). Capped at half a second:
+## past that, a very laggy player gets less protection rather than very late damage.
+const HIT_DELAY_MARGIN_TICKS: float = 2.0
+const MAX_HIT_DELAY_TICKS: float = 30.0
 ## Unacknowledged inputs a client keeps for replay: two seconds.
 const MAX_HISTORY: int = 120
 ## Commands a client may send in one message.
@@ -75,6 +80,9 @@ var _inputs: Dictionary[int, CombatInput] = {}
 var _input_queues: Dictionary[int, Array] = {}
 ## Player key -> newest sequence received, so repeats and stragglers are dropped.
 var _input_newest: Dictionary[int, int] = {}
+## Player key -> how many ticks behind the host a remote player's screen runs, as seen
+## from their inputs' view times. Rises at once, falls slowly.
+var _lag_ticks: Dictionary[int, float] = {}
 ## Player key -> Array of StringName commands waiting for the next tick.
 var _pending_commands: Dictionary[int, Array] = {}
 # Client only.
@@ -221,6 +229,7 @@ func step() -> void:
 			var entry: Array = queue.pop_front()
 			_inputs[key] = entry[1]
 			_players[key].input_ack = entry[0]
+			_measure_lag(key, entry[1])
 		var latest: CombatInput = _inputs.get(key)
 		var input: CombatInput = latest.copy_state() if latest != null else CombatInput.new()
 		var waiting: Array = _pending_commands.get(key, [])
@@ -301,6 +310,18 @@ func _apply_change_class(peer: int, slot: int, class_path: String) -> void:
 	fighter_changed.emit(fighter)
 	for peer_id: int in _ready_peers:
 		_class_changed.rpc_id(peer_id, fighter.net_id, class_path)
+
+
+## Sets a remote player's hit_delay from how far behind the host their screen was when
+## they gave `input`.
+func _measure_lag(key: int, input: CombatInput) -> void:
+	if input.view_time < 0.0:
+		return
+	var lag: float = float(tick) - input.view_time / TICK
+	var current: float = _lag_ticks.get(key, 0.0)
+	current = lag if lag > current else lerpf(current, lag, 0.02)
+	_lag_ticks[key] = current
+	_players[key].hit_delay = clampf(current + HIT_DELAY_MARGIN_TICKS, 0.0, MAX_HIT_DELAY_TICKS) * TICK
 
 
 func _queue_input(key: int, input: CombatInput) -> void:
@@ -454,6 +475,7 @@ func _forget(id: int) -> void:
 		_inputs.erase(key)
 		_input_queues.erase(key)
 		_input_newest.erase(key)
+		_lag_ticks.erase(key)
 		_pending_commands.erase(key)
 		if is_local(player):
 			_history.erase(player.player_slot)

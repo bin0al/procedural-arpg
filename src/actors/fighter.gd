@@ -50,7 +50,24 @@ var facing: Vector3 = Vector3.FORWARD
 var dead: bool = false
 var timeline: ActionTimeline = ActionTimeline.new()
 ## The guard in use while guarding, otherwise null.
-var guard: GuardSpec = null
+var guard: GuardSpec = null:
+	set(value):
+		if value == guard:
+			return
+		if guard != null:
+			_previous_guard = guard
+			_previous_guard_from = guard_seen_at
+			_previous_guard_until = view_time()
+		guard = value
+		if value != null:
+			guard_seen_at = view_time()
+## The host time the defender saw when the current guard went up (view_time()). For
+## the host's own fighters that is when it went up; for a remote player, what their
+## screen showed. Blocks and parries are judged against it.
+var guard_seen_at: float = 0.0
+## Seconds the host holds hits on this fighter before resolving them, so a remote
+## player's block can arrive first (GameSession sets it from their lag; 0 = at once).
+var hit_delay: float = 0.0
 ## World time the current guard went up, for parry timing.
 var guard_started_at: float = 0.0
 var hit_stop_left: float = 0.0
@@ -67,6 +84,11 @@ var _poison_left: float = 0.0
 var _poison_tick: float = 0.0
 var _poisoner: Fighter = null
 var _cooldowns: Dictionary[ActionSpec, float] = {}
+## The guard before the current one, and when the defender saw it go up and down: a
+## held hit may have landed while it was up.
+var _previous_guard: GuardSpec = null
+var _previous_guard_from: float = 0.0
+var _previous_guard_until: float = 0.0
 var _alive_layer: int = 0
 var _alive_mask: int = 0
 
@@ -243,16 +265,35 @@ func guard_age() -> float:
 	return world.time - guard_started_at if guard != null else INF
 
 
-## Applies a hit from CombatWorld.deliver_hit(). Returns null if it couldn't land.
-func receive_hit(hit: Hit) -> HitResult:
+## The host time this fighter is reacting to: now, for the host's own fighters.
+## PlayerFighter overrides it with what a remote player's screen showed.
+func view_time() -> float:
+	return world.time if world != null else 0.0
+
+
+## Applies a hit from CombatWorld. Returns null if it couldn't land. `landed_at` is the
+## host time the hit landed, when it was held (see hit_delay); the guard counts if the
+## defender saw it go up by then, even if the host learned of it later.
+func receive_hit(hit: Hit, landed_at: float = -1.0) -> HitResult:
 	if dead or invulnerable:
 		return null
 	var result: HitResult = HitResult.new()
 	result.target = self
-	if guard != null and DamageRules.is_in_front(facing, hit.source - global_position, guard.arc_degrees):
+	var at: float = landed_at if landed_at >= 0.0 else world.time
+	var candidate: GuardSpec = null
+	var since: float = 0.0
+	if guard != null and guard_seen_at <= at + ActionTimeline.EPSILON:
+		candidate = guard
+		since = at - guard_seen_at
+	elif landed_at >= 0.0 and _previous_guard != null and _previous_guard_from <= at + ActionTimeline.EPSILON \
+			and at <= _previous_guard_until + ActionTimeline.EPSILON:
+		candidate = _previous_guard
+		since = at - _previous_guard_from
+	if candidate != null and DamageRules.is_in_front(facing, hit.source - global_position, candidate.arc_degrees):
 		result.blocked = true
-		result.parried = DamageRules.is_parry(guard_age(), guard.parry_window)
-	var used_guard: GuardSpec = guard if result.blocked else null
+		result.parried = DamageRules.is_parry(since, candidate.parry_window)
+		result.guard = candidate
+	var used_guard: GuardSpec = result.guard
 	result.damage = hit.damage * (1.0 - DamageRules.reduction(defense(), used_guard, result.parried))
 	hp -= result.damage
 	hit_stop_left = maxf(hit_stop_left, hit.hit_stop)

@@ -206,6 +206,75 @@ func test_the_stoic_soul_guards_its_front() -> void:
 	assert_almost_eq(back.damage, 90.0, 0.001, "flanking works")
 
 
+# --- Guards judged on the defender's screen (E3) ------------------------------------------
+
+## A remote player's knight: hits on it are held 0.1 s for their block to arrive.
+func _remote_knight() -> PlayerFighter:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.mp = 0.0
+	knight.hit_delay = 0.1
+	_hold(knight, 0.5, _nothing)
+	return knight
+
+
+func _hit_from_front(knight: PlayerFighter) -> HitResult:
+	return world.deliver_hit(null, knight, Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
+
+
+## Input from a player whose screen showed host time `seen`.
+func _seen(seen: float, guarding: bool) -> Callable:
+	return func(input: CombatInput) -> void:
+		input.secondary = guarding
+		input.view_time = seen
+
+
+func test_a_held_hit_waits_for_the_defender() -> void:
+	var knight: PlayerFighter = _remote_knight()
+	var pending: HitResult = _hit_from_front(knight)
+	assert_true(pending.pending, "counts as landed for the attacker")
+	assert_eq(knight.hp, knight.max_hp, "not resolved yet")
+	assert_eq(results.size(), 0)
+	_hold(knight, 0.2, _nothing)
+	assert_eq(results.size(), 1, "resolved once the delay passed")
+	assert_almost_eq(knight.hp, knight.max_hp - 70.0, 0.001, "no guard: defense only")
+
+
+func test_a_guard_raised_on_screen_in_time_parries_a_held_hit() -> void:
+	var knight: PlayerFighter = _remote_knight()
+	var landed: float = world.time
+	_hit_from_front(knight)
+	# The host hears of the guard after the hit landed, but the defender's screen
+	# showed it going up 50 ms before the hit.
+	_hold(knight, 0.2, _seen(landed - 0.05, true))
+	assert_eq(results.size(), 1)
+	assert_true(results[0].parried)
+	assert_almost_eq(results[0].damage, 0.0, 0.001)
+	assert_almost_eq(knight.mp, 8.0, 0.001, "the parry's MP")
+
+
+func test_a_guard_raised_on_screen_too_late_does_not_count() -> void:
+	var knight: PlayerFighter = _remote_knight()
+	var landed: float = world.time
+	_hit_from_front(knight)
+	_hold(knight, 0.2, _seen(landed + 0.05, true))
+	assert_false(results[0].blocked)
+	assert_almost_eq(results[0].damage, 70.0, 0.001)
+
+
+func test_a_guard_dropped_after_the_hit_still_blocks_it() -> void:
+	var knight: PlayerFighter = _remote_knight()
+	_hold(knight, 0.5, func(input: CombatInput) -> void:
+		input.secondary = true
+		input.view_time = world.time)
+	var landed: float = world.time
+	_hit_from_front(knight)
+	_hold(knight, 0.2, _seen(landed + 0.02, false))
+	assert_null(knight.guard, "dropped before the hit resolved")
+	assert_true(results[0].blocked, "but it was up when the hit landed")
+	assert_false(results[0].parried)
+	assert_almost_eq(results[0].damage, 20.0, 0.001)
+
+
 # --- Class kits ------------------------------------------------------------------------
 
 func test_meditation_restores_20_percent_mp() -> void:

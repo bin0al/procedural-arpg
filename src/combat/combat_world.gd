@@ -21,6 +21,8 @@ var time: float = 0.0
 var world_seed: int = 0
 var fighters: Array[Fighter] = []
 var projectiles: Array[Projectile] = []
+## Held hits: [due time, landed time, attacker, target, Hit] (see deliver_hit).
+var _held_hits: Array[Array] = []
 
 
 func add_fighter(fighter: Fighter, at: Vector3) -> void:
@@ -60,6 +62,7 @@ func remove_projectile(projectile: Projectile) -> void:
 
 func step(dt: float) -> void:
 	time += dt
+	_resolve_held_hits()
 	for fighter: Fighter in fighters.duplicate():
 		if is_instance_valid(fighter) and fighters.has(fighter):
 			fighter.sim_step(dt)
@@ -131,9 +134,43 @@ func spawn_projectile(user: Fighter, effect: ProjectileEffect, direction: Vector
 	return projectile
 
 
-## Applies a hit and credits the attacker (MP on hit, parries, kills).
+## Applies a hit and credits the attacker (MP on hit, parries, kills). A target with a
+## hit_delay (a remote player) has the hit held for that long, so a block they made
+## while seeing it can still arrive; the attacker gets a pending result that counts as
+## landed, and everything else happens when it resolves.
 func deliver_hit(attacker: Fighter, target: Fighter, hit: Hit) -> HitResult:
-	var result: HitResult = target.receive_hit(hit)
+	if target.dead or target.invulnerable:
+		return null
+	if target.hit_delay > 0.0:
+		_held_hits.append([time + target.hit_delay, time, attacker, target, hit])
+		var pending: HitResult = HitResult.new()
+		pending.target = target
+		pending.pending = true
+		return pending
+	return _resolve_hit(attacker, target, hit, -1.0)
+
+
+func _resolve_held_hits() -> void:
+	var i: int = 0
+	while i < _held_hits.size():
+		var entry: Array = _held_hits[i]
+		if float(entry[0]) > time + ActionTimeline.EPSILON:
+			i += 1
+			continue
+		_held_hits.remove_at(i)
+		var target: Variant = entry[3]
+		if not is_instance_valid(target) or not fighters.has(target):
+			continue
+		var attacker: Variant = entry[2]
+		var hit: Hit = entry[4]
+		if not is_instance_valid(attacker):
+			attacker = null
+			hit.attacker = null
+		_resolve_hit(attacker as Fighter, target as Fighter, hit, entry[1])
+
+
+func _resolve_hit(attacker: Fighter, target: Fighter, hit: Hit, landed_at: float) -> HitResult:
+	var result: HitResult = target.receive_hit(hit, landed_at)
 	if result == null:
 		return null
 	hit_landed.emit(result)

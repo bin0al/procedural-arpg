@@ -243,9 +243,16 @@ func on_kill(_victim: Fighter) -> void:
 
 func _on_hit_taken(_hit: Hit, result: HitResult) -> void:
 	if result.parried:
-		mp = minf(mp + guard.mp_on_parry, max_mp)
+		mp = minf(mp + result.guard.mp_on_parry, max_mp)
 	elif result.blocked:
-		mp = minf(mp + guard.mp_on_block, max_mp)
+		mp = minf(mp + result.guard.mp_on_block, max_mp)
+
+
+## What this player was looking at when they gave the current input.
+func view_time() -> float:
+	if _input.view_time >= 0.0:
+		return _input.view_time
+	return super.view_time()
 
 
 func _die() -> void:
