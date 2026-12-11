@@ -50,13 +50,13 @@ Layouts are built from hand-made room bitmaps joined by connector rules. The roo
 
 ### Room format (Q17)
 
-The exact JSON schemas, validator rules and sample rooms are D2's remaining work.
+The file-level details (fields, markers, validator errors) are in [room-format.md](room-format.md).
 
 - A room is `<name>.png` plus `<name>.json` in `content/rooms/`, at 1 px = 1 m. Rooms are any size. Transparent pixels are outside the room and ignored by every rule, so rooms can nest inside another room's void. There is no global grid.
 - **Palette:** the sidecar maps each colour the PNG uses to a tile: `{ "tile": "forest.grass" }`, or `{ "tile": "forest.grass", "connector": true }` for connector pixels. A colour means nothing outside its own room; every rule reads tile IDs.
-- **Tile registry** (JSON, Q19): each tile must set every required field, or the validator rejects it: `set`, `walkable` (by size class), `blocks_sight`, `material` (one family per tile, driving footsteps, impacts and decals), plus whatever else D2 adds. Optional `tags` (`wet`, `flammable`, …) hold gameplay interactions that cut across materials, added when a mechanic needs one.
+- **Tile registry** (JSON, Q19): each tile must set every required field, or the validator rejects it: `name`, `walkable`, `blocks_sight`, `material` (one family per tile, driving footsteps, impacts and decals), and later others. Tile `tags` (`wet`, `flammable`, …) hold gameplay interactions that cut across materials, added when a mechanic needs one.
 - **Size classes:** a gap N px wide passes creatures up to class N (1 small, 2 players and normal enemies, 3+ large). Navigation uses one navmesh per class. Realization must keep widths: smoothing an outline never narrows a gap below its pixel width.
-- **Connectors** are blobs of connector pixels. Each blob must touch the room's outer edge (which gives its facing), and no two blobs may touch. A join overlays two connectors into one shared seam: their shapes and the tile under every pixel must match exactly, compared by tile ID. The same shape over different tiles is a different key. Properties a connector needs beyond that (height, spine type) go in the sidecar, keyed by blob.
+- **Connectors** are 8-connected blobs of connector pixels (so angled ones count as one). Each blob must touch the room's outer edge (which gives its facing), and no two blobs may touch. A join overlays two connectors into one shared seam: their shapes and the tile under every pixel must match exactly, compared by tile ID. The same shape over different tiles is a different key. Properties a connector needs beyond that (height, spine type) go in the sidecar, keyed by blob.
 - **Collision** between rooms is pixel-exact (bounding boxes are irrelevant). Only connector pixels may overlap.
 - **Sidecar contents:** palette; room tags (exit destination, checkpoint, boss, …), weight and count limits; markers (spawn groups, chests); hand-placed props and NPCs; trigger areas; encounters that group them; scatter areas with rules (density, prop pool). Positions are room pixels. Prop footprints come from the prop's definition, and the validator checks them against terrain. Sidecars carry a `format_version`.
 - **Loader and validator:** the loader takes bytes (PNG + JSON), not `res://` paths, so repo rooms, the editor's preview and any later custom rooms (Q20) share one path. The GDScript validator is authoritative: CI runs it over `content/rooms/`, the game runs it before using a room, and the editor preview reports its results. Godot packs only imported textures into exports, not the source PNG, so room PNGs must be exported as raw files (a "Keep File" import, or an export include filter for `content/rooms/`).
@@ -76,5 +76,5 @@ The exact JSON schemas, validator rules and sample rooms are D2's remaining work
 
 ## Open questions
 
-- D2: the sidecar and tile-registry schemas, validator rules, sample rooms.
+- D2: sample rooms in the v1 format.
 - Q20: player-made rooms and themes.

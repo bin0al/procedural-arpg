@@ -1,0 +1,136 @@
+# Room format v1
+
+The file format for rooms and tiles: what a room PNG may contain, its JSON sidecar, and the tile registry. Decisions behind it: Q17 (format), Q19 (JSON). The rules mapgen applies to rooms are in [mapgen.md](mapgen.md). v1 covers what E5 (layout) and E7 (enemy groups) need; [Later](#later) lists what's deliberately left out.
+
+## Dependencies
+
+- Needs: Q17, Q19.
+- Unlocks: E5 (loader and validator), E18 (room editor), D3 (room content).
+
+## Files
+
+| File | Holds |
+|---|---|
+| `data/tiles/<set>.json` | The tile registry for one tile set. |
+| `content/rooms/<set>/<room>.png` | The room's shape: one pixel per square metre. |
+| `content/rooms/<set>/<room>.json` | The room's sidecar: palette, metadata, markers. Same name as the PNG. |
+
+A room belongs to the set of the folder it's in. Its palette may still use tiles from any set, which is how transition rooms blend one set into another.
+
+All JSON files carry `"format_version": 1`. Coordinates are `[x, y]` in PNG pixels: origin at the top-left, x to the right, y down. A marker at `[x, y]` sits at that pixel's centre. Distances are in pixels (metres).
+
+## Tile registry
+
+```json
+{
+  "format_version": 1,
+  "set": "forest",
+  "tiles": {
+    "forest.thicket":   { "name": "Thick forest", "color": "#043213", "walkable": "none", "blocks_sight": true,  "material": "foliage" },
+    "forest.grass":     { "name": "Grass",        "color": "#3bd46d", "walkable": "all",  "blocks_sight": false, "material": "grass" },
+    "forest.dirt_path": { "name": "Dirt path",    "color": "#a59571", "walkable": "all",  "blocks_sight": false, "material": "earth" }
+  }
+}
+```
+
+Tile IDs are `<set>.<name>` in lowercase `snake_case`, and the prefix must match the file's `set`.
+
+| Field | Required | Values |
+|---|---|---|
+| `name` | yes | Display name for the editor. |
+| `walkable` | yes | `"all"` or `"none"`. (`"small"`, passable only by small creatures, is reserved for later.) |
+| `blocks_sight` | yes | `true` or `false`. Line of sight for detection and targeting. |
+| `material` | yes | `earth`, `grass`, `foliage`, `stone`, `wood` or `water`. Drives footsteps, impacts and decals. Add to the list when a set needs it. |
+| `color` | no | `"#rrggbb"`: the colour the editor suggests when a room first uses the tile. It has no meaning in rooms. |
+
+After layout, realization fills the space outside every room with the nearest tile whose `walkable` is `"none"` (see mapgen.md).
+
+## Room PNG
+
+- Any PNG colour type works (the loader converts to RGBA). Every pixel is either fully transparent (alpha 0) or fully opaque (alpha 255). Turn off antialiasing and soft brushes.
+- Transparent pixels are outside the room. Their colour is ignored.
+- Every opaque colour must be in the sidecar's palette.
+- Enemy spawns, chests and other markers are **not** pixels. They live in the sidecar, over terrain that is fully painted.
+
+### Connectors
+
+Connector pixels are those whose palette entry has `"connector": true`. The colour also names the tile under the connector, so a path that crosses a seam uses a different connector colour from the grass beside it.
+
+- A connector is one **8-connected** blob of connector pixels (diagonal neighbours count, so angled connectors are one blob). Most connectors are a flat line along the room's edge, with walls included at its ends:
+
+  ```
+  ..............     W, G, P = connector over thicket, grass, path
+  WWGGGPPPPGGGWW     w, g, p = thicket, grass, path    . = transparent
+  wwgggppppgggww
+  ```
+
+- Each blob must touch the outside: at least one pixel must be next to (4-adjacent) a transparent pixel or the image border.
+- Two rooms join when every connector pixel of one lands on a connector pixel of the other with the same tile, and every other opaque pixel of each lands on a transparent pixel of the other. A flat connector becomes a shared one-pixel seam. Shaped connectors (angled, or one-way special cases) follow the same rule.
+- Shape and tiles together are the key. Two connectors with the same shape but different tiles never join.
+- Every room has at least one connector.
+
+## Room sidecar
+
+```json
+{
+  "format_version": 1,
+  "palette": {
+    "#043213": { "tile": "forest.thicket" },
+    "#3bd46d": { "tile": "forest.grass" },
+    "#a59571": { "tile": "forest.dirt_path" },
+    "#ff00ff": { "tile": "forest.grass", "connector": true },
+    "#ff8000": { "tile": "forest.dirt_path", "connector": true }
+  },
+  "weight": 1,
+  "max_count": 2,
+  "tags": ["checkpoint"],
+  "markers": [
+    { "type": "spawn_group", "at": [96, 60], "radius": 6 },
+    { "type": "chest", "at": [40, 120], "facing": "s" }
+  ]
+}
+```
+
+| Field | Required | Values |
+|---|---|---|
+| `format_version` | yes | `1` |
+| `palette` | yes | Colour (`"#rrggbb"`, lowercase) → `{ "tile": <tile ID>, "connector": <bool, default false> }`. A colour means nothing outside its room. |
+| `weight` | no | Number above 0, default 1. Relative chance of picking this room among the rooms that fit. |
+| `max_count` | no | Integer, at least 1. The most copies of this room in one region. No limit by default. |
+| `exit` | no | Destination ID, such as `"town_a"`. Makes this an exit room: the region definition maps each destination to an exit zone, and the room is placed only there. |
+| `tags` | no | v1 knows one tag: `"checkpoint"` (a safe room for changing loadouts; see world.md). |
+| `markers` | no | List of markers, below. |
+
+### Markers
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `spawn_group` | `at` (required), `radius` (required, integer ≥ 1) | A group of enemies waiting at `at`, within `radius`, until players approach (combat.md). In v1, which enemies and how many come from the region. |
+| `chest` | `at` (required), `facing` (`"n"`, `"e"`, `"s"` or `"w"`; default `"s"`) | A chest. Contents come from loot rules, not the room. |
+
+The pixel at `at` must be walkable and must not be a connector.
+
+## Validator
+
+Errors stop a room from loading and fail CI. Each names the file and, for pixels, the first few coordinates.
+
+- Errors:
+  - The PNG has partly transparent pixels.
+  - The PNG has an opaque colour that isn't in the palette.
+  - The palette names an unknown tile.
+  - A tile is missing a required field, or has an invalid value.
+  - The room has no connectors, or a connector doesn't touch the outside.
+  - A marker sits outside the image, on a pixel that isn't walkable, or on a connector.
+  - An unknown field, marker type or tag. This catches typos.
+  - `format_version` isn't 1.
+- Warnings: the palette has a colour the PNG doesn't use.
+
+## Later
+
+Not in v1, added when the work that needs them arrives:
+
+- Per-connector properties (height, spine type, seal style), keyed by a pixel of the blob.
+- Hand-placed props and NPCs, trigger areas, encounters that group them, and scatter areas with rules (E6, E7, D3).
+- Tile `tags` (`wet`, `flammable`, …) and `walkable: "small"`.
+- A height layer.
+- Spawn group roles and counts, once a region's mob pool is designed.

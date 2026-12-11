@@ -19,6 +19,7 @@ One file per system. Each holds both the design (what the player experiences) an
 | [systems/combat.md](systems/combat.md) | Camera, controls, combat feel, readability |
 | [systems/multiplayer.md](systems/multiplayer.md) | Sessions, local and online players, joining, transport |
 | [systems/mapgen.md](systems/mapgen.md) | Room bitmaps, connectors, layout generation |
+| [systems/room-format.md](systems/room-format.md) | Room PNG and JSON sidecar, tile registry, validator rules |
 | [systems/world.md](systems/world.md) | World map, regions, dungeons, travel, regeneration |
 | [systems/world-shaping.md](systems/world-shaping.md) | Generation as progression: modifiers, steering, player-designed layouts |
 | [systems/items-loot.md](systems/items-loot.md) | Item data, stats, rarity, drops, co-op loot rules |

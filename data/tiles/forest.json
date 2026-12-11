@@ -1,0 +1,27 @@
+{
+  "format_version": 1,
+  "set": "forest",
+  "tiles": {
+    "forest.thicket": {
+      "name": "Thick forest",
+      "color": "#043213",
+      "walkable": "none",
+      "blocks_sight": true,
+      "material": "foliage"
+    },
+    "forest.grass": {
+      "name": "Grass",
+      "color": "#3bd46d",
+      "walkable": "all",
+      "blocks_sight": false,
+      "material": "grass"
+    },
+    "forest.dirt_path": {
+      "name": "Dirt path",
+      "color": "#a59571",
+      "walkable": "all",
+      "blocks_sight": false,
+      "material": "earth"
+    }
+  }
+}
