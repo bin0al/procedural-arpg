@@ -397,6 +397,25 @@ func test_walls_stop_prediction_as_they_stop_the_host() -> void:
 	assert_almost_eq(mine.position.x, on_host.position.x, 0.001)
 
 
+func test_a_small_correction_glides_and_a_large_one_snaps() -> void:
+	_connect_client()
+	_lag(2)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(20)
+	var on_host: PlayerFighter = host.session.players()[0]
+	var mine: PlayerFighter = client.session.local_player(0)
+	on_host.position.x += 0.5
+	_pump(8)
+	assert_almost_eq(mine.position.x, on_host.position.x, 0.001, "corrected at once")
+	var drawn: float = mine.position.x + mine.render_offset.x
+	assert_lt(drawn, on_host.position.x - 0.05, "but still drawn on its way there")
+	_pump(30)
+	assert_almost_eq(mine.render_offset.length(), 0.0, 0.001, "and arrives")
+	on_host.position.x += 5.0
+	_pump(8)
+	assert_eq(mine.render_offset, Vector3.ZERO, "far corrections snap")
+
+
 func test_the_host_overrules_a_wrong_prediction() -> void:
 	_connect_client()
 	_lag(2)

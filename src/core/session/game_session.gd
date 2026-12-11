@@ -55,6 +55,11 @@ const INPUT_REDUNDANCY: int = 3
 ## past that, a very laggy player gets less protection rather than very late damage.
 const HIT_DELAY_MARGIN_TICKS: float = 2.0
 const MAX_HIT_DELAY_TICKS: float = 30.0
+## A corrected predicted character is drawn where it was and eases to its corrected
+## position at this rate (per second; 15 closes 90% in about 150 ms). Corrections past
+## SNAP_DISTANCE (a respawn, a leap's landing) snap instead.
+const CORRECTION_EASE_RATE: float = 15.0
+const SNAP_DISTANCE: float = 2.0
 ## Unacknowledged inputs a client keeps for replay: two seconds.
 const MAX_HISTORY: int = 120
 ## Commands a client may send in one message.
@@ -262,6 +267,14 @@ func view_tick() -> float:
 func update_replicas(delta: float) -> void:
 	if _render_tick < 0.0:
 		return
+	var decay: float = exp(-CORRECTION_EASE_RATE * delta)
+	for player: PlayerFighter in _players.values():
+		if not player.predicted:
+			continue
+		if player.render_offset.length_squared() < 0.000001:
+			player.render_offset = Vector3.ZERO
+		else:
+			player.render_offset *= decay
 	var target: float = float(tick) - INTERPOLATION_TICKS
 	_render_tick += delta * TICK_RATE
 	if absf(target - _render_tick) > TICK_RATE * 0.5:
@@ -719,6 +732,7 @@ func _snapshot(bytes: PackedByteArray) -> void:
 ## replays the inputs the host hadn't applied yet.
 func _reconcile(player: PlayerFighter) -> void:
 	var predicted_at: Vector3 = player.position
+	var drawn_at: Vector3 = predicted_at + player.render_offset
 	var history: Array = _history.get(player.player_slot, [])
 	while not history.is_empty() and int(history[0][0]) <= player.input_ack:
 		history.pop_front()
@@ -728,6 +742,9 @@ func _reconcile(player: PlayerFighter) -> void:
 	for entry: Array in history:
 		player.predict_step(entry[1], TICK)
 	last_correction = predicted_at.distance_to(player.position)
+	var offset: Vector3 = drawn_at - player.position
+	offset.y = 0.0
+	player.render_offset = offset if offset.length() < SNAP_DISTANCE else Vector3.ZERO
 
 
 @rpc("authority", "call_remote", "reliable")

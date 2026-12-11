@@ -131,6 +131,7 @@ func _process(delta: float) -> void:
 	if fighter == null:
 		return
 	_time += delta
+	position = fighter.render_offset
 	_bob_root.visible = not fighter.dead
 	_facing_root.basis = Basis.looking_at(fighter.facing, Vector3.UP)
 	var lift: float = FLOAT_HEIGHT + 0.08 * sin(_time * 2.4 + _bob_phase) if _floating else 0.0

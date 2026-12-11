@@ -33,6 +33,10 @@ var replica: bool = false
 var net_position: Vector3 = Vector3.ZERO
 var net_facing: Vector3 = Vector3.FORWARD
 var net_velocity: Vector3 = Vector3.ZERO
+## Where to draw the fighter relative to its position: presentation only. GameSession
+## sets it when a snapshot corrects a predicted character, then eases it to zero, so the
+## correction glides instead of snapping.
+var render_offset: Vector3 = Vector3.ZERO
 var team: Team = Team.PLAYERS
 var display_name: String = ""
 var body_radius: float = 0.4
