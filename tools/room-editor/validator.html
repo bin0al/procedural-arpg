@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Room validator</title>
+<title>Room validator and preview</title>
 <!-- Runs the game's web build on RoomService (src/dev/room_service/), so the editor
-     shows the authoritative GDScript validator's results (Q18). The editor embeds this
-     page in a hidden iframe and talks to it with postMessage. -->
-<style>html, body, canvas { margin: 0; width: 1px; height: 1px; overflow: hidden; }</style>
+     shows the authoritative GDScript validator's results (Q18) and the room in 3D
+     (E18b). The editor embeds this page in an iframe, tiny and out of sight until the
+     preview is open, and talks to it with postMessage. -->
+<style>html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #17191f; } canvas { display: block; width: 100%; height: 100%; }</style>
 </head>
 <body>
 <canvas id="canvas"></canvas>
@@ -36,7 +37,8 @@ const engine = new Engine({
   executable: '../index',
   // Release web builds can't be given a scene; the main scene switches to RoomService.
   args: ['--', '--room-service'],
-  canvasResizePolicy: 0,
+  // Fill the iframe, whatever size the editor gives it.
+  canvasResizePolicy: 2,
   focusCanvas: false,
 });
 engine.startGame().catch((error) => {

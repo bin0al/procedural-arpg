@@ -52,12 +52,14 @@
       <label title="Show connectors (C)"><input id="show-connectors" type="checkbox" checked> Connectors</label>
       <label title="Show spawn radii (H)"><input id="show-radii" type="checkbox" checked> Spawn radii</label>
       <button id="fit" type="button" title="Fit the room in the view (0)">Fit</button>
+      <button id="preview-toggle" type="button" aria-pressed="false" title="Show the room built in 3D by the game (3)">3D preview</button>
       <div id="context" class="group"></div>
       <span class="spacer"></span>
       <button id="save" type="button" class="primary" title="Save (Ctrl+S)" disabled>Save</button>
     </div>
     <div id="stage">
       <canvas id="canvas"></canvas>
+      <div id="preview-pane" hidden><p class="hint" id="preview-hint">Starting the web build…</p></div>
       <div id="welcome">
         <h1>Room editor</h1>
         <p>Paints rooms for the game: <code>content/rooms/&lt;set&gt;/&lt;room&gt;.png</code> plus its JSON sidecar, as <code>docs/systems/room-format.md</code> describes. The game's own validator checks the room as you work.</p>

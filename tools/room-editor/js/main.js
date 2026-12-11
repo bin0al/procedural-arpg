@@ -81,7 +81,32 @@ const validator = new Validator((validatorState, detail) => {
   pill.title = detail || (validatorState === 'ready' ? "The game's own room checks (RoomLoader) run as you edit." : '');
   if (validatorState === 'ready') scheduleCheck(0);
   else renderProblems();
+  placePreview();
 });
+
+// ---------------------------------------------------------------- 3D preview (E18b)
+
+/** Opens or closes the 3D preview: the stage splits, and the validator's web build,
+ * which builds each room it checks while previewing, shows in the right half. */
+function setPreview(open) {
+  validator.previewing = open;
+  $('preview-toggle').setAttribute('aria-pressed', String(open));
+  $('stage').classList.toggle('split', open);
+  $('preview-pane').hidden = !open;
+  placePreview();
+  if (state.room) requestAnimationFrame(() => view.fit());
+  if (open) scheduleCheck(0);
+}
+
+function placePreview() {
+  const pane = $('preview-pane');
+  const show = validator.previewing && validator.state === 'ready' && state.room;
+  $('preview-hint').textContent = validator.state === 'failed' ? `The preview needs the web build, which isn't running (${$('validator-state').title})` : state.room ? 'Starting the web build…' : 'Open a room to preview it.';
+  validator.showIn(show && !pane.hidden ? pane.getBoundingClientRect() : null);
+}
+
+new ResizeObserver(placePreview).observe($('preview-pane'));
+window.addEventListener('resize', placePreview);
 
 let checkTimer = 0;
 function scheduleCheck(delay = 350) {
@@ -172,6 +197,7 @@ function setRoom(room, unsaved) {
   state.partners = [];
   state.focusConnector = -1;
   history.clear();
+  placePreview();
   const tiles = setTiles(room.set);
   if (!tiles.some((t) => t.id === state.tile)) {
     state.tile = (tiles.find((t) => t.walkable) || tiles[0])?.id ?? null;
@@ -725,6 +751,7 @@ document.addEventListener('keydown', (event) => {
   else if (key === '0') view.fit();
   else if (key === 'c') toggle('show-connectors');
   else if (key === 'h') toggle('show-radii');
+  else if (key === '3') setPreview(!validator.previewing);
   else if (key === 'enter') {
     if (state.floating) placeFloating();
     else if (state.path) commitPath();
@@ -1145,6 +1172,7 @@ $('brush-shape').addEventListener('change', (e) => setBrushShape(e.target.value)
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('show-connectors').addEventListener('change', updateOverlay);
+$('preview-toggle').addEventListener('click', () => setPreview(!validator.previewing));
 $('show-radii').addEventListener('change', updateOverlay);
 $('fit').addEventListener('click', () => {
   view.fit();

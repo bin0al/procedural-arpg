@@ -1,11 +1,11 @@
 # Room editor
 
-The in-house tool for painting rooms (E18a): a client-side web app in plain JavaScript, served on GitHub Pages at `/editor/` next to the web build (Q18). It reads and writes [room format v1](room-format.md) and shows the game's own validator results as you edit. The 3D preview (E18b) comes after E6.
+The in-house tool for painting rooms (E18a): a client-side web app in plain JavaScript, served on GitHub Pages at `/editor/` next to the web build (Q18). It reads and writes [room format v1](room-format.md), shows the game's own validator results as you edit, and shows the room built in 3D by the game itself (E18b).
 
 ## Dependencies
 
 - Needs: Q18, room format v1, E5's loader and validator (`RoomLoader`, `TileRegistry`).
-- Unlocks: D3 (room content), E18b (3D preview).
+- Unlocks: D3 (room content). The 3D preview (E18b) also needs E6's realization.
 
 ## Using it
 
@@ -28,6 +28,7 @@ The in-house tool for painting rooms (E18a): a client-side web app in plain Java
   - Toggle the radii with H and the connectors with C.
 - **Connectors:** the panel lists each connector's side, size and tiles, and which rooms in the set it joins: same shape and tiles, facing each other, in some orientation both rooms allow (Q23). It says how a partner has to be turned or mirrored, and counts another copy of the same room unless its max count is 1. Hover a connector to highlight it; click to centre on it.
 - **Room panel:** weight, max count, exit and checkpoint, plus *Layout may turn it*, *Layout may mirror it east–west* and *Layout may mirror it north–south*. Unticking those writes the `no_rotate`, `no_mirror_ew` and `no_mirror_ns` tags (Q23).
+- **3D preview** (3, or *3D preview*): the stage splits, and the right half shows the room as the game builds it (E6's realization), updated as you edit: floor heights from its [height layer](room-format.md#height-layer-q25), walls, connectors outlined in yellow, spawn radii in pink, chests in gold, and a 1.8 m capsule for scale. The room sits in a small region of its own, so its outside fills with walls as in a layout. While the room has problems it keeps the last valid version. In the preview: drag to orbit, right- or middle-drag to pan, wheel to zoom, F to fit, G for the game's camera angle. Click back on the 2D view to use the editor's keys again.
 - **Problems** come from the game's validator. Clicking one centres on its first pixel, and every pixel an error names is outlined in red.
 - **Navigate:**
   - Zoom with the wheel; 0 fits the room.
@@ -48,14 +49,15 @@ Plain ES modules in `tools/room-editor/js/`, no build step or dependencies:
 | `format.js` | The room model (pixels as palette indices), reading and writing the sidecar in the hand-written style (one palette entry or marker per line), and the shared palette. |
 | `connectors.js` | Connector blobs (8-connected), their side, tile runs, orientations (Q23), and partners. |
 | `project.js` | The project folder (File System Access API) or opened files, loading and saving rooms. |
-| `validator.js`, `validator.html` | The validator bridge (below). |
+| `validator.js`, `validator.html` | The validator and preview bridge (below). |
 | `view.js`, `tools.js`, `history.js`, `main.js` | Canvas and overlays; brushes, paths, and copy and paste; snapshot undo; and the page. |
 
 **Palette.** A set shares one palette. A tile no room in the set has used yet gets the registry's suggested `color`, or a generated one that no room in the set uses. Saving writes the room's own palette entries in their order, then any shared colours it lacks, so saving an unchanged room changes nothing.
 
-**Validator.** The editor never judges rooms itself; it shows what `RoomLoader` says.
+**Validator and preview.** The editor never judges or builds rooms itself; it shows what `RoomLoader` says and what the game builds.
 - `validator.html` runs the web build (`../index.js`) in a hidden iframe, started with the user argument `--room-service`. Release builds can't be told which scene to run, so the main scene switches to `RoomService` (`src/dev/room_service/`) when it sees that argument.
 - The editor posts each change, debounced, as `{set, name, png (base64), height (base64, or empty), sidecar, tile_sets}`. `height` is the room's [height layer](room-format.md#height-layer-q25) as found on disk: the editor doesn't paint heights yet, lists `*.height.png` files as part of their room rather than as rooms, and never rewrites them. RoomService parses it with the tile sets as they are on disk and answers with the errors.
+- While the preview is open, requests also carry `preview: true`, and RoomService builds each valid room in 3D (`RoomPreview`, next to it). The same iframe is the preview: one web build does both, since each instance costs a lot of memory. Closed, the iframe is 1 px and out of sight; open, the editor lays it (fixed position) over the right half of the stage. It's never moved in the page, which would restart the build. The page fills the iframe (`canvasResizePolicy` 2), and RoomService runs in low-processor mode, so it only redraws when something changes.
 - The validator therefore needs the web build next to the editor: on Pages it is, and locally see below. Without it the editor still works, and the problems panel says the validator isn't running.
 
 **Deploy.** CI runs the editor's tests (`node --test` in `tools/room-editor`) and copies the editor into `build/web/editor/` before the Pages upload, with `data/tiles/*.json` and an `index.json` listing them in `editor/tiles/`.
@@ -66,10 +68,11 @@ Plain ES modules in `tools/room-editor/js/`, no build step or dependencies:
 2. Start the local server: `node tools/room-editor/serve.js` (or the `room-editor` config in `.claude/launch.json`). It serves `/editor/` from `tools/room-editor/`, `/editor/tiles/` from `data/tiles/`, and everything else from `build/web/`, as Pages does. Open `http://localhost:8070/editor/`.
 3. To run the tests: `node --test` in `tools/room-editor/`. They check PNG round trips, sidecar round trips and connectors against the real rooms.
 
-Editing the editor needs only a reload. Changes to `RoomLoader` reach the editor's validator after a new web export.
+Editing the editor needs only a reload. Changes to `RoomLoader`, RoomService or the realization reach the editor's validator and preview after a new web export.
 
 ## Later
 
-- The 3D preview (E18b), with the real renderer.
+- Walking the room with a character in the preview, and previewing it in each orientation layout may use (Q23).
+- Painting heights.
 - Changing a set's colour for a tile across every room in the set.
 - Painting several rooms side by side to check that connectors line up.

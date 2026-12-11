@@ -130,7 +130,7 @@ flowchart TD
 
   M1 --> POST
   D3["D3 Biome 1 content"]:::design
-  E18b["E18b Room editor:<br/>3D preview"]:::eng
+  E18b["E18b Room editor:<br/>3D preview ✓"]:::done
   D7["D7 Generation<br/>influence v1"]:::design
   Q3{{"Q3 Co-op difficulty"}}:::decision
   Q13{{"Q13 Transmog granularity"}}:::decision
@@ -194,7 +194,7 @@ Done:
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
 | E17 | XP and levels | |
 | E18a | Room editor, 2D: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile from the JSON registries, writes the sidecar's palette, places markers with their radii drawn over the tiles, shows cursor coordinates, saves PNG and sidecar straight into a picked folder, and shows the authoritative validator's results through a small page of the web build. | Done (2026-12-11): [room-editor.md](systems/room-editor.md). Came before the rest of E5, since Travis held off on more rooms until it existed. Not needed for M1. |
-| E18b | Room editor, 3D preview: embeds the web build to show the room built in 3D. Props, encounters and scatter areas join the editor as their formats arrive. | Needs E6. Needed before D3. |
+| E18b | Room editor, 3D preview: embeds the web build to show the room built in 3D. Props, encounters and scatter areas join the editor as their formats arrive. | Done (2026-12-11): the validator's web build also builds each valid room with E6's realization (`RoomPreview`) and shows in a split of the stage, with an orbit camera ([room-editor.md](systems/room-editor.md)). Props, encounters and scatter areas still join it as their formats arrive. |
 
 Done:
 
@@ -223,6 +223,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7.
-- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) follows E6 and must land before D3.
+- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) ✓ landed after E6, ahead of D3.
 
 Then loot, saves, travel, levels and UI close out M1.
