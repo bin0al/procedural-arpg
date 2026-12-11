@@ -7,7 +7,8 @@ extends Node
 ##
 ## - lit: flat-shaded facets, a dark limited palette, hard light, fog and light pools.
 ## - dither: the same scene quantized to the biome's palette with ordered dithering.
-## - engraved: ink hatching on washed paper, with outlines.
+## - engraved: the same dark scene with its shading redrawn as ink hatching, outlines
+##   and solid ink in deep shadow.
 ##
 ## Once Q5 picks a look, its settings move into the biome's data and this test goes.
 
@@ -15,8 +16,10 @@ enum Look { LIT, DITHER, ENGRAVED }
 
 const NAMES: PackedStringArray = ["lit", "dither", "engraved"]
 const PASS_SHADER: Shader = preload("res://src/world/style/style_pass.gdshader")
-## The forest's palette for the dither look (sRGB).
-const FOREST_PALETTE: PackedStringArray = ["#0a0d0c", "#17221a", "#263a25", "#43602f", "#5b7a37", "#7d8f48", "#33281f", "#5f4d37", "#9c8560", "#d3c59f", "#3c4b5a", "#e0b070"]
+## The forest's palette for the dither look (sRGB, at most 16): ramps of greens and
+## browns so light changes dither within a colour, plus darks, fog blues and the warm
+## light of the player's pool.
+const FOREST_PALETTE: PackedStringArray = ["#08090b", "#101a13", "#1b2e1c", "#2a4527", "#3d5f30", "#557a3a", "#76964c", "#241c16", "#3f3124", "#634c35", "#8a6f4e", "#b39a70", "#1a232c", "#34434f", "#d9c79a", "#e2b06c"]
 const LIGHT_HEIGHT: float = 3.0
 const CYCLE_KEY: Key = KEY_F7
 
@@ -91,30 +94,22 @@ func apply(new_look: Look) -> void:
 
 
 ## Sets an environment and sun for a look.
-static func configure(env: Environment, light: DirectionalLight3D, which: Look) -> void:
+static func configure(env: Environment, light: DirectionalLight3D, _which: Look) -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	light.shadow_enabled = true
-	if which == Look.ENGRAVED:
-		env.background_color = Color(0.86, 0.82, 0.72)
-		env.ambient_light_color = Color(0.72, 0.7, 0.66)
-		env.ambient_light_energy = 0.8
-		env.tonemap_exposure = 1.0
-		env.fog_enabled = false
-		light.light_color = Color(1.0, 0.97, 0.9)
-		light.light_energy = 1.4
-	else:
-		env.background_color = Color(0.02, 0.025, 0.03)
-		env.ambient_light_color = Color(0.32, 0.4, 0.55)
-		env.ambient_light_energy = 0.45
-		env.tonemap_exposure = 1.5
-		env.fog_enabled = true
-		env.fog_light_color = Color(0.05, 0.07, 0.09)
-		env.fog_density = 0.006
-		env.fog_sky_affect = 0.0
-		light.light_color = Color(1.0, 0.86, 0.68)
-		light.light_energy = 1.3
+	# Every look shares the dark, lit scene; they differ in the pass on top.
+	env.background_color = Color(0.02, 0.025, 0.03)
+	env.ambient_light_color = Color(0.32, 0.4, 0.55)
+	env.ambient_light_energy = 0.45
+	env.tonemap_exposure = 1.5
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.07, 0.09)
+	env.fog_density = 0.006
+	env.fog_sky_affect = 0.0
+	light.light_color = Color(1.0, 0.86, 0.68)
+	light.light_energy = 1.3
 
 
 ## Keeps a light over `target` (a player) until it leaves the tree.
@@ -131,7 +126,7 @@ func add_light(target: Node3D) -> void:
 
 
 func _tune_light(light: OmniLight3D) -> void:
-	light.light_energy = 0.8 if look == Look.ENGRAVED else 3.5
+	light.light_energy = 3.5
 	light.omni_range = 14.0
 
 
