@@ -4,7 +4,7 @@
 
 ## Dependencies
 
-- Needs: E6 (one room realized in 3D) for the style test.
+- Needs: E6 (one room realized in 3D) for the style test. E8 ✓ built it (below).
 - Unlocks: Q5, then E9, E10 and D3.
 
 ## Design
@@ -26,6 +26,16 @@
 - **Alternatives still on the table:** engraving-style hatched shading; dithering with a few colours per area. *Open.*
 
 **References:** Death's Door (top-down action, simple shapes, melancholy tone), Valheim (simple models, strong light), Signalis (low-poly with pixel textures), Ashen (faceless characters, serious tone).
+
+## Style test (E8)
+
+One generated scene, the forest dressed by its feature kit (Q27, [world.md](world.md#features-e8)), in three candidate looks. `WorldStyle` sets the environment, the sun, a pool of light over each player, and a full-screen pass on every camera (`style_pass.gdshader`, which reads the frame and its depth; both work on the Compatibility renderer):
+
+- **Lit:** flat-shaded facets, a dark limited palette, warm hard sunlight, fog, cool ambient, a vignette, and warm light pools around players.
+- **Dither:** the lit scene quantized to the forest's 12-colour palette by 4×4 ordered dithering on 2-pixel cells, each pixel taking its nearest palette colour or the next nearest (in OKLab) in proportion to their distances.
+- **Engraved:** ink hatching on paper washed with the scene's hue: up to three line sets, thicker and crossed in shade, fixed to the world (rebuilt from depth) so they don't swim as the camera moves, and outlines where depth jumps.
+
+To compare: in the playable build F7 cycles the looks (`-- --style=lit|dither|engraved` starts in one); `src/dev/style_sheet/style_sheet.tscn` renders each forest room in each look at the game's camera distance. Characters still go through the pass; leaving them out, so dyes show true, waits for Q5's pick. Once Q5 is settled, the chosen look's settings move into biome data and the others go.
 
 ## Technical
 

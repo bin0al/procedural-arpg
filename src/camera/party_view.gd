@@ -102,6 +102,11 @@ func _ready() -> void:
 
 
 ## One of this machine's players, framed by the panes. `id` must be stable (its slot).
+## Every pane's camera, active or not.
+func cameras() -> Array[Camera3D]:
+	return _cameras
+
+
 func add_local(target: Node3D, id: int) -> void:
 	remove_local(target)
 	_locals.append(target)

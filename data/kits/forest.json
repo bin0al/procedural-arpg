@@ -1,0 +1,14 @@
+{
+  "format_version": 1,
+  "tile_set": "forest",
+  "features": {
+    "pine": { "generator": "tree", "variants": 6, "form": "conifer", "height": [7, 10], "trunk": "#4a3a2c", "foliage": "#2f5535" },
+    "oak": { "generator": "tree", "variants": 5, "form": "broadleaf", "height": [5.5, 7.5], "trunk": "#534231", "foliage": "#45672f" },
+    "boulder": { "generator": "rock", "variants": 6, "size": [0.4, 1.3], "color": "#6b675e", "moss": "#3d5230" }
+  },
+  "tiles": {
+    "forest.dense_forest": { "ground": "#2b3523", "canopy": "#2e4a2c", "fill": { "pine": 2, "oak": 1 }, "spacing": 2.8, "edge": { "boulder": 0.04 } },
+    "forest.grass": { "ground": "#4a6339" },
+    "forest.dirt_path": { "ground": "#6e5d45" }
+  }
+}

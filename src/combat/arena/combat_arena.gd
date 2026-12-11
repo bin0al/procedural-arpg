@@ -9,6 +9,8 @@ extends Node3D
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
 ## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
 ## that walks into the nearest group and fights, for visual checks without input.
+## F7 cycles the style test's candidate looks (E8); `-- --style=lit|dither|engraved`
+## starts in one.
 ##
 ## Everything runs through a GameSession (E3), so single-player is a session nobody
 ## joined, and SessionNetwork (E4) opens it to friends. Until there are menus (D8),
@@ -80,6 +82,14 @@ func _ready() -> void:
 	_view = PartyView.new()
 	_view.name = "View"
 	add_child(_view)
+	var style: WorldStyle = WorldStyle.new()
+	style.environment = ($WorldEnvironment as WorldEnvironment).environment
+	style.sun = $Sun
+	style.world = _world
+	add_child(style)
+	for camera: Camera3D in _view.cameras():
+		style.attach(camera)
+	style.apply(WorldStyle.look_from_args())
 	_router = LocalInputRouter.new(LocalPlayers.new(GameActions.all(), 4))
 	add_child(_router)
 	_router.unclaimed_input.connect(_on_unclaimed_input)
@@ -390,7 +400,10 @@ func _build_region() -> void:
 	var fade: WallFade = WallFade.new()
 	fade.world = _world
 	add_child(fade)
-	var view: RegionView = RegionView.build(_map, tiles, fade.material)
+	var kit: FeatureKit.Result = FeatureKit.load_set(loaded.region.room_set, tiles)
+	if not kit.errors.is_empty():
+		push_error("Feature kit %s: %s" % [loaded.region.room_set, kit.errors])
+	var view: RegionView = RegionView.build(_map, tiles, fade.materials, kit.kit, region_seed)
 	add_child(view)
 	var navigation: RegionNavigation = RegionNavigation.create(view)
 	add_child(navigation)

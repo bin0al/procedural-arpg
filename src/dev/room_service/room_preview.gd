@@ -6,7 +6,8 @@ extends Node3D
 ## here while the editor's preview is open.
 ##
 ## - The room sits in a small region of its own, MARGIN metres wider all round, so its
-##   outside fills with walls as in a layout. Connectors are outlined in yellow, spawn
+##   outside fills with walls as in a layout. Its tile set's feature kit (FeatureKit,
+##   E8) dresses it as in the game: trees where it's forest. Connectors are outlined in yellow, spawn
 ##   radii in pink, chests are gold boxes facing their way, and a 1.8 m capsule by the
 ##   room's centre gives the scale.
 ## - Camera: drag to orbit, right- or middle-drag to pan, wheel to zoom. F fits the room,
@@ -36,6 +37,8 @@ var _distance: float = 40.0
 var _dragging: int = 0
 ## True until the camera is moved by hand: the view then refits when the pane resizes.
 var _fitted: bool = false
+## Feature kits by tile set, loaded once.
+var _kits: Dictionary[String, FeatureKit] = {}
 
 
 func _init() -> void:
@@ -99,7 +102,9 @@ func show_room(room: RoomDef, tiles: TileRegistry) -> void:
 	_content = Node3D.new()
 	_content.name = "Room"
 	add_child(_content)
-	_content.add_child(RegionView.build(map, tiles))
+	if not _kits.has(room.set_name):
+		_kits[room.set_name] = FeatureKit.load_set(room.set_name, tiles).kit
+	_content.add_child(RegionView.build(map, tiles, null, _kits[room.set_name]))
 	_add_connectors(layout.placements[0])
 	_add_markers()
 	_add_figure(layout.placements[0])
