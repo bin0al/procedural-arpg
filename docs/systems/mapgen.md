@@ -25,7 +25,8 @@ Layouts are built from hand-made room bitmaps joined by connector rules. The roo
 
 ### Loops and shortcuts
 
-- Prefer connector pairs that are close in a straight line but far apart by walking distance; those make loops worth having. *Proposed.*
+- Prefer connector pairs that are close in a straight line but far apart by walking distance; those make loops worth having (Q24). *Settled.*
+- Corridors sweep their connectors' tile strip, so only matching connectors pair up. Regions choose curved corridors (meandering, smoothed) or straight ones (right-angle turns), and corridors carry spawn groups at a regular spacing (Q24). *Settled.*
 - Shortcuts must not skip gates or bosses on the critical path, unless they are one-way, openable only from the far side. *Proposed.*
 
 ### Hand-made versus generated
@@ -73,6 +74,21 @@ The file-level details (fields, markers, validator errors) are in [room-format.m
 - **Generated corridors:** pathfind through empty pixels with clearance, use a straight segment perpendicular to each connector, smooth the path, and stamp the endpoint keys. Both ends must use the same key type.
 - Tiles belong to the room (Q17): a room is part of its tile set and isn't reskinned for other biomes. What a region still supplies (lighting, the mob pool behind role-tagged spawn markers, scatter pools) is D2's to settle.
 - Generators are pure: `(definition, seed, modifiers) -> layout data`, in `src/mapgen/`, with no scene tree. Golden-seed tests and a contact sheet are required.
+
+### Layout implementation (E5)
+
+- **Region definitions** are JSON in `data/regions/` (Q19), read by `RegionDef`. So far they hold what layout needs: `room_set`, `size` (metres), `rooms` (the target count, exits and paths included), `exits` and optional `corridors` (`style` `curved` or `straight`, `reach` in metres, `spawn_spacing` in metres, 0 for none; defaults curved, twice the average room size, 60). Each exit names its `destination`, a `side` (`n`, `e`, `s`, `w`), a `span` along that side (fractions, default `[0, 1]`) and a `depth` in metres (default a quarter of the region). Span and depth make its zone. The mob pool and challenge level come with E7 and E13. `data/regions/forest_test.json` is a test region until D3.
+- **`OrientedRoom`** is a room in one orientation (Q23), with connector facings and keys that match the room editor's. Turning uses `Image.rotate_90` on a padded square, since it's slow on other shapes. Orientations of a symmetric room that look the same are kept once.
+- **`LayoutGenerator.generate(region, rooms, seed, modifiers)` returns a `Layout`**: placements (oriented room, offset, role `exit`/`path`/`branch`, parent) and links (connector pairs).
+  1. The first exit's room goes in its zone, flush with its side, opening inward.
+  2. Each further exit is reached by growing rooms from the open connector nearest its zone, steered toward it with some randomness (a fraction of the set's average room size). Dead ends backtrack: the rooms grown since are removed and the next candidate tried, within a budget.
+  3. Branches then grow from random open connectors, a few rooms at a time, until the room target or until nothing fits. A room is picked by weight first, then one of its fitting placements evenly. A room joining a copy of itself has its weight multiplied by 0.2; on critical paths a repeat scores as if it led one jitter range further away (Q24).
+  4. **Loop closing** (`LoopCloser`, Q24): pairs of straight, one-pixel-deep open connectors with the same width and strip, within reach, best walking-to-straight ratio first (at least 2). Each corridor leaves its connectors along their normals, then follows an `AStarGrid2D` route on a grid of about a third of its width that keeps 4 m from rooms and other corridors. Curved corridors are pulled taut, given meander points about 1.5 widths apart and smoothed (Chaikin, from the middle of each stub). Straight ones are reduced to the fewest right-angle turns. The strip is swept along the centreline; a route whose pixels clip a room, a corridor or the region edge, or don't cover both connectors with matching tiles, is dropped. Spawn groups sit about every `spawn_spacing` metres along it.
+  5. A failed attempt starts over with the next attempt seed (`Seeds.derive(layout seed, attempt)`); after 8 the layout fails with a reason.
+- **Collision** uses per-row spans. Against the room it joins, a placement may share only the seam: no solid pixel and no other connector of either room may land inside the other.
+- **Not yet:** sealing leftover connectors (realization's job, E6), spine connectors, shortcuts around gates, and modifiers (none exist before E14). Corridor spawn spacing and group radius are placeholders until encounter density is designed (E7). The forest set is too small to close loops (its layouts are 7-room chains); D3's set will exercise them.
+- **Contact sheet:** `src/dev/layout_sheet/layout_sheet.tscn` draws one layout per seed: tile colours, room outlines by role (gold exits, white paths, blue branches), tinted exit zones, red open connectors, yellow seams, and corridors with their spawn groups as pink dots.
+- **Tests** (`tests/unit/mapgen/`) use rooms drawn as text (`tests/support/text_rooms.gd`), so content edits don't move the golden hash. One test checks the forest set generates.
 - Inputs for D2 from D1: enemies wait in groups at spawn markers for players to approach, rather than spawning continuously ([combat.md](combat.md)). Checkpoint rooms ([world.md](world.md)) need a way to be marked. So do boss rooms, the room before each (the party gathers there), and the entrance gate between them (Q22).
 
 ## Open questions
