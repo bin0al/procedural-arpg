@@ -1,7 +1,7 @@
 class_name EnetTransport
 extends NetTransport
 ## Direct UDP links over ENet. Desktop only: a browser can't open UDP sockets. The host
-## needs a port others can reach; UPnP and NAT traversal come with E4.
+## needs a port others can reach: SessionNetwork opens one with PortMapper (UPnP).
 
 const DEFAULT_PORT: int = 24500
 

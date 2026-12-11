@@ -62,9 +62,29 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - **Blocks and parries are judged on the defender's screen** (combat.md, *Settled*). Each input carries the host tick the player's screen showed (`view_time`), and a guard counts from when the player saw it go up. Hits on a remote player are held for their measured lag plus 2 ticks, capped at half a second, so a block they made while watching the swing reaches the host first. A held hit is then judged against the guard up at the moment it landed, even one already lowered again. Until then the attacker gets a pending result that counts as landed (MP on hit and kill credit wait for the resolution). The host's own players are judged at once. The cost is that damage to a remote player shows up their lag later, which they don't notice because it matches what they saw.
 - **Single-player** is a session on Godot's default `OfflineMultiplayerPeer`: the same code with no peers (Q1).
 - **Tests** run a host and clients in one process over `LoopbackPeer` (`src/platform/net/`), an in-memory `MultiplayerPeer`, each with its own `SceneMultiplayer` set on its own branch of the tree.
-- **Trying it:** the E1 arena runs through the session. `-- --host` and `-- --join=ADDRESS` connect two copies over ENet (joining by code is E4).
+- **Trying it:** the E1 arena runs through the session; see Sessions and joining (E4) below.
 
 Left for later: interest management (sending each client only what is near its players) once regions are bigger than an arena, and delta encoding against acknowledged snapshots if bandwidth ever matters. Neither is needed at arena scale.
+
+### Sessions and joining (E4)
+
+`SessionNetwork` (`src/core/session/`), a child of the `GameSession`, opens a running session to friends and joins friends' sessions. *Leaning* (first slice built 2026-12-11). Menus and flows for it are D8; until then the arena takes command-line flags.
+
+- **States:** offline (single-player), opening, hosting, joining, joined. The session keeps running through every change.
+- **Opening a session** (`open_to_friends`): the host's MultiplayerAPI switches from the offline peer to an ENet server, and its world, players and ids stay as they were. A fresh random password is made each time. The port is opened on the router with UPnP (`PortMapper`, `src/platform/net/`), on a thread because discovery takes a couple of seconds. The mapping has a two-hour lease, so a crashed game doesn't leave the port open; routers that only take permanent mappings get one, removed when the session closes. `close_to_friends` sends everyone home and the host plays on.
+- **Join codes** (`JoinCode`) carry the host's address, its port when it isn't 24500, and the password, plus a check byte that catches typos. They are Crockford base32 in groups of four, so case, dashes and look-alike letters (O/0, I/L/1) don't matter: 16 characters for IPv4, 20 with a custom port, e.g. `2052-C5A6-XR7B-1ZZP`. The code carries the public address when UPnP worked, otherwise the local network address (`code_ready` says which). IPv4 only so far. Format *Proposed*: D8 may want something else (shorter codes through a lookup service, a pasteable link).
+- **The handshake** uses SceneMultiplayer's authentication. The joiner sends `PROTOCOL_VERSION` and the password; the host answers ok, wrong password or wrong version, and a joiner that is turned away gets the reason. Bump `PROTOCOL_VERSION` whenever messages or state encodings change.
+- **Joining** (`join`): a code that doesn't decode, or a host that can't be reached, fails before anything changes. Otherwise this machine's world is cleared, and once connected its local players ask the host for characters. The session remembers which local slots play which class, so players added while connecting, or later, join too.
+- **Falling back:** a refused join, `leave()`, or a lost host (ENet notices a dead host in about 5 seconds) puts the session back in single-player with the same local players. `join_failed` or `ended` gives the reason, and the game repopulates the world itself; the arena respawns its enemy groups.
+- **Mixed local and remote players** already work: any machine adds local players at any time.
+- **Trying it:** `godot --path . -- --host` prints a join code, and `godot --path . -- --join=CODE` joins with it. `--port=N` hosts on another port, and `--no-upnp` leaves the router alone (its code then only works on the local network). Add `--demo` on both for a bot on each machine.
+
+Still to do in E4:
+
+- **Session menus** (host, show the code, type or paste a code, leave), from D8's flows, and the camera in mixed sessions (Q16, *Open*). The arena's HUD and camera still show only this machine's players.
+- **Browser players in desktop-hosted sessions:** `MixedHostTransport` with WebRTC, once desktop builds ship webrtc-native (Q11's open detail: LFS or a CI fetch).
+- **Friends who can't connect directly** (no UPnP, strict NAT): the serverless fallback mentioned under the E2 findings.
+- **Rejoining:** a friend who drops and comes back gets a fresh character for now. Keeping theirs depends on character saves.
 
 ### Transport spike (E2)
 

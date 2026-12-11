@@ -84,6 +84,11 @@ var _next_id: int = 1
 # Host only.
 ## Peers that said hello and receive spawns and snapshots.
 var _ready_peers: Dictionary[int, bool] = {}
+## Local slot -> the class it plays, kept through joining and leaving other sessions:
+## a client asks for these once connected, and gets them back when it goes offline.
+var _wanted: Dictionary[int, String] = {}
+## A client's connection to its host is up (connected_to_server).
+var _server_ready: bool = false
 ## Peer -> entity id -> [state bytes last sent, times sent unchanged, tick last sent].
 var _sent: Dictionary[int, Dictionary] = {}
 ## Peer -> bytes in the last snapshot sent to it, all parts (for tests and debugging).
@@ -172,26 +177,67 @@ func entity(id: int) -> Node3D:
 # --- Commands ---------------------------------------------------------------------------
 
 ## Asks for a character for this machine's local player in `slot`.
+## A client still connecting asks the host once it is connected.
 func join_local_player(slot: int, def: PlayerClassDef) -> void:
+	_wanted[slot] = def.resource_path
 	if is_host():
 		_apply_join(my_peer_id(), slot, def.resource_path)
-	else:
+	elif _server_ready:
 		_request_join.rpc_id(1, slot, def.resource_path)
 
 
 func leave_local_player(slot: int) -> void:
+	_wanted.erase(slot)
 	if is_host():
 		_apply_leave(my_peer_id(), slot)
-	else:
+	elif _server_ready:
 		_request_leave.rpc_id(1, slot)
 
 
 ## Swaps a local player's test class (a dev control until there are menus).
 func change_class(slot: int, def: PlayerClassDef) -> void:
+	if _wanted.has(slot):
+		_wanted[slot] = def.resource_path
 	if is_host():
 		_apply_change_class(my_peer_id(), slot, def.resource_path)
-	else:
+	elif _server_ready:
 		_request_change_class.rpc_id(1, slot, def.resource_path)
+
+
+# --- Changing sessions (SessionNetwork) ---------------------------------------------------
+
+## Before joining another session: empties this machine's world, its own players
+## included. They rejoin the host's world once connected.
+func prepare_to_join() -> void:
+	for fighter: Fighter in world.fighters.duplicate():
+		world.remove_fighter(fighter)
+	for projectile: Projectile in world.projectiles.duplicate():
+		world.remove_projectile(projectile)
+	_server_ready = false
+
+
+## After leaving or losing a host (the MultiplayerAPI is already offline): removes the
+## host's replicas and brings this machine's players back as single-player characters.
+## The game repopulates the world (enemies) itself.
+func go_offline() -> void:
+	for id: int in _entities.keys():
+		_remove_replica(id)
+	_render_tick = -1.0
+	_server_ready = false
+	_ready_peers.clear()
+	_sent.clear()
+	last_snapshot_size.clear()
+	for slot: int in _wanted:
+		_apply_join(my_peer_id(), slot, _wanted[slot])
+
+
+## On closing a hosted session to friends: their characters leave.
+func drop_remote_peers() -> void:
+	for peer: int in _ready_peers.keys():
+		_on_peer_disconnected(peer)
+	for player: PlayerFighter in players():
+		if not is_local(player):
+			world.remove_fighter(player)
 
 
 ## A local player's input for this tick.
@@ -645,10 +691,14 @@ func _on_peer_disconnected(peer: int) -> void:
 # --- Client: replicas -------------------------------------------------------------------
 
 func _on_connected_to_server() -> void:
+	_server_ready = true
 	_hello.rpc_id(1)
+	for slot: int in _wanted:
+		_request_join.rpc_id(1, slot, _wanted[slot])
 
 
 func _on_server_disconnected() -> void:
+	_server_ready = false
 	for id: int in _entities.keys():
 		_remove_replica(id)
 	_render_tick = -1.0

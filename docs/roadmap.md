@@ -176,7 +176,7 @@ Done:
 
 | ID | Work | Notes |
 |---|---|---|
-| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
+| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; menus wait for D8 and the camera for Q16 ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. Includes the room loader (from bytes) and the validator, which CI also runs over `content/rooms/`. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |

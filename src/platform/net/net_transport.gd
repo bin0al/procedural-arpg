@@ -6,7 +6,7 @@ extends RefCounted
 ## frame until close(): transports with an out-of-band step (WebRTC signaling) do that
 ## work there. The MultiplayerAPI polls the peer itself.
 ##
-## Written for the E2 transport spike; E3/E4 decide what stays once Q11 is settled.
+## Written for the E2 transport spike; SessionNetwork (E4) builds on it.
 
 ## The peer is ready to assign to a MultiplayerAPI. A joiner's peer may still be
 ## connecting; the MultiplayerAPI's connected_to_server signal says when it is done.

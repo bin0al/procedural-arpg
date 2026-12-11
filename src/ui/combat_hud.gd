@@ -46,10 +46,19 @@ func set_prompt(text: String) -> void:
 
 
 func add_player(fighter: PlayerFighter) -> void:
+	if _panels.has(fighter.player_slot):
+		_panels[fighter.player_slot].queue_free()
 	var panel: PlayerHudPanel = PlayerHudPanel.new()
 	_panels_row.add_child(panel)
 	panel.setup(fighter)
 	_panels[fighter.player_slot] = panel
+
+
+func remove_player(fighter: PlayerFighter) -> void:
+	var panel: PlayerHudPanel = _panels.get(fighter.player_slot)
+	if panel != null and panel.fighter == fighter:
+		panel.queue_free()
+		_panels.erase(fighter.player_slot)
 
 
 func set_modifier_held(slot: int, held: bool) -> void:

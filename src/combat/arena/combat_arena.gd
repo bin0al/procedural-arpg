@@ -8,9 +8,12 @@ extends Node3D
 ## that walks into the nearest group and fights, for visual checks without input.
 ##
 ## Everything runs through a GameSession (E3), so single-player is a session nobody
-## joined. For a quick online test over ENet (proper joining is E4):
-##   godot --path . -- --host            hosts on port 24500
-##   godot --path . -- --join=127.0.0.1  joins it
+## joined, and SessionNetwork (E4) opens it to friends. Until there are menus (D8),
+## from the command line:
+##   godot --path . -- --host            opens the session; prints a join code
+##   godot --path . -- --join=CODE       joins it with that code
+## `--port=N` hosts on another port, `--no-upnp` skips opening it on the router. A join
+## that fails, or a host that leaves, drops back to single-player.
 ## The camera frames this machine's players only, until Q16 decides mixed sessions.
 
 const PILLARS: Array[Vector3] = [
@@ -42,13 +45,9 @@ var _spawn_mix: Array[float] = [0.60, 0.35, 0.05]
 
 var _router: LocalInputRouter
 var _session: GameSession
-var _transport: NetTransport = null
-## Started as a client (--join): no local simulation until the host takes over.
-var _joining: bool = false
+var _network: SessionNetwork
 var _schemes: Dictionary[int, ControlScheme] = {}
 var _class_index: Dictionary[int, int] = {}
-## Local players waiting for a client's connection before asking the host to join.
-var _pending_joins: Array[int] = []
 var _wave: int = 0
 var _number_count: int = 0
 var _demo: bool = false
@@ -75,23 +74,22 @@ func _ready() -> void:
 	_session.hit_landed.connect(_on_hit_landed)
 	_session.exploded.connect(_on_exploded)
 	_world.fighter_added.connect(_on_fighter_added)
-	multiplayer.connected_to_server.connect(_on_connected_to_server)
-	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	_network = SessionNetwork.new()
+	_network.name = "Network"
+	_session.add_child(_network)
+	_network.state_changed.connect(func(_state: SessionNetwork.State) -> void: _update_info())
+	_network.code_ready.connect(_on_code_ready)
+	_network.join_failed.connect(_on_back_to_single_player.bind("Couldn't join"))
+	_network.ended.connect(_on_back_to_single_player.bind("Session over"))
 	_build_floor()
 	_build_pillars()
-	_open_network()
-	if not _joining:
-		_spawn_groups()
+	_spawn_groups()
 	_demo = OS.get_cmdline_user_args().has("--demo")
 	if _demo:
 		_join(DEMO_SLOT, 0)
+	_open_network()
 	_update_info()
 	_update_prompt()
-
-
-func _process(_delta: float) -> void:
-	if _transport != null:
-		_transport.poll()
 
 
 func _physics_process(_delta: float) -> void:
@@ -113,32 +111,52 @@ func _physics_process(_delta: float) -> void:
 	_session.step()
 
 
-## Hosts or joins over ENet when asked on the command line; otherwise stays offline.
+## Opens the session or joins one when asked on the command line.
 func _open_network() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	var hosting: bool = args.has("--host")
-	var address: String = ""
+	var code: String = ""
+	var port: int = JoinCode.DEFAULT_PORT
 	for arg: String in args:
 		if arg.begins_with("--join="):
-			address = arg.trim_prefix("--join=")
-	if not hosting and address.is_empty():
-		return
-	_joining = not hosting
-	_transport = EnetTransport.new(address if not address.is_empty() else "127.0.0.1")
-	_transport.opened.connect(func(peer: MultiplayerPeer) -> void:
-		multiplayer.multiplayer_peer = peer
-		_update_info())
-	_transport.failed.connect(func(reason: String) -> void: push_warning("Network: " + reason))
-	var error: Error = _transport.host() if hosting else _transport.join()
+			code = arg.trim_prefix("--join=")
+		elif arg.begins_with("--port="):
+			port = int(arg.trim_prefix("--port="))
+	if args.has("--no-upnp"):
+		_network.make_port_mapper = func() -> PortMapper: return null
+	var error: Error = OK
+	if args.has("--host"):
+		error = _network.open_to_friends(port)
+	elif not code.is_empty():
+		error = _network.join(code)
 	if error != OK:
-		push_warning("Network: could not %s (%s)" % ["host" if hosting else "join", error_string(error)])
-		_transport = null
+		push_warning("Network: %s (%s)" % ["not a join code" if error == ERR_INVALID_DATA else "couldn't start", error_string(error)])
+
+
+func _on_code_ready(code: String, internet: bool) -> void:
+	var reach: String = "" if internet else " (local network only: %s)" % _network.upnp_problem
+	print("Join code: %s%s" % [code, reach])
+	_update_info()
+
+
+## A failed join or a finished session: the session is single-player again, with this
+## machine's players back; the world needs its enemies.
+func _on_back_to_single_player(reason: String, what: String) -> void:
+	print("%s: %s" % [what, reason])
+	_spawn_groups()
+	_update_info()
 
 
 func _update_info() -> void:
 	var role: String = "single-player"
-	if _transport != null:
-		role = ("hosting " if _session.is_host() else "joined ") + _transport.session_code
+	match _network.state:
+		SessionNetwork.State.OPENING:
+			role = "opening to friends"
+		SessionNetwork.State.HOSTING:
+			role = "hosting, code " + _network.join_code
+		SessionNetwork.State.JOINING:
+			role = "joining"
+		SessionNetwork.State.JOINED:
+			role = "joined"
 	_hud.set_info("E1 combat prototype  |  build %s  |  %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % [BuildInfo.describe(), role])
 
 
@@ -154,25 +172,10 @@ func _on_player_joined(player: PlayerInput) -> void:
 	_update_prompt()
 
 
-## Asks the session for a character, once a client is connected.
+## Asks the session for a character (a joining client's session asks once connected).
 func _join(slot: int, class_index: int) -> void:
 	_class_index[slot] = class_index
-	if _joining and (_session.is_host() or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED):
-		_pending_joins.append(slot)
-		return
 	_session.join_local_player(slot, _classes[class_index])
-
-
-func _on_connected_to_server() -> void:
-	for slot: int in _pending_joins:
-		_session.join_local_player(slot, _classes[_class_index[slot]])
-	_pending_joins.clear()
-	_update_info()
-
-
-func _on_server_disconnected() -> void:
-	push_warning("Network: the host left")
-	_update_info()
 
 
 ## Every fighter gets a look, host's and replicas alike.
@@ -195,6 +198,7 @@ func _on_player_added(fighter: PlayerFighter, local: bool) -> void:
 
 func _on_player_removed(fighter: PlayerFighter) -> void:
 	_camera.targets.erase(fighter)
+	_hud.remove_player(fighter)
 
 
 func _on_fighter_changed(fighter: Fighter) -> void:
