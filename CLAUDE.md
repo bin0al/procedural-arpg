@@ -92,6 +92,7 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 - Test files are `tests/**/test_*.gd` and `extends GutTest`.
 - Any engine error or `push_error` logged during a test fails it (GUT's `failure_error_types`).
 - GUT only *warns* and skips a test file that fails to parse. `tests/unit/test_project.gd` compiles every script under `src/` and `tests/` so that case still fails the run, along with load-time errors in code no other test touches.
+- Networked code is tested in one process: a host and clients over `LoopbackPeer`, each with its own `SceneMultiplayer` (see `tests/unit/core/test_game_session.gd`).
 - Golden-seed checks: `Golden.sha256_hex(bytes)` / `Golden.image_hex(image)` (`tests/support/golden.gd`) compared with `assert_eq` against a recorded hash.
 - Godot excludes `addons/` from GDScript warnings by default, so GUT's untyped code doesn't trip the untyped-declaration error. Our own code must stay outside `addons/`.
 

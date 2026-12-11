@@ -22,6 +22,14 @@ const AIM_HEIGHT: float = 1.0
 const MAX_SLIDES: int = 4
 
 var world: CombatWorld
+## The session's id for this fighter on every peer (0 until the host assigns one).
+var net_id: int = 0
+## A client-side copy of a fighter the host simulates: never stepped, has no collision,
+## and takes its state from snapshots (GameSession).
+var replica: bool = false
+## Latest replicated position and facing; GameSession interpolates between them.
+var net_position: Vector3 = Vector3.ZERO
+var net_facing: Vector3 = Vector3.FORWARD
 var team: Team = Team.PLAYERS
 var display_name: String = ""
 var body_radius: float = 0.4
@@ -75,6 +83,78 @@ func setup_body(radius: float, height: float, layer: int, mask: int) -> void:
 	collider.shape = shape
 	collider.position = Vector3(0.0, height * 0.5, 0.0)
 	add_child(collider)
+
+
+## Turns this fighter into a replica (see `replica`). Call after setup.
+func make_replica() -> void:
+	replica = true
+	_alive_layer = 0
+	_alive_mask = 0
+	collision_layer = 0
+	collision_mask = 0
+
+
+## The actions and guards this fighter can use, in a fixed order: replication names
+## them by index into these lists.
+func action_specs() -> Array[ActionSpec]:
+	return []
+
+
+func guard_specs() -> Array[GuardSpec]:
+	return []
+
+
+## Writes the state presentation reads (GameSession snapshots). read_state() must read
+## exactly what this writes; subclasses append their own fields after calling super.
+func write_state(out: StreamPeerBuffer) -> void:
+	out.put_float(position.x)
+	out.put_float(position.z)
+	out.put_float(atan2(facing.x, facing.z))
+	out.put_float(hp)
+	out.put_float(mp)
+	var flags: int = 0
+	if dead:
+		flags |= 1
+	if invulnerable:
+		flags |= 2
+	if is_poisoned():
+		flags |= 4
+	out.put_u8(flags)
+	out.put_u8(timeline.phase)
+	out.put_u8(action_specs().find(timeline.spec) + 1)
+	out.put_float(timeline.elapsed)
+	out.put_u8(guard_specs().find(guard) + 1 if guard != null else 0)
+	out.put_float(guard_age() if guard != null else 0.0)
+	out.put_float(hit_stop_left)
+
+
+func read_state(data: StreamPeerBuffer) -> void:
+	net_position = Vector3(data.get_float(), 0.0, data.get_float())
+	var angle: float = data.get_float()
+	net_facing = Vector3(sin(angle), 0.0, cos(angle))
+	hp = data.get_float()
+	mp = data.get_float()
+	var flags: int = data.get_u8()
+	dead = (flags & 1) != 0
+	invulnerable = (flags & 2) != 0
+	_poison_left = 1.0 if (flags & 4) != 0 else 0.0
+	var phase: int = data.get_u8()
+	var spec: ActionSpec = _from_table(action_specs(), data.get_u8())
+	var elapsed: float = data.get_float()
+	if spec == null or phase == ActionTimeline.Phase.IDLE:
+		timeline.cancel()
+	else:
+		timeline.spec = spec
+		timeline.phase = phase as ActionTimeline.Phase
+		timeline.elapsed = elapsed
+	guard = _from_table(guard_specs(), data.get_u8())
+	var age: float = data.get_float()
+	guard_started_at = (world.time if world != null else 0.0) - age
+	hit_stop_left = data.get_float()
+
+
+static func _from_table(table: Array, index: int) -> Variant:
+	return table[index - 1] if index >= 1 and index <= table.size() else null
 
 
 ## One fixed simulation step. Called by CombatWorld.

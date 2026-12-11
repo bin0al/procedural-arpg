@@ -1,0 +1,314 @@
+extends GutTest
+## GameSession (E3): a host and a client in one process over LoopbackPeer, each with its
+## own MultiplayerAPI, CombatWorld and session, stepped by hand.
+
+const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
+const RANGER: PlayerClassDef = preload("res://data/combat/classes/ranger.tres")
+const FURIOUS: EnemyDef = preload("res://data/combat/enemies/furious_soul.tres")
+
+
+class Machine:
+	extends RefCounted
+	var root: Node
+	var api: SceneMultiplayer
+	var world: CombatWorld
+	var session: GameSession
+
+
+var host: Machine
+var client: Machine
+var host_peer: LoopbackPeer
+var client_peer: LoopbackPeer
+var _machines: Array[Machine] = []
+
+
+func before_each() -> void:
+	_machines.clear()
+	host_peer = LoopbackPeer.create_host()
+	host = _machine("Host", host_peer)
+	client = null
+	client_peer = null
+
+
+func after_each() -> void:
+	for machine: Machine in _machines:
+		machine.api.multiplayer_peer = null
+		get_tree().set_multiplayer(null, machine.root.get_path())
+
+
+func _machine(machine_name: String, peer: MultiplayerPeer) -> Machine:
+	var machine: Machine = Machine.new()
+	machine.root = Node.new()
+	machine.root.name = machine_name
+	add_child_autofree(machine.root)
+	machine.api = SceneMultiplayer.new()
+	get_tree().set_multiplayer(machine.api, machine.root.get_path())
+	if peer != null:
+		machine.api.multiplayer_peer = peer
+	machine.world = CombatWorld.new()
+	machine.world.name = "World"
+	machine.world.world_seed = 7
+	machine.root.add_child(machine.world)
+	machine.session = GameSession.new()
+	machine.session.name = "Session"
+	machine.root.add_child(machine.session)
+	machine.session.attach(machine.world)
+	_machines.append(machine)
+	return machine
+
+
+func _connect_client() -> void:
+	client_peer = host_peer.connect_client()
+	client = _machine("Client", client_peer)
+	_pump(2)
+
+
+## Polls both machines and steps both sessions `ticks` times, then delivers what's left.
+func _pump(ticks: int, each_tick: Callable = Callable()) -> void:
+	for i: int in ticks:
+		if each_tick.is_valid():
+			each_tick.call()
+		_poll()
+		host.session.step()
+		if client != null:
+			client.session.step()
+	_poll()
+	_poll()
+
+
+func _poll() -> void:
+	host.api.poll()
+	if client != null:
+		client.api.poll()
+
+
+func _enemy(at: Vector3) -> EnemyFighter:
+	var enemy: EnemyFighter = EnemyFighter.new()
+	enemy.setup(FURIOUS, RandomNumberGenerator.new())
+	enemy.spawn_point = at
+	host.world.add_fighter(enemy, at)
+	return enemy
+
+
+func _move_right() -> CombatInput:
+	var input: CombatInput = CombatInput.new()
+	input.move = Vector2.RIGHT
+	return input
+
+
+# --- Joining ----------------------------------------------------------------------------
+
+func test_a_client_player_joins_through_the_host() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	assert_eq(host.session.players().size(), 1, "the host made the character")
+	var on_host: PlayerFighter = host.session.players()[0]
+	assert_eq(on_host.owner_peer, client_peer.get_unique_id())
+	assert_false(on_host.replica)
+	var on_client: PlayerFighter = client.session.local_player(0)
+	assert_not_null(on_client, "the client sees its own character")
+	assert_true(on_client.replica)
+	assert_eq(on_client.net_id, on_host.net_id)
+	assert_eq(on_client.class_def, KNIGHT)
+
+
+func test_players_are_local_only_on_their_own_machine() -> void:
+	_connect_client()
+	var seen_on_client: Array[bool] = []
+	client.session.player_added.connect(func(_fighter: PlayerFighter, local: bool) -> void: seen_on_client.append(local))
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(2)
+	assert_eq(seen_on_client.size(), 2)
+	assert_eq(seen_on_client.count(true), 1, "only the client's own player is local there")
+	assert_not_null(host.session.local_player(0))
+	assert_eq(host.session.local_player(0).class_def, KNIGHT)
+	assert_eq(client.session.local_player(0).class_def, RANGER)
+
+
+func test_a_slot_joins_only_once() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(2)
+	assert_eq(host.session.players().size(), 1)
+
+
+func test_a_late_joiner_gets_everything_already_there() -> void:
+	host.session.join_local_player(0, KNIGHT)
+	var enemy: EnemyFighter = _enemy(Vector3(60.0, 0.0, 0.0))  # Too far to notice the player.
+	_pump(3)
+	_connect_client()
+	var replica: Fighter = client.session.entity(enemy.net_id) as Fighter
+	assert_not_null(replica, "the enemy spawned before the client connected")
+	assert_true(replica is EnemyFighter)
+	assert_almost_eq(replica.net_position.x, 60.0, 0.001)
+	assert_eq(client.session.players().size(), 1)
+
+
+# --- Input and state --------------------------------------------------------------------
+
+func test_client_input_moves_its_character_on_the_host() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	var on_host: PlayerFighter = host.session.players()[0]
+	var start_x: float = on_host.position.x
+	_pump(30, func() -> void: client.session.submit_input(0, _move_right()))
+	assert_gt(on_host.position.x - start_x, 2.0, "moved right on the host")
+	var on_client: PlayerFighter = client.session.local_player(0)
+	assert_almost_eq(on_client.net_position.x, on_host.position.x, 0.001, "the newest snapshot matches the host")
+
+
+func test_held_state_and_commands_replicate() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	var lock: CombatInput = CombatInput.new()
+	lock.commands.append(CombatInput.AIM_LOCK)
+	client.session.submit_input(0, lock)
+	_pump(4)
+	var on_host: PlayerFighter = host.session.players()[0]
+	assert_true(on_host.aim_locked, "a one-shot command reached the host")
+	assert_true(client.session.local_player(0).aim_locked, "and came back in a snapshot")
+
+
+func test_commands_apply_once() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	var lock: CombatInput = CombatInput.new()
+	lock.commands.append(CombatInput.AIM_LOCK)
+	client.session.submit_input(0, lock)
+	_pump(10, func() -> void: client.session.submit_input(0, CombatInput.new()))
+	assert_true(host.session.players()[0].aim_locked, "toggled once, not every tick")
+
+
+func test_actions_replicate_their_phase_and_spec() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	var attack: CombatInput = CombatInput.new()
+	attack.primary = true
+	_pump(10, func() -> void: client.session.submit_input(0, attack))
+	var on_host: PlayerFighter = host.session.players()[0]
+	var on_client: PlayerFighter = client.session.local_player(0)
+	assert_eq(on_host.timeline.phase, ActionTimeline.Phase.WIND_UP)
+	assert_eq(on_client.timeline.phase, on_host.timeline.phase)
+	assert_eq(on_client.timeline.spec, on_host.timeline.spec)
+	assert_almost_eq(on_client.timeline.elapsed, on_host.timeline.elapsed, 0.0001)
+
+
+func test_class_changes_replicate() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	var changed: Array[Fighter] = []
+	client.session.fighter_changed.connect(func(fighter: Fighter) -> void: changed.append(fighter))
+	client.session.change_class(0, RANGER)
+	_pump(2)
+	assert_eq(host.session.players()[0].class_def, RANGER)
+	assert_eq(client.session.local_player(0).class_def, RANGER)
+	assert_eq(changed.size(), 1, "the client was told to rebuild the look")
+
+
+# --- Entities and events ----------------------------------------------------------------
+
+func test_host_entities_appear_and_leave_on_the_client() -> void:
+	_connect_client()
+	var enemy: EnemyFighter = _enemy(Vector3(3.0, 0.0, -2.0))
+	_pump(2)
+	var replica: Fighter = client.session.entity(enemy.net_id) as Fighter
+	assert_not_null(replica)
+	assert_true(replica.replica)
+	assert_eq(replica.collision_layer, 0, "replicas never collide")
+	host.world.remove_fighter(enemy)
+	_pump(2)
+	assert_null(client.session.entity(enemy.net_id), "removed on the client too")
+	assert_false(client.world.fighters.has(replica))
+
+
+func test_hits_reach_the_client() -> void:
+	_connect_client()
+	var enemy: EnemyFighter = _enemy(Vector3(3.0, 0.0, 0.0))
+	_pump(2)
+	var results: Array[HitResult] = []
+	client.session.hit_landed.connect(func(result: HitResult) -> void: results.append(result))
+	host.world.deliver_hit(null, enemy, Hit.new(null, 25.0, Vector3.ZERO, 0.0))
+	_pump(GameSession.SNAPSHOT_EVERY)
+	assert_eq(results.size(), 1)
+	assert_eq(results[0].target, client.session.entity(enemy.net_id))
+	assert_almost_eq(results[0].damage, 25.0 * (1.0 - FURIOUS.defense), 0.01)
+	assert_almost_eq((results[0].target as Fighter).hp, enemy.hp, 0.01, "the snapshot carried the new hp")
+
+
+func test_projectiles_replicate() -> void:
+	_connect_client()
+	host.session.join_local_player(0, RANGER)
+	_pump(2)
+	var ranger: PlayerFighter = host.session.players()[0]
+	var effect: ProjectileEffect = ProjectileEffect.new()
+	effect.speed = 10.0
+	effect.max_range = 10.0
+	var projectile: Projectile = host.world.spawn_projectile(ranger, effect, Vector3.RIGHT, null)
+	_pump(6)
+	var replica: Projectile = client.session.entity(projectile.net_id) as Projectile
+	assert_not_null(replica)
+	_pump(90)
+	assert_null(client.session.entity(projectile.net_id), "gone once spent")
+
+
+# --- Leaving ----------------------------------------------------------------------------
+
+func test_a_disconnected_client_loses_its_players() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_enemy(Vector3(3.0, 0.0, 0.0))
+	_pump(2)
+	host_peer.disconnect_peer(client_peer.get_unique_id())
+	_pump(2)
+	assert_eq(host.session.players().size(), 0, "the host dropped the client's character")
+	assert_true(client.world.fighters.is_empty(), "the client dropped every replica")
+
+
+func test_leaving_removes_the_character_everywhere() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	client.session.leave_local_player(0)
+	_pump(2)
+	assert_eq(host.session.players().size(), 0)
+	assert_null(client.session.local_player(0))
+
+
+# --- Single-player ----------------------------------------------------------------------
+
+func test_single_player_is_a_host_nobody_joined() -> void:
+	var solo: Machine = _machine("Solo", null)
+	assert_true(solo.session.is_host(), "the offline peer hosts")
+	var added: Array[bool] = []
+	solo.session.player_added.connect(func(_fighter: PlayerFighter, local: bool) -> void: added.append(local))
+	solo.session.join_local_player(0, KNIGHT)
+	var fighter: PlayerFighter = solo.session.local_player(0)
+	assert_not_null(fighter)
+	assert_eq(added, [true] as Array[bool])
+	var start_x: float = fighter.position.x
+	for i: int in 30:
+		solo.session.submit_input(0, _move_right())
+		solo.session.step()
+	assert_gt(fighter.position.x - start_x, 2.0)
+
+
+# --- Interpolation ----------------------------------------------------------------------
+
+func test_replicas_trail_the_newest_snapshot_smoothly() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(2)
+	_pump(60, func() -> void: client.session.submit_input(0, _move_right()))
+	var on_client: PlayerFighter = client.session.local_player(0)
+	client.session.update_replicas(1.0)  # Far off: snaps to the target.
+	var shown: float = on_client.position.x
+	assert_lt(shown, on_client.net_position.x, "shown behind the newest snapshot")
+	assert_gt(shown, on_client.net_position.x - 1.0, "but only a few ticks behind")

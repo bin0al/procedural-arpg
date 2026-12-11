@@ -7,6 +7,8 @@ extends Node3D
 const HOMING_TURN_RATE: float = 7.0
 
 var world: CombatWorld
+## The session's id for this projectile on every peer (0 until the host assigns one).
+var net_id: int = 0
 var attacker: Fighter
 var team: Fighter.Team
 var effect: ProjectileEffect
@@ -26,18 +28,35 @@ func setup(combat_world: CombatWorld, user: Fighter, spec: ProjectileEffect, dir
 	var flat: Vector3 = Vector3(direction.x, 0.0, direction.z).normalized()
 	velocity = flat * spec.speed
 	homing = homing_target
+	setup_visual(spec.color, spec.radius)
+
+
+## The look alone: all a client's replica of the projectile needs.
+func setup_visual(color: Color, radius: float) -> void:
 	var mesh: SphereMesh = SphereMesh.new()
-	mesh.radius = maxf(spec.radius, 0.1)
+	mesh.radius = maxf(radius, 0.1)
 	mesh.height = mesh.radius * 2.0
 	var material: StandardMaterial3D = StandardMaterial3D.new()
-	material.albedo_color = spec.color
+	material.albedo_color = color
 	material.emission_enabled = true
-	material.emission = spec.color
+	material.emission = color
 	material.emission_energy_multiplier = 1.5
 	mesh.material = material
 	var visual: MeshInstance3D = MeshInstance3D.new()
 	visual.mesh = mesh
 	add_child(visual)
+
+
+## Position only: a replica just flies where the host's projectile is.
+func write_state(out: StreamPeerBuffer) -> void:
+	out.put_float(position.x)
+	out.put_float(position.y)
+	out.put_float(position.z)
+
+
+## Returns the replicated position (GameSession interpolates it).
+static func read_position(data: StreamPeerBuffer) -> Vector3:
+	return Vector3(data.get_float(), data.get_float(), data.get_float())
 
 
 ## Returns false once the projectile is spent.

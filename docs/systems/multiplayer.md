@@ -40,6 +40,30 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - **Input.** `LocalPlayers` (`src/input/`) owns the device-to-player slots and per-player action state. `LocalInputRouter` feeds it in-game and emits `unclaimed_input` for join prompts. A disconnected controller's player keeps their slot and gets it back when the same controller (GUID) reconnects.
 - **Browser constraints.** A browser can't open ports or accept ENet, and a page on HTTPS can only open secure WebSockets (`wss://`), so browser online play needs WebRTC and a signaling server. Desktop WebRTC needs the `webrtc-native` GDExtension. It is desktop-only and needs no custom web export templates (browsers have WebRTC built in); the web presets exclude `addons/webrtc_native/`.
 
+### Game state core (E3)
+
+`GameSession` (`src/core/session/`) runs on every machine in a session. *Leaning* (built 2026-12-10, first slice).
+
+- **Authority.** The host's session owns the simulation (`CombatWorld`) and is the only place state changes. A client's session holds **replicas**: the same fighter classes, never stepped, with no collision, filled from snapshots. Presentation (views, HUD, camera) reads entities and listens to signals the same way on host and client.
+- **Commands** are the only way in: `join_local_player`, `leave_local_player`, `change_class`, `submit_input`. On the host they apply directly; a client sends them to the host, which checks them (slot range, known class, known commands, well-formed input). Host-only setup (spawning enemies) adds to the `CombatWorld`, and the session replicates whatever enters or leaves it.
+- **Players** are keyed by (peer id, local slot). A disconnected peer's characters leave.
+- **Ticks.** 60 Hz fixed ticks; the owner calls `step()` once per physics tick after submitting local input.
+- **Input.** Clients send their held state every tick, unreliable (18 bytes, 26 with a pointer aim point). One-shot commands travel separately and reliably, so a lost packet never loses a press. The host applies the latest held state each tick.
+- **Replication.**
+  - Spawns and despawns are reliable, naming definitions by resource path. A client that connects says hello and gets every existing entity.
+  - Snapshots are unreliable at 30 Hz: every entity's state, split into messages of about 1.1 KB to stay under ENet's MTU.
+  - Events for presentation (hits, explosions) are reliable.
+- **Interpolation.** Clients show replicas 4 ticks (two snapshots) behind the newest snapshot and never extrapolate (`ReplicaMotion`). Other state (hp, action phase) applies on arrival.
+- **Single-player** is a session on Godot's default `OfflineMultiplayerPeer`: the same code with no peers (Q1).
+- **Tests** run a host and clients in one process over `LoopbackPeer` (`src/platform/net/`), an in-memory `MultiplayerPeer`, each with its own `SceneMultiplayer` set on its own branch of the tree.
+- **Trying it:** the E1 arena runs through the session. `-- --host` and `-- --join=ADDRESS` connect two copies over ENet (joining by code is E4).
+
+Still to do in E3:
+
+- **Client prediction** of a player's own movement, with tick-stamped input, acks and reconciliation. Until then a client's own character trails its input by the round trip plus the interpolation delay (about 70 ms plus ping).
+- **Parry timing judged on the defender's screen** (combat.md, *Settled*): the client reports when the block went up relative to the attack it saw.
+- **Smaller snapshots:** quantized positions, sending only what changed, and HUD-only fields (cooldowns, buffs, item uses) only to the owning machine. A full arena of about 50 enemies is roughly 2.5 KB per snapshot today.
+
 ### Transport spike (E2)
 
 Throwaway spike for Q11, run 2026-12-10 on localhost (Windows 11 laptop, Godot 4.7.2, webrtc-native 1.2.2, Chromium in the Claude app's browser pane). There was no second machine, so nothing was measured over a LAN or the internet.

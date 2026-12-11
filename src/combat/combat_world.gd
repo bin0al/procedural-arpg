@@ -8,6 +8,12 @@ extends Node3D
 signal hit_landed(result: HitResult)
 signal fighter_died(fighter: Fighter)
 signal exploded(center: Vector3, radius: float)
+## Every fighter and projectile entering or leaving the world, however it got there:
+## GameSession replicates them from these.
+signal fighter_added(fighter: Fighter)
+signal fighter_removed(fighter: Fighter)
+signal projectile_added(projectile: Projectile)
+signal projectile_removed(projectile: Projectile)
 
 ## Seconds of simulation so far.
 var time: float = 0.0
@@ -23,11 +29,33 @@ func add_fighter(fighter: Fighter, at: Vector3) -> void:
 	fighters.append(fighter)
 	add_child(fighter)
 	fighter.died.connect(_on_fighter_died)
+	fighter_added.emit(fighter)
 
 
 func remove_fighter(fighter: Fighter) -> void:
+	if not fighters.has(fighter):
+		return
 	fighters.erase(fighter)
+	fighter_removed.emit(fighter)
 	fighter.queue_free()
+
+
+## Adds a projectile made elsewhere (a client's replica; spawn_projectile() makes the
+## host's own).
+func add_projectile(projectile: Projectile, at: Vector3) -> void:
+	projectile.world = self
+	projectiles.append(projectile)
+	add_child(projectile)
+	projectile.position = at
+	projectile_added.emit(projectile)
+
+
+func remove_projectile(projectile: Projectile) -> void:
+	if not projectiles.has(projectile):
+		return
+	projectiles.erase(projectile)
+	projectile_removed.emit(projectile)
+	projectile.queue_free()
 
 
 func step(dt: float) -> void:
@@ -37,8 +65,7 @@ func step(dt: float) -> void:
 			fighter.sim_step(dt)
 	for projectile: Projectile in projectiles.duplicate():
 		if not projectile.sim_step(dt):
-			projectiles.erase(projectile)
-			projectile.queue_free()
+			remove_projectile(projectile)
 	# Dead enemies leave; dead players wait to respawn.
 	for fighter: Fighter in fighters.duplicate():
 		if fighter.dead and fighter.team == Fighter.Team.ENEMIES:
@@ -100,9 +127,7 @@ func spawn_projectile(user: Fighter, effect: ProjectileEffect, direction: Vector
 	var start: Vector3 = user.global_position + direction * (user.body_radius + 0.2)
 	start.y = Fighter.AIM_HEIGHT
 	projectile.setup(self, user, effect, direction, homing)
-	projectiles.append(projectile)
-	add_child(projectile)
-	projectile.position = start
+	add_projectile(projectile, start)
 	return projectile
 
 

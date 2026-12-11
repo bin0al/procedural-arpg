@@ -4,8 +4,14 @@ extends Node3D
 ## controller, or any key, to join; up to four local players.
 ##
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
-## (Tab) respawns every enemy group. Run with `-- --demo` for a bot Knight that walks
-## into the nearest group and fights, for visual checks without input.
+## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
+## that walks into the nearest group and fights, for visual checks without input.
+##
+## Everything runs through a GameSession (E3), so single-player is a session nobody
+## joined. For a quick online test over ENet (proper joining is E4):
+##   godot --path . -- --host            hosts on port 24500
+##   godot --path . -- --join=127.0.0.1  joins it
+## The camera frames this machine's players only, until Q16 decides mixed sessions.
 
 const PILLARS: Array[Vector3] = [
 	Vector3(-8.0, 0.0, -6.0), Vector3(9.0, 0.0, -4.0), Vector3(-14.0, 0.0, 10.0),
@@ -14,6 +20,8 @@ const PILLARS: Array[Vector3] = [
 ]
 const FLOOR_SIZE: float = 140.0
 const GROUP_RADIUS: float = 3.5
+## The demo bot's local slot, clear of real controllers.
+const DEMO_SLOT: int = GameSession.SLOTS_PER_PEER - 1
 
 @export var arena_seed: int = 20261210
 @export var group_count: int = 8
@@ -33,12 +41,17 @@ var _enemies: Array[EnemyDef] = [
 var _spawn_mix: Array[float] = [0.60, 0.35, 0.05]
 
 var _router: LocalInputRouter
+var _session: GameSession
+var _transport: NetTransport = null
+## Started as a client (--join): no local simulation until the host takes over.
+var _joining: bool = false
 var _schemes: Dictionary[int, ControlScheme] = {}
-var _characters: Dictionary[int, PlayerFighter] = {}
 var _class_index: Dictionary[int, int] = {}
+## Local players waiting for a client's connection before asking the host to join.
+var _pending_joins: Array[int] = []
 var _wave: int = 0
 var _number_count: int = 0
-var _demo_fighter: PlayerFighter = null
+var _demo: bool = false
 
 @onready var _world: CombatWorld = $World
 @onready var _camera: PartyCamera = $Camera
@@ -52,33 +65,81 @@ func _ready() -> void:
 	add_child(_router)
 	_router.unclaimed_input.connect(_on_unclaimed_input)
 	_router.players.player_joined.connect(_on_player_joined)
-	_world.hit_landed.connect(_on_hit_landed)
-	_world.exploded.connect(_on_exploded)
+	_session = GameSession.new()
+	_session.name = "Session"
+	add_child(_session)
+	_session.attach(_world)
+	_session.player_added.connect(_on_player_added)
+	_session.player_removed.connect(_on_player_removed)
+	_session.fighter_changed.connect(_on_fighter_changed)
+	_session.hit_landed.connect(_on_hit_landed)
+	_session.exploded.connect(_on_exploded)
+	_world.fighter_added.connect(_on_fighter_added)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	_build_floor()
 	_build_pillars()
-	_spawn_groups()
-	_hud.set_info("E1 combat prototype  |  build %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % BuildInfo.describe())
-	if OS.get_cmdline_user_args().has("--demo"):
-		_demo_fighter = _add_character(0, 0)
+	_open_network()
+	if not _joining:
+		_spawn_groups()
+	_demo = OS.get_cmdline_user_args().has("--demo")
+	if _demo:
+		_join(DEMO_SLOT, 0)
+	_update_info()
 	_update_prompt()
 
 
-func _physics_process(delta: float) -> void:
-	for slot: int in _characters.keys():
-		if _characters[slot] == _demo_fighter:
+func _process(_delta: float) -> void:
+	if _transport != null:
+		_transport.poll()
+
+
+func _physics_process(_delta: float) -> void:
+	for slot: int in _schemes:
+		if _session.local_player(slot) == null:
 			continue
 		var input: CombatInput = _schemes[slot].read()
 		if input.has_command(CombatInput.PAUSE):
 			_cycle_class(slot)
-		if input.has_command(CombatInput.INVENTORY):
+		if input.has_command(CombatInput.INVENTORY) and _session.is_host():
 			_respawn_groups()
 		if input.uses_pointer:
 			_aim_at_pointer(input)
-		_characters[slot].apply_input(input)
+		_session.submit_input(slot, input)
 		_hud.set_modifier_held(slot, input.modifier)
-	if _demo_fighter != null:
-		_demo_fighter.apply_input(_demo_input(_demo_fighter))
-	_world.step(delta)
+	var bot: PlayerFighter = _session.local_player(DEMO_SLOT) if _demo else null
+	if bot != null:
+		_session.submit_input(DEMO_SLOT, _demo_input(bot))
+	_session.step()
+
+
+## Hosts or joins over ENet when asked on the command line; otherwise stays offline.
+func _open_network() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var hosting: bool = args.has("--host")
+	var address: String = ""
+	for arg: String in args:
+		if arg.begins_with("--join="):
+			address = arg.trim_prefix("--join=")
+	if not hosting and address.is_empty():
+		return
+	_joining = not hosting
+	_transport = EnetTransport.new(address if not address.is_empty() else "127.0.0.1")
+	_transport.opened.connect(func(peer: MultiplayerPeer) -> void:
+		multiplayer.multiplayer_peer = peer
+		_update_info())
+	_transport.failed.connect(func(reason: String) -> void: push_warning("Network: " + reason))
+	var error: Error = _transport.host() if hosting else _transport.join()
+	if error != OK:
+		push_warning("Network: could not %s (%s)" % ["host" if hosting else "join", error_string(error)])
+		_transport = null
+
+
+func _update_info() -> void:
+	var role: String = "single-player"
+	if _transport != null:
+		role = ("hosting " if _session.is_host() else "joined ") + _transport.session_code
+	_hud.set_info("E1 combat prototype  |  build %s  |  %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % [BuildInfo.describe(), role])
 
 
 func _on_unclaimed_input(device: int, event: InputEvent) -> void:
@@ -89,32 +150,67 @@ func _on_unclaimed_input(device: int, event: InputEvent) -> void:
 
 func _on_player_joined(player: PlayerInput) -> void:
 	_schemes[player.slot] = ControlScheme.new(player)
-	_add_character(player.slot, player.slot % _classes.size())
+	_join(player.slot, player.slot % _classes.size())
 	_update_prompt()
 
 
-func _add_character(slot: int, class_index: int) -> PlayerFighter:
-	var fighter: PlayerFighter = PlayerFighter.new()
-	fighter.setup(_classes[class_index], slot)
-	fighter.spawn_point = Vector3(-1.5 + 1.0 * slot, 0.0, 2.0)
-	_world.add_fighter(fighter, fighter.spawn_point)
-	_add_view(fighter, _classes[class_index].color, false)
-	_characters[slot] = fighter
+## Asks the session for a character, once a client is connected.
+func _join(slot: int, class_index: int) -> void:
 	_class_index[slot] = class_index
+	if _joining and (_session.is_host() or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED):
+		_pending_joins.append(slot)
+		return
+	_session.join_local_player(slot, _classes[class_index])
+
+
+func _on_connected_to_server() -> void:
+	for slot: int in _pending_joins:
+		_session.join_local_player(slot, _classes[_class_index[slot]])
+	_pending_joins.clear()
+	_update_info()
+
+
+func _on_server_disconnected() -> void:
+	push_warning("Network: the host left")
+	_update_info()
+
+
+## Every fighter gets a look, host's and replicas alike.
+func _on_fighter_added(fighter: Fighter) -> void:
+	var player: PlayerFighter = fighter as PlayerFighter
+	if player != null:
+		_add_view(player, player.class_def.color, false)
+	else:
+		var enemy: EnemyFighter = fighter as EnemyFighter
+		_add_view(enemy, enemy.def.color, true)
+
+
+func _on_player_added(fighter: PlayerFighter, local: bool) -> void:
+	if not local:
+		return
 	_camera.targets.append(fighter)
 	_hud.add_player(fighter)
-	return fighter
+	_update_prompt()
+
+
+func _on_player_removed(fighter: PlayerFighter) -> void:
+	_camera.targets.erase(fighter)
+
+
+func _on_fighter_changed(fighter: Fighter) -> void:
+	var player: PlayerFighter = fighter as PlayerFighter
+	if player == null:
+		return
+	for child: Node in player.get_children():
+		if child is FighterView:
+			child.queue_free()
+	_add_view(player, player.class_def.color, false)
 
 
 func _cycle_class(slot: int) -> void:
 	var index: int = (_class_index[slot] + 1) % _classes.size()
 	_class_index[slot] = index
-	var fighter: PlayerFighter = _characters[slot]
-	fighter.apply_class(_classes[index])
-	for child: Node in fighter.get_children():
-		if child is FighterView:
-			child.queue_free()
-	_add_view(fighter, _classes[index].color, false)
+	_session.change_class(slot, _classes[index])
 
 
 func _add_view(fighter: Fighter, color: Color, floating: bool) -> void:
@@ -124,7 +220,7 @@ func _add_view(fighter: Fighter, color: Color, floating: bool) -> void:
 
 
 func _update_prompt() -> void:
-	var count: int = _router.players.player_count() + (1 if _demo_fighter != null else 0)
+	var count: int = _router.players.player_count() + (1 if _demo else 0)
 	if count == 0:
 		_hud.set_prompt("Press any button or key to join")
 	elif count < _router.players.max_players:
@@ -170,7 +266,6 @@ func _spawn_enemy(def: EnemyDef, at: Vector3, index: int) -> void:
 	enemy.setup(def, _world.rng_for("arena.enemy.%d.%d" % [_wave, index]))
 	enemy.spawn_point = at
 	_world.add_fighter(enemy, at)
-	_add_view(enemy, def.color, true)
 
 
 func _respawn_groups() -> void:

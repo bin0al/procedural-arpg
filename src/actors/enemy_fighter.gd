@@ -39,6 +39,18 @@ func setup(enemy: EnemyDef, rng: RandomNumberGenerator) -> void:
 		Fighter.LAYER_WORLD | Fighter.LAYER_PLAYERS | Fighter.LAYER_ENEMIES)
 
 
+func action_specs() -> Array[ActionSpec]:
+	var specs: Array[ActionSpec] = [def.attack]
+	return specs
+
+
+func guard_specs() -> Array[GuardSpec]:
+	var guards: Array[GuardSpec] = []
+	if def.guard != null:
+		guards.append(def.guard)
+	return guards
+
+
 func personal_threat(player: PlayerFighter) -> float:
 	return _personal_threat.get(player.get_instance_id(), 0.0)
 

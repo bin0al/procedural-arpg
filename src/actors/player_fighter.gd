@@ -20,6 +20,9 @@ const PRIMARY_BUTTON: StringName = &"primary"
 const SECONDARY_BUTTON: StringName = &"secondary"
 
 var class_def: PlayerClassDef
+## The machine this player plays on (its MultiplayerAPI peer id) and its local slot
+## there: together they identify the player (docs/systems/multiplayer.md).
+var owner_peer: int = 1
 var player_slot: int = 0
 var weapon_set_index: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
@@ -99,6 +102,73 @@ func set_aim_locked(locked: bool) -> void:
 	if locked and not aim_locked:
 		locked_aim = _raw_facing if _raw_facing != Vector3.ZERO else facing
 	aim_locked = locked and not dead
+
+
+func action_specs() -> Array[ActionSpec]:
+	var specs: Array[ActionSpec] = []
+	for weapon: WeaponSet in class_def.weapon_sets:
+		specs.append(weapon.primary)
+		specs.append(weapon.secondary)
+	specs.append_array(class_def.skills)
+	return specs
+
+
+func guard_specs() -> Array[GuardSpec]:
+	var guards: Array[GuardSpec] = []
+	for weapon: WeaponSet in class_def.weapon_sets:
+		guards.append(weapon.guard)
+	return guards
+
+
+## Adds what the HUD shows for a player: weapon set, aim lock, loaded weapons, respawn
+## timer, item uses, skill cooldowns and buffs.
+func write_state(out: StreamPeerBuffer) -> void:
+	super.write_state(out)
+	out.put_u8(weapon_set_index)
+	var flags: int = 1 if aim_locked else 0
+	for i: int in _loaded.size():
+		if _loaded[i]:
+			flags |= 2 << i
+	out.put_u8(flags)
+	out.put_float(respawn_left)
+	out.put_u8(item_uses.size())
+	for uses: int in item_uses:
+		out.put_u8(clampi(uses, 0, 255))
+	out.put_u8(class_def.skills.size())
+	for spec: ActionSpec in class_def.skills:
+		out.put_float(cooldown_left(spec))
+	out.put_u8(buffs.size())
+	for buff: Buff in buffs:
+		out.put_utf8_string(buff.label)
+		out.put_float(buff.remaining)
+		out.put_u8(clampi(buff.poison_charges, 0, 255))
+
+
+func read_state(data: StreamPeerBuffer) -> void:
+	super.read_state(data)
+	weapon_set_index = clampi(data.get_u8(), 0, maxi(class_def.weapon_sets.size() - 1, 0))
+	var flags: int = data.get_u8()
+	aim_locked = (flags & 1) != 0
+	for i: int in _loaded.size():
+		_loaded[i] = (flags & (2 << i)) != 0
+	respawn_left = data.get_float()
+	var item_count: int = data.get_u8()
+	item_uses.resize(item_count)
+	for i: int in item_count:
+		item_uses[i] = data.get_u8()
+	var skill_count: int = data.get_u8()
+	_cooldowns.clear()
+	for i: int in skill_count:
+		var left: float = data.get_float()
+		if left > 0.0 and i < class_def.skills.size():
+			_cooldowns[class_def.skills[i]] = left
+	var buff_count: int = data.get_u8()
+	buffs.clear()
+	for i: int in buff_count:
+		var buff: Buff = Buff.new(null, data.get_utf8_string(), 0.0)
+		buff.remaining = data.get_float()
+		buff.poison_charges = data.get_u8()
+		buffs.append(buff)
 
 
 func current_weapon() -> WeaponSet:

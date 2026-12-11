@@ -1,0 +1,609 @@
+class_name GameSession
+extends Node
+## The game state core (E3): every machine in a session runs one. The host's session
+## owns the simulation (a CombatWorld) and is the only place game state changes. A
+## client's session holds replicas that mirror the host's entities. Single-player is a
+## hosted session nobody has joined, on Godot's default OfflineMultiplayerPeer, so it
+## runs this same code (Q1).
+##
+## Commands are the only way to change state: join_local_player(), leave_local_player(),
+## change_class() and submit_input(). On the host they apply directly; on a client they
+## go to the host, which checks them. Host-only setup (spawning enemies, building the
+## level's encounters) adds to the CombatWorld directly: the session notices every
+## fighter and projectile entering or leaving the world and replicates it.
+##
+## Replication: reliable spawn and despawn messages, an unreliable snapshot of every
+## entity's state every SNAPSHOT_EVERY ticks, and reliable events for presentation
+## (hits, explosions). Clients show replicas INTERPOLATION_TICKS behind the newest
+## snapshot. Presentation listens to the session's and the world's signals and reads
+## entities, on host and client alike; it never changes them.
+##
+## The owner calls step() once per physics tick, after submitting local input. A
+## session's node path must be the same on every peer, because RPCs address it by path.
+
+## A player's character arrived (on every peer). `local` means it plays on this machine.
+signal player_added(fighter: PlayerFighter, local: bool)
+signal player_removed(fighter: PlayerFighter)
+## A fighter's look changed (a new class): rebuild its presentation.
+signal fighter_changed(fighter: Fighter)
+signal hit_landed(result: HitResult)
+signal exploded(center: Vector3, radius: float)
+
+const TICK_RATE: int = 60
+const TICK: float = 1.0 / TICK_RATE
+## 30 snapshots a second, as the E2 spike measured.
+const SNAPSHOT_EVERY: int = 2
+## How far behind the newest snapshot a client shows replicas: two snapshots' worth.
+const INTERPOLATION_TICKS: float = 4.0
+## Local player slots per machine in a player key.
+const SLOTS_PER_PEER: int = 16
+## Snapshots are split into messages of about this many bytes, under ENet's MTU, so a
+## lost fragment never loses a whole snapshot.
+const SNAPSHOT_BUDGET: int = 1100
+## Commands a client may send in one message.
+const MAX_COMMANDS: int = 16
+
+enum Kind { PLAYER, ENEMY, PROJECTILE }
+
+## The simulation (host) or the replicas' home (client). Set before the first step.
+var world: CombatWorld
+## Host ticks so far. On a client, the newest snapshot's tick.
+var tick: int = 0
+## Where new players' characters appear, in a row from here.
+var player_spawn: Vector3 = Vector3(-1.5, 0.0, 2.0)
+
+var _entities: Dictionary[int, Node3D] = {}
+var _players: Dictionary[int, PlayerFighter] = {}
+var _next_id: int = 1
+# Host only.
+## Peers that said hello and receive spawns and snapshots.
+var _ready_peers: Dictionary[int, bool] = {}
+var _inputs: Dictionary[int, CombatInput] = {}
+## Player key -> Array of StringName commands waiting for the next tick.
+var _pending_commands: Dictionary[int, Array] = {}
+# Client only.
+var _motions: Dictionary[int, ReplicaMotion] = {}
+var _render_tick: float = -1.0
+
+
+func _ready() -> void:
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+## Starts using `combat_world`. Call once, before stepping.
+func attach(combat_world: CombatWorld) -> void:
+	world = combat_world
+	world.fighter_added.connect(_on_fighter_added)
+	world.fighter_removed.connect(_on_fighter_removed)
+	world.projectile_added.connect(_on_projectile_added)
+	world.projectile_removed.connect(_on_projectile_removed)
+	world.hit_landed.connect(_on_world_hit)
+	world.exploded.connect(_on_world_exploded)
+
+
+## True for the host and in single-player. A client that is still connecting, or has
+## lost its host, is not the host.
+func is_host() -> bool:
+	var peer: MultiplayerPeer = multiplayer.multiplayer_peer
+	if peer == null or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return false
+	return multiplayer.is_server()
+
+
+## This machine's peer id, without the MultiplayerAPI's complaints while connecting.
+func my_peer_id() -> int:
+	var peer: MultiplayerPeer = multiplayer.multiplayer_peer
+	if peer == null or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return 0
+	return peer.get_unique_id()
+
+
+static func player_key(peer: int, slot: int) -> int:
+	return peer * SLOTS_PER_PEER + slot
+
+
+func players() -> Array[PlayerFighter]:
+	var found: Array[PlayerFighter] = []
+	found.assign(_players.values())
+	return found
+
+
+## This machine's character in `slot`, or null.
+func local_player(slot: int) -> PlayerFighter:
+	return _players.get(player_key(my_peer_id(), slot))
+
+
+func is_local(fighter: PlayerFighter) -> bool:
+	return fighter.owner_peer == my_peer_id()
+
+
+func entity(id: int) -> Node3D:
+	return _entities.get(id)
+
+
+# --- Commands ---------------------------------------------------------------------------
+
+## Asks for a character for this machine's local player in `slot`.
+func join_local_player(slot: int, def: PlayerClassDef) -> void:
+	if is_host():
+		_apply_join(my_peer_id(), slot, def.resource_path)
+	else:
+		_request_join.rpc_id(1, slot, def.resource_path)
+
+
+func leave_local_player(slot: int) -> void:
+	if is_host():
+		_apply_leave(my_peer_id(), slot)
+	else:
+		_request_leave.rpc_id(1, slot)
+
+
+## Swaps a local player's test class (a dev control until there are menus).
+func change_class(slot: int, def: PlayerClassDef) -> void:
+	if is_host():
+		_apply_change_class(my_peer_id(), slot, def.resource_path)
+	else:
+		_request_change_class.rpc_id(1, slot, def.resource_path)
+
+
+## A local player's input for this tick.
+func submit_input(slot: int, input: CombatInput) -> void:
+	if is_host():
+		_queue_input(player_key(my_peer_id(), slot), input)
+		return
+	if local_player(slot) == null:
+		return
+	_send_input.rpc_id(1, slot, input.encode_state())
+	if not input.commands.is_empty():
+		var names: PackedStringArray = PackedStringArray()
+		for command: StringName in input.commands:
+			names.append(String(command))
+		_send_commands.rpc_id(1, slot, names)
+
+
+# --- Ticking ----------------------------------------------------------------------------
+
+## One fixed tick. The host applies input, steps the simulation and sends snapshots;
+## clients have nothing to simulate yet.
+func step() -> void:
+	if not is_host():
+		return
+	for key: int in _players:
+		var latest: CombatInput = _inputs.get(key)
+		var input: CombatInput = latest.copy_state() if latest != null else CombatInput.new()
+		var waiting: Array = _pending_commands.get(key, [])
+		for command: StringName in waiting:
+			input.commands.append(command)
+		waiting.clear()
+		_players[key].apply_input(input)
+	world.step(TICK)
+	tick += 1
+	if tick % SNAPSHOT_EVERY == 0 and not _ready_peers.is_empty():
+		for part: PackedByteArray in _encode_snapshot():
+			_snapshot.rpc(part)
+
+
+func _process(delta: float) -> void:
+	if not is_host():
+		update_replicas(delta)
+
+
+## Moves every replica to its interpolated place for this frame. Called each frame on
+## clients; tests call it directly.
+func update_replicas(delta: float) -> void:
+	if _render_tick < 0.0:
+		return
+	var target: float = float(tick) - INTERPOLATION_TICKS
+	_render_tick += delta * TICK_RATE
+	if absf(target - _render_tick) > TICK_RATE * 0.5:
+		_render_tick = target
+	else:
+		# Drift gently toward the target, so network jitter doesn't show as stutter.
+		_render_tick += (target - _render_tick) * 0.1
+	for id: int in _motions:
+		var motion: ReplicaMotion = _motions[id]
+		var node: Node3D = _entities.get(id)
+		if node == null or motion.is_empty():
+			continue
+		motion.sample(_render_tick)
+		node.position = motion.position
+		var fighter: Fighter = node as Fighter
+		if fighter != null:
+			fighter.facing = motion.facing
+
+
+# --- Host: applying commands ------------------------------------------------------------
+
+func _apply_join(peer: int, slot: int, class_path: String) -> void:
+	var key: int = player_key(peer, slot)
+	var def: PlayerClassDef = _load_class(class_path)
+	if slot < 0 or slot >= SLOTS_PER_PEER or _players.has(key) or def == null:
+		return
+	var fighter: PlayerFighter = PlayerFighter.new()
+	fighter.owner_peer = peer
+	fighter.setup(def, slot)
+	fighter.spawn_point = player_spawn + Vector3(float(_players.size()), 0.0, 0.0)
+	world.add_fighter(fighter, fighter.spawn_point)
+
+
+func _apply_leave(peer: int, slot: int) -> void:
+	var fighter: PlayerFighter = _players.get(player_key(peer, slot))
+	if fighter != null:
+		world.remove_fighter(fighter)
+
+
+func _apply_change_class(peer: int, slot: int, class_path: String) -> void:
+	var fighter: PlayerFighter = _players.get(player_key(peer, slot))
+	var def: PlayerClassDef = _load_class(class_path)
+	if fighter == null or def == null:
+		return
+	fighter.apply_class(def)
+	fighter_changed.emit(fighter)
+	for peer_id: int in _ready_peers:
+		_class_changed.rpc_id(peer_id, fighter.net_id, class_path)
+
+
+func _queue_input(key: int, input: CombatInput) -> void:
+	_inputs[key] = input
+	if input.commands.is_empty():
+		return
+	if not _pending_commands.has(key):
+		_pending_commands[key] = []
+	_pending_commands[key].append_array(input.commands)
+
+
+static func _load_class(path: String) -> PlayerClassDef:
+	if not path.begins_with("res://") or not ResourceLoader.exists(path):
+		return null
+	return load(path) as PlayerClassDef
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_join(slot: int, class_path: String) -> void:
+	if is_host():
+		_apply_join(multiplayer.get_remote_sender_id(), slot, class_path)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_leave(slot: int) -> void:
+	if is_host():
+		_apply_leave(multiplayer.get_remote_sender_id(), slot)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_change_class(slot: int, class_path: String) -> void:
+	if is_host():
+		_apply_change_class(multiplayer.get_remote_sender_id(), slot, class_path)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _send_input(slot: int, bytes: PackedByteArray) -> void:
+	var key: int = player_key(multiplayer.get_remote_sender_id(), slot)
+	if not is_host() or not _players.has(key):
+		return
+	var input: CombatInput = CombatInput.decode_state(bytes)
+	if input != null:
+		_inputs[key] = input
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _send_commands(slot: int, names: PackedStringArray) -> void:
+	var key: int = player_key(multiplayer.get_remote_sender_id(), slot)
+	if not is_host() or not _players.has(key) or names.size() > MAX_COMMANDS:
+		return
+	var known: Array[StringName] = CombatInput.known_commands()
+	var input: CombatInput = CombatInput.new()
+	for command_name: String in names:
+		if known.has(StringName(command_name)):
+			input.commands.append(StringName(command_name))
+	if not _pending_commands.has(key):
+		_pending_commands[key] = []
+	_pending_commands[key].append_array(input.commands)
+
+
+# --- Host: replication ------------------------------------------------------------------
+
+func _on_fighter_added(fighter: Fighter) -> void:
+	if not is_host():
+		return
+	var id: int = _assign_id(fighter)
+	for peer: int in _ready_peers:
+		_send_spawn(peer, id)
+
+
+func _on_projectile_added(projectile: Projectile) -> void:
+	if not is_host():
+		return
+	var id: int = _assign_id(projectile)
+	for peer: int in _ready_peers:
+		_send_spawn(peer, id)
+
+
+func _on_fighter_removed(fighter: Fighter) -> void:
+	_forget(fighter.net_id)
+
+
+func _on_projectile_removed(projectile: Projectile) -> void:
+	_forget(projectile.net_id)
+
+
+func _assign_id(node: Node3D) -> int:
+	var id: int = _next_id
+	_next_id += 1
+	node.set(&"net_id", id)
+	_register(id, node)
+	return id
+
+
+func _register(id: int, node: Node3D) -> void:
+	_entities[id] = node
+	var player: PlayerFighter = node as PlayerFighter
+	if player != null:
+		_players[player_key(player.owner_peer, player.player_slot)] = player
+		player_added.emit(player, is_local(player))
+
+
+## Drops an entity that left the world, and tells clients if this is the host.
+func _forget(id: int) -> void:
+	var node: Node3D = _entities.get(id)
+	if node == null:
+		return
+	_entities.erase(id)
+	_motions.erase(id)
+	var player: PlayerFighter = node as PlayerFighter
+	if player != null:
+		var key: int = player_key(player.owner_peer, player.player_slot)
+		_players.erase(key)
+		_inputs.erase(key)
+		_pending_commands.erase(key)
+		player_removed.emit(player)
+	if is_host():
+		for peer: int in _ready_peers:
+			_despawn.rpc_id(peer, id)
+
+
+func _send_spawn(peer: int, id: int) -> void:
+	var node: Node3D = _entities[id]
+	var state: StreamPeerBuffer = StreamPeerBuffer.new()
+	var info: Array = []
+	var kind: Kind
+	if node is PlayerFighter:
+		var player: PlayerFighter = node as PlayerFighter
+		kind = Kind.PLAYER
+		info = [player.class_def.resource_path, player.owner_peer, player.player_slot]
+		player.write_state(state)
+	elif node is EnemyFighter:
+		var enemy: EnemyFighter = node as EnemyFighter
+		kind = Kind.ENEMY
+		info = [enemy.def.resource_path]
+		enemy.write_state(state)
+	else:
+		var projectile: Projectile = node as Projectile
+		kind = Kind.PROJECTILE
+		info = [projectile.effect.color, projectile.effect.radius]
+		projectile.write_state(state)
+	_spawn.rpc_id(peer, id, kind, info, state.data_array)
+
+
+## The current state of every entity, as one or more messages: each is the tick, an
+## entity count, then per entity its id, state size and state.
+func _encode_snapshot() -> Array[PackedByteArray]:
+	var parts: Array[PackedByteArray] = []
+	var body: StreamPeerBuffer = StreamPeerBuffer.new()
+	var count: int = 0
+	var state: StreamPeerBuffer = StreamPeerBuffer.new()
+	for id: int in _entities:
+		state.clear()
+		var node: Node3D = _entities[id]
+		if node is Fighter:
+			(node as Fighter).write_state(state)
+		else:
+			(node as Projectile).write_state(state)
+		if count > 0 and body.get_size() + 6 + state.get_size() > SNAPSHOT_BUDGET:
+			parts.append(_snapshot_part(count, body))
+			body.clear()
+			count = 0
+		body.put_u32(id)
+		body.put_u16(state.get_size())
+		body.put_data(state.data_array)
+		count += 1
+	if count > 0 or parts.is_empty():
+		parts.append(_snapshot_part(count, body))
+	return parts
+
+
+func _snapshot_part(count: int, body: StreamPeerBuffer) -> PackedByteArray:
+	var out: StreamPeerBuffer = StreamPeerBuffer.new()
+	out.put_u32(tick)
+	out.put_u16(count)
+	out.put_data(body.data_array)
+	return out.data_array
+
+
+func _on_world_hit(result: HitResult) -> void:
+	if not is_host():
+		return
+	hit_landed.emit(result)
+	if _ready_peers.is_empty() or result.target.net_id == 0:
+		return
+	var flags: int = (1 if result.blocked else 0) | (2 if result.parried else 0) \
+			| (4 if result.killed else 0) | (8 if result.periodic else 0)
+	for peer: int in _ready_peers:
+		_hit.rpc_id(peer, result.target.net_id, result.damage, flags)
+
+
+func _on_world_exploded(center: Vector3, radius: float) -> void:
+	if not is_host():
+		return
+	exploded.emit(center, radius)
+	for peer: int in _ready_peers:
+		_exploded.rpc_id(peer, center, radius)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _hello() -> void:
+	if not is_host():
+		return
+	var peer: int = multiplayer.get_remote_sender_id()
+	_ready_peers[peer] = true
+	_welcome.rpc_id(peer, tick)
+	for id: int in _entities:
+		_send_spawn(peer, id)
+
+
+func _on_peer_disconnected(peer: int) -> void:
+	if not is_host():
+		return
+	_ready_peers.erase(peer)
+	for key: int in _players.keys():
+		var player: PlayerFighter = _players.get(key)
+		if player != null and player.owner_peer == peer:
+			world.remove_fighter(player)
+
+
+# --- Client: replicas -------------------------------------------------------------------
+
+func _on_connected_to_server() -> void:
+	_hello.rpc_id(1)
+
+
+func _on_server_disconnected() -> void:
+	for id: int in _entities.keys():
+		_remove_replica(id)
+	_render_tick = -1.0
+
+
+@rpc("authority", "call_remote", "reliable")
+func _welcome(host_tick: int) -> void:
+	tick = host_tick
+	_render_tick = float(host_tick) - INTERPOLATION_TICKS
+
+
+@rpc("authority", "call_remote", "reliable")
+func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> void:
+	if is_host() or _entities.has(id):
+		return
+	var state: StreamPeerBuffer = StreamPeerBuffer.new()
+	state.data_array = state_bytes
+	var node: Node3D = null
+	match kind:
+		Kind.PLAYER:
+			var def: PlayerClassDef = _load_class(info[0])
+			if def == null:
+				return
+			var player: PlayerFighter = PlayerFighter.new()
+			player.owner_peer = info[1]
+			player.setup(def, info[2])
+			node = player
+		Kind.ENEMY:
+			var enemy_def: EnemyDef = load(info[0]) as EnemyDef if String(info[0]).begins_with("res://") else null
+			if enemy_def == null:
+				return
+			var enemy: EnemyFighter = EnemyFighter.new()
+			enemy.setup(enemy_def, RandomNumberGenerator.new())
+			node = enemy
+		Kind.PROJECTILE:
+			var projectile: Projectile = Projectile.new()
+			projectile.net_id = id
+			projectile.setup_visual(info[0], info[1])
+			var at: Vector3 = Projectile.read_position(state)
+			_motions[id] = ReplicaMotion.new()
+			_motions[id].push(tick, at, Vector3.FORWARD)
+			world.add_projectile(projectile, at)
+			_register(id, projectile)
+			return
+		_:
+			return
+	var fighter: Fighter = node as Fighter
+	fighter.net_id = id
+	fighter.make_replica()
+	world.add_fighter(fighter, Vector3.ZERO)
+	fighter.read_state(state)
+	fighter.position = fighter.net_position
+	fighter.facing = fighter.net_facing
+	_motions[id] = ReplicaMotion.new()
+	_motions[id].push(tick, fighter.net_position, fighter.net_facing)
+	_register(id, fighter)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _despawn(id: int) -> void:
+	if not is_host():
+		_remove_replica(id)
+
+
+func _remove_replica(id: int) -> void:
+	var node: Node3D = _entities.get(id)
+	if node is Fighter:
+		world.remove_fighter(node as Fighter)
+	elif node is Projectile:
+		world.remove_projectile(node as Projectile)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _snapshot(bytes: PackedByteArray) -> void:
+	if is_host() or bytes.size() < 6:
+		return
+	var data: StreamPeerBuffer = StreamPeerBuffer.new()
+	data.data_array = bytes
+	var snapshot_tick: int = data.get_u32()
+	if snapshot_tick < tick and _render_tick >= 0.0:
+		return  # Older than one already applied. (Parts of one snapshot share a tick.)
+	tick = snapshot_tick
+	world.time = tick * TICK
+	if _render_tick < 0.0:
+		_render_tick = float(tick) - INTERPOLATION_TICKS
+	var count: int = data.get_u16()
+	var state: StreamPeerBuffer = StreamPeerBuffer.new()
+	for i: int in count:
+		if data.get_available_bytes() < 6:
+			return
+		var id: int = data.get_u32()
+		var size: int = data.get_u16()
+		if data.get_available_bytes() < size:
+			return
+		var chunk: Array = data.get_data(size)
+		var node: Node3D = _entities.get(id)
+		var motion: ReplicaMotion = _motions.get(id)
+		if node == null or motion == null:
+			continue  # Its spawn hasn't arrived yet.
+		state.data_array = chunk[1]
+		if node is Fighter:
+			var fighter: Fighter = node as Fighter
+			fighter.read_state(state)
+			motion.push(tick, fighter.net_position, fighter.net_facing)
+		else:
+			motion.push(tick, Projectile.read_position(state), Vector3.FORWARD)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _class_changed(id: int, class_path: String) -> void:
+	var player: PlayerFighter = _entities.get(id) as PlayerFighter
+	var def: PlayerClassDef = _load_class(class_path)
+	if is_host() or player == null or def == null:
+		return
+	player.apply_class(def)
+	fighter_changed.emit(player)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _hit(target_id: int, damage: float, flags: int) -> void:
+	var target: Fighter = _entities.get(target_id) as Fighter
+	if is_host() or target == null:
+		return
+	var result: HitResult = HitResult.new()
+	result.target = target
+	result.damage = damage
+	result.blocked = (flags & 1) != 0
+	result.parried = (flags & 2) != 0
+	result.killed = (flags & 4) != 0
+	result.periodic = (flags & 8) != 0
+	hit_landed.emit(result)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _exploded(center: Vector3, radius: float) -> void:
+	if not is_host():
+		exploded.emit(center, radius)
