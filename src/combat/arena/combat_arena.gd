@@ -8,7 +8,8 @@ extends Node3D
 ##
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
 ## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
-## that walks into the nearest group and fights, for visual checks without input.
+## that walks into the nearest group and fights, for visual checks without input; in a
+## region it starts a short walk from the group nearest the arrival.
 ## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
 ## mouse) moves a cursor and A (E, or a click) teleports you there, and Y (2) shows the
 ## whole map, explored or not (host only, dev tools for finding tiles). `-- --map=off|mini|full` picks the starting mode.
@@ -34,6 +35,9 @@ const FLOOR_SIZE: float = 140.0
 const GROUP_RADIUS: float = 3.5
 ## The demo bot's local slot, clear of real controllers.
 const DEMO_SLOT: int = GameSession.SLOTS_PER_PEER - 1
+## How far along the navmesh from the nearest group the demo bot starts (metres), so a
+## short recording reaches fights: a region's groups can be minutes from its arrival.
+const DEMO_APPROACH: float = 12.0
 ## The full map's cursor speed at full stick tilt, in screen pixels a second.
 const CURSOR_SPEED: float = 520.0
 ## How far (pixels) a teleport looks for walkable ground around its target.
@@ -67,6 +71,7 @@ var _class_index: Dictionary[int, int] = {}
 var _wave: int = 0
 var _number_count: int = 0
 var _demo: bool = false
+var _demo_placed: bool = false
 ## The generated region, or null in the E1 arena.
 var _map: RegionMap = null
 ## The dev map (null in the E1 arena) and what this machine's players have seen.
@@ -152,6 +157,9 @@ func _physics_process(delta: float) -> void:
 			_explored.reveal(Vector2(fighter.global_position.x, fighter.global_position.z))
 	var bot: PlayerFighter = _session.local_player(DEMO_SLOT) if _demo else null
 	if bot != null:
+		if not _demo_placed:
+			_demo_placed = true
+			_place_demo_bot(bot)
 		_session.submit_input(DEMO_SLOT, _demo_input(bot))
 	_session.step()
 
@@ -545,6 +553,44 @@ func _build_pillars() -> void:
 		body.add_child(visual)
 		add_child(body)
 		body.position = at
+
+
+## Moves the demo bot DEMO_APPROACH metres short of the spawn group it can reach in the
+## fewest metres (in a region; the E1 arena's groups are close already).
+func _place_demo_bot(bot: PlayerFighter) -> void:
+	if _map == null or _world.navigation == null:
+		return
+	var best: PackedVector3Array = PackedVector3Array()
+	var best_length: float = INF
+	for spawn: RegionMap.Spawn in _map.spawns:
+		var path: PackedVector3Array = _world.navigation.path(2, bot.global_position, spawn.position)
+		if path.is_empty() or _flat(path[path.size() - 1] - spawn.position).length() > maxf(GROUP_RADIUS, spawn.radius):
+			continue
+		var length: float = _path_length(path)
+		if length < best_length:
+			best_length = length
+			best = path
+	if best.is_empty() or best_length <= DEMO_APPROACH:
+		return
+	# Walk back from the group along the path.
+	var left: float = DEMO_APPROACH
+	for i: int in range(best.size() - 1, 0, -1):
+		var leg: Vector2 = _flat(best[i - 1] - best[i])
+		if leg.length() >= left:
+			_teleport(bot, _flat(best[i]) + leg.normalized() * left)
+			return
+		left -= leg.length()
+
+
+static func _flat(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z)
+
+
+static func _path_length(path: PackedVector3Array) -> float:
+	var length: float = 0.0
+	for i: int in range(1, path.size()):
+		length += _flat(path[i] - path[i - 1]).length()
+	return length
 
 
 ## The demo bot: walk to the nearest enemy (along a navigation path in a region) and

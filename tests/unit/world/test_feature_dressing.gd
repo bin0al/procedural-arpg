@@ -126,6 +126,7 @@ func test_dressing_keeps_collision_and_adds_features() -> void:
 	add_child_autofree(plain)
 	add_child_autofree(dressed)
 	assert_eq(_collision_faces(dressed), _collision_faces(plain), "fill tiles block where walls did")
+	assert_true(dressed.nav_source.get_vertices() == plain.nav_source.get_vertices(), "the forest floor isn't navigable")
 	var features: int = 0
 	for node: Node in dressed.find_children("*", "MultiMeshInstance3D", true, false):
 		features += (node as MultiMeshInstance3D).multimesh.instance_count

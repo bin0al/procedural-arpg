@@ -27,7 +27,8 @@ var materials: WorldMaterials
 ## Null for plain blocks and editor colours.
 var kit: FeatureKit
 var region_seed: int = 0
-## Every floor triangle (skirts included), for baking navigation (RegionNavigation).
+## Every walkable floor triangle (skirts included, the forest floor not), for baking
+## navigation (RegionNavigation).
 var nav_source: NavigationMeshSourceGeometryData3D = NavigationMeshSourceGeometryData3D.new()
 
 
@@ -169,6 +170,9 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 					_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, grid.tops[n], grid.tops[n], shade, walls, faces, false)
 			if merged[p] == 0:
 				_wall_top(grid, i, j, merged, grid.tops, 1.0, color, walls)
+	# Navigation gets the walkable floor only: the forest floor below joins the same mesh,
+	# but fighters can't stand on it.
+	var walkable: PackedVector3Array = ground.triangles()
 	var roofed: PackedByteArray = roof_merged.duplicate()
 	for j: int in range(ChunkGrid.BORDER, ChunkGrid.BORDER + grid.size.y):
 		for i: int in range(ChunkGrid.BORDER, ChunkGrid.BORDER + grid.size.x):
@@ -182,8 +186,9 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 	var holder: Node3D = Node3D.new()
 	holder.name = "Chunk_%d_%d" % [chunk.x, chunk.y]
 	add_child(holder)
+	if not walkable.is_empty():
+		nav_source.add_faces(walkable, Transform3D.IDENTITY)
 	if not ground.vertices.is_empty():
-		nav_source.add_faces(ground.triangles(), Transform3D.IDENTITY)
 		var floor_mesh: MeshInstance3D = MeshInstance3D.new()
 		floor_mesh.name = "Floor"
 		floor_mesh.mesh = ground.mesh()
