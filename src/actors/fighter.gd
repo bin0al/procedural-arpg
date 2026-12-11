@@ -133,14 +133,14 @@ func guard_specs() -> Array[GuardSpec]:
 
 ## Writes the state presentation reads (GameSession snapshots). read_state() must read
 ## exactly what this writes; subclasses append their own fields after calling super.
-func write_state(out: StreamPeerBuffer) -> void:
-	out.put_float(position.x)
-	out.put_float(position.z)
-	out.put_float(atan2(facing.x, facing.z))
-	out.put_float(velocity.x)
-	out.put_float(velocity.z)
-	out.put_float(hp)
-	out.put_float(mp)
+func write_state(out: StreamPeerBuffer, _for_owner: bool = true) -> void:
+	NetCodec.put_coord(out, position.x)
+	NetCodec.put_coord(out, position.z)
+	NetCodec.put_direction(out, facing)
+	NetCodec.put_half(out, velocity.x)
+	NetCodec.put_half(out, velocity.z)
+	NetCodec.put_half(out, hp)
+	NetCodec.put_half(out, mp)
 	var flags: int = 0
 	if dead:
 		flags |= 1
@@ -150,40 +150,48 @@ func write_state(out: StreamPeerBuffer) -> void:
 		flags |= 4
 	if _leaping:
 		flags |= 8
+	if hit_stop_left > 0.0:
+		flags |= 16
 	out.put_u8(flags)
+	# Fields that don't apply (no action, no guard, no hit-stop) are left out.
 	out.put_u8(timeline.phase)
-	out.put_u8(action_specs().find(timeline.spec) + 1)
-	out.put_float(timeline.elapsed)
+	if timeline.phase != ActionTimeline.Phase.IDLE:
+		out.put_u8(action_specs().find(timeline.spec) + 1)
+		NetCodec.put_half(out, timeline.elapsed)
 	out.put_u8(guard_specs().find(guard) + 1 if guard != null else 0)
-	out.put_float(guard_age() if guard != null else 0.0)
-	out.put_float(hit_stop_left)
+	if guard != null:
+		NetCodec.put_half(out, guard_age())
+	if hit_stop_left > 0.0:
+		NetCodec.put_half(out, hit_stop_left)
 
 
 func read_state(data: StreamPeerBuffer) -> void:
-	net_position = Vector3(data.get_float(), 0.0, data.get_float())
-	var angle: float = data.get_float()
-	net_facing = Vector3(sin(angle), 0.0, cos(angle))
-	net_velocity = Vector3(data.get_float(), 0.0, data.get_float())
-	hp = data.get_float()
-	mp = data.get_float()
+	net_position = Vector3(NetCodec.get_coord(data), 0.0, NetCodec.get_coord(data))
+	net_facing = NetCodec.get_direction(data)
+	net_velocity = Vector3(NetCodec.get_half(data), 0.0, NetCodec.get_half(data))
+	hp = NetCodec.get_half(data)
+	mp = NetCodec.get_half(data)
 	var flags: int = data.get_u8()
 	dead = (flags & 1) != 0
 	invulnerable = (flags & 2) != 0
 	_poison_left = 1.0 if (flags & 4) != 0 else 0.0
 	_leaping = (flags & 8) != 0
 	var phase: int = data.get_u8()
-	var spec: ActionSpec = _from_table(action_specs(), data.get_u8())
-	var elapsed: float = data.get_float()
-	if spec == null or phase == ActionTimeline.Phase.IDLE:
+	var spec: ActionSpec = null
+	var elapsed: float = 0.0
+	if phase != ActionTimeline.Phase.IDLE:
+		spec = _from_table(action_specs(), data.get_u8())
+		elapsed = NetCodec.get_half(data)
+	if spec == null:
 		timeline.cancel()
 	else:
 		timeline.spec = spec
 		timeline.phase = phase as ActionTimeline.Phase
 		timeline.elapsed = elapsed
 	guard = _from_table(guard_specs(), data.get_u8())
-	var age: float = data.get_float()
+	var age: float = NetCodec.get_half(data) if guard != null else 0.0
 	guard_started_at = (world.time if world != null else 0.0) - age
-	hit_stop_left = data.get_float()
+	hit_stop_left = NetCodec.get_half(data) if (flags & 16) != 0 else 0.0
 
 
 static func _from_table(table: Array, index: int) -> Variant:

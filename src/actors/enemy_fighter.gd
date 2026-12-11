@@ -25,6 +25,16 @@ var _attack_delay: float = -1.0
 var _in_attack_stance: bool = false
 
 
+func write_state(out: StreamPeerBuffer, for_owner: bool = true) -> void:
+	super.write_state(out, for_owner)
+	NetCodec.put_half(out, maxf(stun_left, 0.0))
+
+
+func read_state(data: StreamPeerBuffer) -> void:
+	super.read_state(data)
+	stun_left = NetCodec.get_half(data)
+
+
 func setup(enemy: EnemyDef, rng: RandomNumberGenerator) -> void:
 	def = enemy
 	_rng = rng

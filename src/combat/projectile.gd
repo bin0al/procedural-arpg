@@ -49,14 +49,14 @@ func setup_visual(color: Color, radius: float) -> void:
 
 ## Position only: a replica just flies where the host's projectile is.
 func write_state(out: StreamPeerBuffer) -> void:
-	out.put_float(position.x)
-	out.put_float(position.y)
-	out.put_float(position.z)
+	NetCodec.put_coord(out, position.x)
+	NetCodec.put_coord(out, position.y)
+	NetCodec.put_coord(out, position.z)
 
 
 ## Returns the replicated position (GameSession interpolates it).
 static func read_position(data: StreamPeerBuffer) -> Vector3:
-	return Vector3(data.get_float(), data.get_float(), data.get_float())
+	return Vector3(NetCodec.get_coord(data), NetCodec.get_coord(data), NetCodec.get_coord(data))
 
 
 ## Returns false once the projectile is spent.

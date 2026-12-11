@@ -6,6 +6,8 @@ extends GutTest
 const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
 const RANGER: PlayerClassDef = preload("res://data/combat/classes/ranger.tres")
 const FURIOUS: EnemyDef = preload("res://data/combat/enemies/furious_soul.tres")
+## Replicated positions are on NetCodec's grid.
+const NET_PRECISION: float = 1.0 / NetCodec.POSITION_SCALE
 
 
 class Machine:
@@ -148,7 +150,7 @@ func test_a_late_joiner_gets_everything_already_there() -> void:
 	var replica: Fighter = client.session.entity(enemy.net_id) as Fighter
 	assert_not_null(replica, "the enemy spawned before the client connected")
 	assert_true(replica is EnemyFighter)
-	assert_almost_eq(replica.net_position.x, 60.0, 0.001)
+	assert_almost_eq(replica.net_position.x, 60.0, NET_PRECISION)
 	assert_eq(client.session.players().size(), 1)
 
 
@@ -163,7 +165,7 @@ func test_client_input_moves_its_character_on_the_host() -> void:
 	_pump(30, func() -> void: client.session.submit_input(0, _move_right()))
 	assert_gt(on_host.position.x - start_x, 2.0, "moved right on the host")
 	var on_client: PlayerFighter = client.session.local_player(0)
-	assert_almost_eq(on_client.net_position.x, on_host.position.x, 0.001, "the newest snapshot matches the host")
+	assert_almost_eq(on_client.net_position.x, on_host.position.x, NET_PRECISION, "the newest snapshot matches the host")
 
 
 func test_held_state_and_commands_replicate() -> void:
@@ -377,8 +379,8 @@ func test_prediction_agrees_with_the_host_under_lag() -> void:
 	var mine: PlayerFighter = client.session.local_player(0)
 	var on_host: PlayerFighter = host.session.players()[0]
 	assert_gt(on_host.position.x, 3.0, "it really moved")
-	assert_almost_eq(mine.position.x, on_host.position.x, 0.001, "settled where the host has it")
-	assert_almost_eq(mine.position.z, on_host.position.z, 0.001)
+	assert_almost_eq(mine.position.x, on_host.position.x, NET_PRECISION, "settled where the host has it")
+	assert_almost_eq(mine.position.z, on_host.position.z, NET_PRECISION)
 
 
 func test_walls_stop_prediction_as_they_stop_the_host() -> void:
@@ -394,7 +396,7 @@ func test_walls_stop_prediction_as_they_stop_the_host() -> void:
 	var on_host: PlayerFighter = host.session.players()[0]
 	assert_lt(on_host.position.x, 2.5, "the host's character stopped at the wall")
 	assert_lt(worst, 0.01)
-	assert_almost_eq(mine.position.x, on_host.position.x, 0.001)
+	assert_almost_eq(mine.position.x, on_host.position.x, NET_PRECISION)
 
 
 func test_a_small_correction_glides_and_a_large_one_snaps() -> void:
@@ -406,7 +408,7 @@ func test_a_small_correction_glides_and_a_large_one_snaps() -> void:
 	var mine: PlayerFighter = client.session.local_player(0)
 	on_host.position.x += 0.5
 	_pump(8)
-	assert_almost_eq(mine.position.x, on_host.position.x, 0.001, "corrected at once")
+	assert_almost_eq(mine.position.x, on_host.position.x, NET_PRECISION, "corrected at once")
 	var drawn: float = mine.position.x + mine.render_offset.x
 	assert_lt(drawn, on_host.position.x - 0.05, "but still drawn on its way there")
 	_pump(30)
@@ -425,7 +427,7 @@ func test_the_host_overrules_a_wrong_prediction() -> void:
 	on_host.position.x += 5.0  # Something the client couldn't predict: a shove.
 	_drive(20, CombatInput.new())
 	var mine: PlayerFighter = client.session.local_player(0)
-	assert_almost_eq(mine.position.x, on_host.position.x, 0.001)
+	assert_almost_eq(mine.position.x, on_host.position.x, NET_PRECISION)
 
 
 func test_a_lost_input_is_recovered_from_the_next_message() -> void:
@@ -466,3 +468,52 @@ func test_inputs_are_applied_one_per_tick_in_order() -> void:
 	var mine: PlayerFighter = client.session.local_player(0)
 	assert_eq(on_host.input_ack, 10, "every input applied, none skipped")
 	assert_eq(mine.input_ack, 10, "and acknowledged")
+
+
+# --- Snapshot size ----------------------------------------------------------------------
+
+func test_unchanged_entities_are_sent_twice_then_only_refreshed() -> void:
+	for i: int in 10:
+		_enemy(Vector3(60.0 + 3.0 * i, 0.0, 60.0))
+	_connect_client()
+	_pump(10)
+	var peer: int = client.session.my_peer_id()
+	var header: int = 6
+	var sizes: Array[int] = []
+	for i: int in GameSession.REFRESH_TICKS:
+		_pump(1)
+		if host.session.tick % GameSession.SNAPSHOT_EVERY == 0:
+			sizes.append(host.session.last_snapshot_size[peer])
+	assert_eq(sizes.count(header), sizes.size() - 1, "idle enemies cost nothing but one refresh: %s" % [sizes])
+	assert_gt(sizes.max(), header + 10 * 20, "the refresh carries all ten")
+	assert_lt(sizes.max(), header + 10 * 32, "about 25 bytes per idle enemy")
+
+
+func test_a_reappearing_entity_starts_moving_when_it_did() -> void:
+	var enemy: EnemyFighter = _enemy(Vector3(60.0, 0.0, 60.0))
+	_connect_client()
+	_pump(40)
+	var replica: Fighter = client.session.entity(enemy.net_id) as Fighter
+	enemy.position.x += 1.0  # Teleports between two snapshots after a long idle gap.
+	_pump(GameSession.SNAPSHOT_EVERY)
+	client.session.update_replicas(0.0)
+	assert_almost_eq(replica.position.x, 60.0, NET_PRECISION, "still where it was, 4 ticks back")
+
+
+func test_hud_fields_go_only_to_the_owner() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(4)
+	var hosts_on_host: PlayerFighter = host.session.local_player(0)
+	var clients_on_host: PlayerFighter
+	for player: PlayerFighter in host.session.players():
+		if player != hosts_on_host:
+			clients_on_host = player
+	hosts_on_host.item_uses[0] = 1
+	clients_on_host.item_uses[0] = 2
+	_pump(4)
+	var hosts_on_client: PlayerFighter = client.session.entity(hosts_on_host.net_id) as PlayerFighter
+	var mine: PlayerFighter = client.session.local_player(0)
+	assert_eq(mine.item_uses[0], 2, "the owner sees its own")
+	assert_ne(hosts_on_client.item_uses[0], 1, "nobody else's")

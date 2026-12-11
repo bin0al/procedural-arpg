@@ -28,6 +28,15 @@ func push(tick: int, at: Vector3, facing_direction: Vector3) -> void:
 		_angles.remove_at(0)
 
 
+## Repeats the newest sample at `at_tick`, if that is later. The host leaves entities
+## that haven't changed out of snapshots, so one that reappears stood still until then.
+func hold_until(at_tick: int) -> void:
+	if _ticks.is_empty() or at_tick <= _ticks[_ticks.size() - 1]:
+		return
+	var angle: float = _angles[_angles.size() - 1]
+	push(at_tick, _positions[_positions.size() - 1], Vector3(sin(angle), 0.0, cos(angle)))
+
+
 func is_empty() -> bool:
 	return _ticks.is_empty()
 

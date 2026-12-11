@@ -31,6 +31,9 @@ var kill_threat: float = 0.0
 var respawn_left: float = 0.0
 ## The newest input sequence number the host has applied to this character: a client
 ## replays its own inputs after this one on top of each snapshot (GameSession).
+## Flag in replicated state: the owner-only fields follow.
+const OWNER_FIELDS: int = 0x80
+
 var input_ack: int = 0
 ## A client's own character: moved by its local input ahead of the host, and corrected
 ## by each snapshot.
@@ -151,27 +154,35 @@ func guard_specs() -> Array[GuardSpec]:
 
 ## Adds what the HUD shows for a player: weapon set, aim lock, loaded weapons, respawn
 ## timer, item uses, skill cooldowns and buffs.
-func write_state(out: StreamPeerBuffer) -> void:
-	super.write_state(out)
+## `for_owner` adds what only the owning machine needs: its input ack (prediction) and
+## its HUD (item uses, cooldowns, buffs). Other machines don't get them.
+func write_state(out: StreamPeerBuffer, for_owner: bool = true) -> void:
+	super.write_state(out, for_owner)
 	out.put_u8(weapon_set_index)
 	var flags: int = 1 if aim_locked else 0
-	for i: int in _loaded.size():
+	for i: int in mini(_loaded.size(), 6):
 		if _loaded[i]:
 			flags |= 2 << i
+	if for_owner:
+		flags |= OWNER_FIELDS
 	out.put_u8(flags)
-	out.put_float(respawn_left)
+	if dead:
+		NetCodec.put_half(out, respawn_left)
+	if aim_locked:
+		NetCodec.put_direction(out, locked_aim)
+	if not for_owner:
+		return
 	out.put_u32(input_ack)
-	out.put_float(atan2(locked_aim.x, locked_aim.z))
 	out.put_u8(item_uses.size())
 	for uses: int in item_uses:
 		out.put_u8(clampi(uses, 0, 255))
 	out.put_u8(class_def.skills.size())
 	for spec: ActionSpec in class_def.skills:
-		out.put_float(cooldown_left(spec))
+		NetCodec.put_half(out, cooldown_left(spec))
 	out.put_u8(buffs.size())
 	for buff: Buff in buffs:
 		out.put_utf8_string(buff.label)
-		out.put_float(buff.remaining)
+		NetCodec.put_half(out, buff.remaining)
 		out.put_u8(clampi(buff.poison_charges, 0, 255))
 
 
@@ -180,12 +191,14 @@ func read_state(data: StreamPeerBuffer) -> void:
 	weapon_set_index = clampi(data.get_u8(), 0, maxi(class_def.weapon_sets.size() - 1, 0))
 	var flags: int = data.get_u8()
 	aim_locked = (flags & 1) != 0
-	for i: int in _loaded.size():
+	for i: int in mini(_loaded.size(), 6):
 		_loaded[i] = (flags & (2 << i)) != 0
-	respawn_left = data.get_float()
+	respawn_left = NetCodec.get_half(data) if dead else 0.0
+	if aim_locked:
+		locked_aim = NetCodec.get_direction(data)
+	if (flags & OWNER_FIELDS) == 0:
+		return
 	input_ack = data.get_u32()
-	var aim_angle: float = data.get_float()
-	locked_aim = Vector3(sin(aim_angle), 0.0, cos(aim_angle))
 	var item_count: int = data.get_u8()
 	item_uses.resize(item_count)
 	for i: int in item_count:
@@ -193,14 +206,14 @@ func read_state(data: StreamPeerBuffer) -> void:
 	var skill_count: int = data.get_u8()
 	_cooldowns.clear()
 	for i: int in skill_count:
-		var left: float = data.get_float()
+		var left: float = NetCodec.get_half(data)
 		if left > 0.0 and i < class_def.skills.size():
 			_cooldowns[class_def.skills[i]] = left
 	var buff_count: int = data.get_u8()
 	buffs.clear()
 	for i: int in buff_count:
 		var buff: Buff = Buff.new(null, data.get_utf8_string(), 0.0)
-		buff.remaining = data.get_float()
+		buff.remaining = NetCodec.get_half(data)
 		buff.poison_charges = data.get_u8()
 		buffs.append(buff)
 

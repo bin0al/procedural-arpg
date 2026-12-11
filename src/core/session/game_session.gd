@@ -14,7 +14,9 @@ extends Node
 ##
 ## Replication: reliable spawn and despawn messages, an unreliable snapshot of every
 ## entity's state every SNAPSHOT_EVERY ticks, and reliable events for presentation
-## (hits, explosions). Clients show replicas INTERPOLATION_TICKS behind the newest
+## (hits, explosions). Snapshots are compact (NetCodec) and per client: an entity whose
+## state hasn't changed is sent twice (in case one is lost), then only every
+## REFRESH_TICKS; a player's input ack and HUD fields go only to its owner. Clients show replicas INTERPOLATION_TICKS behind the newest
 ## snapshot, except their own players' characters, which they predict: each local input
 ## moves the character at once, and each snapshot rewinds it to the host's state and
 ## replays the inputs the host hadn't applied yet (its input_ack says which).
@@ -62,6 +64,8 @@ const CORRECTION_EASE_RATE: float = 15.0
 const SNAP_DISTANCE: float = 2.0
 ## Unacknowledged inputs a client keeps for replay: two seconds.
 const MAX_HISTORY: int = 120
+## An unchanged entity is still sent this often, in case both its last sends were lost.
+const REFRESH_TICKS: int = 30
 ## Commands a client may send in one message.
 const MAX_COMMANDS: int = 16
 
@@ -80,6 +84,10 @@ var _next_id: int = 1
 # Host only.
 ## Peers that said hello and receive spawns and snapshots.
 var _ready_peers: Dictionary[int, bool] = {}
+## Peer -> entity id -> [state bytes last sent, times sent unchanged, tick last sent].
+var _sent: Dictionary[int, Dictionary] = {}
+## Peer -> bytes in the last snapshot sent to it, all parts (for tests and debugging).
+var last_snapshot_size: Dictionary[int, int] = {}
 var _inputs: Dictionary[int, CombatInput] = {}
 ## Player key -> [sequence, CombatInput] pairs from a client, applied one per tick.
 var _input_queues: Dictionary[int, Array] = {}
@@ -245,8 +253,7 @@ func step() -> void:
 	world.step(TICK)
 	tick += 1
 	if tick % SNAPSHOT_EVERY == 0 and not _ready_peers.is_empty():
-		for part: PackedByteArray in _encode_snapshot():
-			_snapshot.rpc(part)
+		_send_snapshots()
 
 
 func _process(delta: float) -> void:
@@ -481,6 +488,8 @@ func _forget(id: int) -> void:
 		return
 	_entities.erase(id)
 	_motions.erase(id)
+	for sent: Dictionary in _sent.values():
+		sent.erase(id)
 	var player: PlayerFighter = node as PlayerFighter
 	if player != null:
 		var key: int = player_key(player.owner_peer, player.player_slot)
@@ -509,7 +518,7 @@ func _send_spawn(peer: int, id: int) -> void:
 		var player: PlayerFighter = node as PlayerFighter
 		kind = Kind.PLAYER
 		info = [player.class_def.resource_path, player.owner_peer, player.player_slot]
-		player.write_state(state)
+		player.write_state(state, player.owner_peer == peer)
 	elif node is EnemyFighter:
 		var enemy: EnemyFighter = node as EnemyFighter
 		kind = Kind.ENEMY
@@ -523,28 +532,60 @@ func _send_spawn(peer: int, id: int) -> void:
 	_spawn.rpc_id(peer, id, kind, info, state.data_array)
 
 
-## The current state of every entity, as one or more messages: each is the tick, an
-## entity count, then per entity its id, state size and state.
-func _encode_snapshot() -> Array[PackedByteArray]:
+func _send_snapshots() -> void:
+	var shared: Dictionary[int, PackedByteArray] = {}
+	for id: int in _entities:
+		shared[id] = _encode_entity(_entities[id], false)
+	for peer: int in _ready_peers:
+		var size: int = 0
+		for part: PackedByteArray in _encode_snapshot(peer, shared):
+			_snapshot.rpc_id(peer, part)
+			size += part.size()
+		last_snapshot_size[peer] = size
+
+
+func _encode_entity(node: Node3D, for_owner: bool) -> PackedByteArray:
+	var state: StreamPeerBuffer = StreamPeerBuffer.new()
+	if node is Fighter:
+		(node as Fighter).write_state(state, for_owner)
+	else:
+		(node as Projectile).write_state(state)
+	return state.data_array
+
+
+## What `peer` needs of the current state, as one or more messages: each is the tick,
+## an entity count, then per entity its id, state size and state. `shared` is every
+## entity's state as anyone but its owner sees it.
+func _encode_snapshot(peer: int, shared: Dictionary[int, PackedByteArray]) -> Array[PackedByteArray]:
+	if not _sent.has(peer):
+		_sent[peer] = {}
+	var sent: Dictionary = _sent[peer]
 	var parts: Array[PackedByteArray] = []
 	var body: StreamPeerBuffer = StreamPeerBuffer.new()
 	var count: int = 0
-	var state: StreamPeerBuffer = StreamPeerBuffer.new()
 	for id: int in _entities:
-		state.clear()
 		var node: Node3D = _entities[id]
-		if node is Fighter:
-			(node as Fighter).write_state(state)
+		var player: PlayerFighter = node as PlayerFighter
+		var state: PackedByteArray = shared[id]
+		if player != null and player.owner_peer == peer:
+			state = _encode_entity(player, true)
+		var last: Array = sent.get(id, [])
+		if not last.is_empty() and last[0] == state:
+			if int(last[1]) >= 2 and tick - int(last[2]) < REFRESH_TICKS:
+				continue
+			last[1] = int(last[1]) + 1
+			last[2] = tick
 		else:
-			(node as Projectile).write_state(state)
-		if count > 0 and body.get_size() + 6 + state.get_size() > SNAPSHOT_BUDGET:
+			sent[id] = [state, 1, tick]
+		if count > 0 and body.get_size() + 6 + state.size() > SNAPSHOT_BUDGET:
 			parts.append(_snapshot_part(count, body))
 			body.clear()
 			count = 0
 		body.put_u32(id)
-		body.put_u16(state.get_size())
-		body.put_data(state.data_array)
+		body.put_u16(state.size())
+		body.put_data(state)
 		count += 1
+	# Always at least the tick: it drives the client's clock.
 	if count > 0 or parts.is_empty():
 		parts.append(_snapshot_part(count, body))
 	return parts
@@ -593,6 +634,8 @@ func _on_peer_disconnected(peer: int) -> void:
 	if not is_host():
 		return
 	_ready_peers.erase(peer)
+	_sent.erase(peer)
+	last_snapshot_size.erase(peer)
 	for key: int in _players.keys():
 		var player: PlayerFighter = _players.get(key)
 		if player != null and player.owner_peer == peer:
@@ -723,8 +766,10 @@ func _snapshot(bytes: PackedByteArray) -> void:
 		if node is Fighter:
 			var fighter: Fighter = node as Fighter
 			fighter.read_state(state)
+			motion.hold_until(tick - SNAPSHOT_EVERY)
 			motion.push(tick, fighter.net_position, fighter.net_facing)
 		else:
+			motion.hold_until(tick - SNAPSHOT_EVERY)
 			motion.push(tick, Projectile.read_position(state), Vector3.FORWARD)
 
 

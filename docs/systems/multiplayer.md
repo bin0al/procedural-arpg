@@ -42,29 +42,29 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 ### Game state core (E3)
 
-`GameSession` (`src/core/session/`) runs on every machine in a session. *Leaning* (built 2026-12-10, first slice).
+`GameSession` (`src/core/session/`) runs on every machine in a session. *Leaning* (built 2026-12-10).
 
-- **Authority.** The host's session owns the simulation (`CombatWorld`) and is the only place state changes. A client's session holds **replicas**: the same fighter classes, never stepped, with no collision, filled from snapshots. Presentation (views, HUD, camera) reads entities and listens to signals the same way on host and client.
+- **Authority.** The host's session owns the simulation (`CombatWorld`) and is the only place state changes. A client's session holds **replicas**: the same fighter classes, never stepped, filled from snapshots. They push into nothing (collision mask 0) but keep their layer, so a predicted character bumps into them as on the host. Presentation (views, HUD, camera) reads entities and listens to signals the same way on host and client.
 - **Commands** are the only way in: `join_local_player`, `leave_local_player`, `change_class`, `submit_input`. On the host they apply directly; a client sends them to the host, which checks them (slot range, known class, known commands, well-formed input). Host-only setup (spawning enemies) adds to the `CombatWorld`, and the session replicates whatever enters or leaves it.
 - **Players** are keyed by (peer id, local slot). A disconnected peer's characters leave.
 - **Ticks.** 60 Hz fixed ticks; the owner calls `step()` once per physics tick after submitting local input.
-- **Input.** Clients send their held state every tick with a sequence number, unreliable (18 bytes, 26 with a pointer aim point). One-shot commands travel separately and reliably, so a lost packet never loses a press. The host queues each client's inputs and applies one per tick, in order. If the queue passes 8 (the client ran ahead, or packets bunched up), it drops all but the newest 2. Each player's snapshot state carries the newest sequence applied (`input_ack`).
+- **Input.** Clients send their held state every tick with a sequence number, unreliable (18 bytes, 26 with a pointer aim point, plus the tick their screen showed). Each message repeats the newest 3 inputs, so one lost packet costs nothing. One-shot commands travel separately and reliably, so a lost packet never loses a press. The host queues each client's inputs and applies one per tick, in order, skipping any it already has. If the queue passes 8 (the client ran ahead, or packets bunched up), it drops all but the newest 2. Each player's snapshot state carries the newest sequence applied (`input_ack`).
 - **Replication.**
   - Spawns and despawns are reliable, naming definitions by resource path. A client that connects says hello and gets every existing entity.
-  - Snapshots are unreliable at 30 Hz: every entity's state, split into messages of about 1.1 KB to stay under ENet's MTU.
+  - Snapshots are unreliable at 30 Hz, one per client, split into messages of about 1.1 KB to stay under ENet's MTU. Each carries the host tick and the entities that client needs.
+  - State is compact (`NetCodec`): positions to 1/256 m in 3 bytes, angles in 2, speeds, hp and timers as half floats, and fields that don't apply (no action, no guard) left out. An enemy in an action is 24 bytes (44 before) and another player's character 21 (about 80 before), plus 6 bytes of id and size.
+  - An entity whose state hasn't changed is sent twice, in case one is lost, then only every 30 ticks. A client that gets an entity again after a gap holds it still until the previous snapshot, so it starts moving when it really did. A full arena of idle enemies costs almost nothing.
+  - A player's input ack and HUD fields (item uses, cooldowns, buffs) go only to its owner: 34 bytes for your own character.
   - Events for presentation (hits, explosions) are reliable.
 - **Interpolation.** Clients show other players and enemies 4 ticks (two snapshots) behind the newest snapshot and never extrapolate (`ReplicaMotion`). Other state (hp, action phase) applies on arrival.
 - **Prediction.** A client moves its own characters at once: each input runs `PlayerFighter.predict_step()` (turning and movement, colliding with walls and enemy replicas as on the host), predicting from the same decoded bytes the host gets. Each snapshot rewinds the character to the host's position, velocity and facing, and replays the inputs after `input_ack`. Actions, guarding and their effect on speed stay the host's and come from the newest snapshot. Leaps, hit-stop and death aren't predicted: the character holds where the host put it. `last_correction` reports how far each snapshot moved it. Tests with 2–4 ticks of lag each way, with and without a wall, see no correction above 1 cm.
+- **Correction smoothing.** A correction (bumping an enemy that has moved on since its interpolated position, a shove) moves the character at once but not its view: `render_offset` keeps it drawn where it was and eases to zero, 90% in about 150 ms. Corrections over 2 m (a respawn, a leap's landing) snap.
+- **Blocks and parries are judged on the defender's screen** (combat.md, *Settled*). Each input carries the host tick the player's screen showed (`view_time`), and a guard counts from when the player saw it go up. Hits on a remote player are held for their measured lag plus 2 ticks, capped at half a second, so a block they made while watching the swing reaches the host first. A held hit is then judged against the guard up at the moment it landed, even one already lowered again. Until then the attacker gets a pending result that counts as landed (MP on hit and kill credit wait for the resolution). The host's own players are judged at once. The cost is that damage to a remote player shows up their lag later, which they don't notice because it matches what they saw.
 - **Single-player** is a session on Godot's default `OfflineMultiplayerPeer`: the same code with no peers (Q1).
 - **Tests** run a host and clients in one process over `LoopbackPeer` (`src/platform/net/`), an in-memory `MultiplayerPeer`, each with its own `SceneMultiplayer` set on its own branch of the tree.
 - **Trying it:** the E1 arena runs through the session. `-- --host` and `-- --join=ADDRESS` connect two copies over ENet (joining by code is E4).
 
-Still to do in E3:
-
-- **Parry timing judged on the defender's screen** (combat.md, *Settled*): the client reports when the block went up relative to the attack it saw.
-- **Correction smoothing:** a misprediction (bumping an enemy that has moved on since its interpolated position) snaps the character. If that shows in play, ease the view toward the corrected position instead.
-- **Input redundancy:** each input message could repeat the last few inputs, so a lost packet doesn't cost the host a tick of input.
-- **Smaller snapshots:** quantized positions, sending only what changed, and HUD-only fields (cooldowns, buffs, item uses) only to the owning machine. A full arena of about 50 enemies is roughly 2.5 KB per snapshot today.
+Left for later: interest management (sending each client only what is near its players) once regions are bigger than an arena, and delta encoding against acknowledged snapshots if bandwidth ever matters. Neither is needed at arena scale.
 
 ### Transport spike (E2)
 
