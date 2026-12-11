@@ -130,12 +130,15 @@ Starting values for the average character. *Leaning:* tune in E1.
 ### Enemies
 
 - **Targeting by threat:** enemies target characters by a calculated threat value. Actions, skills and gear all raise a character's threat. *Settled.*
-- Hitting an enemy raises the attacker's threat for that enemy only, in proportion to the damage. Kills add threat that decays over time. *Settled.*
-- **Detection range scales with threat:** low-threat characters are noticed later. This allows limited stealth that still works in co-op. *Settled.*
+- Hitting an enemy raises the attacker's threat for that enemy only, in proportion to the damage. *Settled.*
+- **Deaths raise threat nearby** (Q28): every enemy within the witness radius of an enemy's death gains threat toward the whole party. This replaces kill threat on the killer. *Settled.*
+- **Detection range scales with threat:** low-threat characters are noticed later. This allows limited stealth that still works in co-op. A character's threat for an enemy is their own (skills, buffs, later gear) plus that enemy's threat toward them. Being hit always makes an enemy aware of its attacker. *Settled.*
+- **Losing interest** (Q28): an enemy's threat holds while it keeps rising, and while the character keeps hurting enemies near it; then it decays. An engaged enemy follows its target to twice the detection range, so once the threat has decayed enough and the character is out of reach, it goes home. It keeps its damage, so underlevelled players can chip away at an enemy, inefficiently. Groups don't wake as one: deaths alert their neighbours. *Settled.*
+- **No attack slots:** any number of melee enemies attack one character at once; they spread around the target rather than stacking. *Settled.*
 - Keep the threat system simple. Extras, such as a one-time threat bonus for every enemy on screen when combat starts, are added only if tuning needs them. *Leaning.*
 - Enemies' first attacks out of idle or movement get a random delay, so a group never attacks in lockstep. *Settled.*
 - **Encounters:** enemies wait in groups for players to approach and start the fight, instead of spawning continuously and streaming toward them. Crowds build up and must be dealt with. *Settled.*
-- **Prototype enemies:** three spirits ([content/enemies/](../content/enemies/)): the ranged [Thoughtful Soul](../content/enemies/thoughtful-soul.md), the swarming [Furious Soul](../content/enemies/furious-soul.md) and the guarding [Stoic Soul](../content/enemies/stoic-soul.md). Spawn mix: 60% Thoughtful, 35% Furious, 5% Stoic. *Settled.* Both common types deal little damage and die quickly; left alone, they build up until their chip damage becomes a real threat. Spirits float, so their animation stays simple.
+- **Prototype enemies:** three spirits ([content/enemies/](../content/enemies/), data in `data/enemies/`): the ranged [Thoughtful Soul](../content/enemies/thoughtful-soul.md), the swarming [Furious Soul](../content/enemies/furious-soul.md) and the guarding [Stoic Soul](../content/enemies/stoic-soul.md). Spawn mix: 60% Thoughtful, 35% Furious, 5% Stoic. *Settled.* Both common types deal little damage and die quickly; left alone, they build up until their chip damage becomes a real threat. Spirits float, so their animation stays simple.
 - Enemy numbers, group sizes, when enemies lose interest and threat numbers start as E1 placeholders. *Leaning.*
 
 ## Technical
@@ -145,6 +148,7 @@ Starting values for the average character. *Leaning:* tune in E1.
 - Hit-pause must not desynchronise the simulation: treat it as a presentation effect, or apply it identically on all peers. To be settled in E1/E3. It applies to the attacker and its targets only, never globally, because several players fight at once. *Settled.*
 - **Parry timing under latency:** judge a parry against what the defending player saw (their block press relative to the attack's wind-up on their own screen). Friends-only play means the host can trust the client's timing, and latency won't shrink the window. *Settled.*
 - **Percentage modifiers:** sum them, apply them once, and clamp the result to a floor so stacked penalties never reach zero. *Proposed.*
+- **Enemy AI (E7):** `EnemyFighter` keeps a threat table per character (`ThreatRules` holds the placeholder numbers: 8 threat per witnessed death within 12 m, 0.1 per point of damage, a 5 s hold, then a 4 s half-life). `CombatWorld` tells a fighter's living allies when one of them dies or is hit, through `on_ally_died` and `on_ally_hit`; poison ticks count as damage. In a region an enemy walks a navmesh path for its `size_class` (re-queried every 0.5 s, straight within 2.5 m), and allies closer than both radii plus 0.8 m push it aside, minus any push away from its target. `SpawnPlan` (`src/world/`) places each region's groups from its mob pool on free walkable pixels, deterministically from the region seed.
 - **Test classes are replaceable:** each class is one flattened definition (stats, weapons, armour). Combat code reads stats, weapon functions and timings through a small interface, so the real item, stat and class systems (D4, E11, E17) can replace the test data without changes to combat code.
 
 ## Open questions

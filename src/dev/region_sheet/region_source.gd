@@ -2,7 +2,8 @@ extends ContactSheetSource
 ## Contact sheet for RegionMap (E6): one realized region per seed, top-down at 1 px per
 ## metre. Tiles use the registry's editor colours, hill-shaded by floor height (light
 ## from the north-west), so slopes and ledges read; black is outside the active chunks.
-## Spawn groups are pink, chests gold, arrivals white.
+## Spawn groups are pink, chests gold, arrivals white. Each enemy of the spawn plan
+## (SpawnPlan, E7, with the arena's seed) is a dot in its enemy's colour.
 
 const BACKGROUND: Color = Color(0.07, 0.08, 0.1)
 const SPAWN: Color = Color(1.0, 0.3, 0.85)
@@ -19,6 +20,7 @@ var _tiles: TileRegistry
 var _last: RegionMap
 var _last_seed: int = -1
 var _last_layout: Layout
+var _last_members: int = 0
 
 
 func build_cell(seed_value: int) -> Node:
@@ -31,7 +33,13 @@ func build_cell(seed_value: int) -> Node:
 		_last = null
 		return _message("\n".join(_last_layout.errors))
 	_last = RegionMap.build(_last_layout, _tiles)
-	return image_cell(render(_last, _tiles))
+	var image: Image = render(_last, _tiles)
+	var members: Array[SpawnPlan.Member] = SpawnPlan.plan(_last, _region, Seeds.derive(Seeds.derive_named(seed_value, "region.spawns"), 0))
+	_last_members = members.size()
+	for member: SpawnPlan.Member in members:
+		var enemy: EnemyDef = EnemyDef.load_id(member.enemy_id)
+		_dot(image, member.position, enemy.color if enemy != null else Color.MAGENTA, 1)
+	return image_cell(image)
 
 
 func cell_title(seed_value: int) -> String:
@@ -43,7 +51,7 @@ func cell_title(seed_value: int) -> String:
 		if _last.codes[i] != 0:
 			low = mini(low, _last.heights[i])
 			high = maxi(high, _last.heights[i])
-	return "seed %d: %d spawns, %.1f m of height" % [seed_value, _last.spawns.size(), (high - low) * RoomDef.HEIGHT_STEP]
+	return "seed %d: %d spawns, %d enemies, %.1f m of height" % [seed_value, _last.spawns.size(), _last_members, (high - low) * RoomDef.HEIGHT_STEP]
 
 
 func sheet_title() -> String:
@@ -78,9 +86,9 @@ static func render(map: RegionMap, tiles: TileRegistry) -> Image:
 	return image
 
 
-static func _dot(image: Image, at: Vector3, color: Color) -> void:
-	for dy: int in range(-2, 3):
-		for dx: int in range(-2, 3):
+static func _dot(image: Image, at: Vector3, color: Color, half: int = 2) -> void:
+	for dy: int in range(-half, half + 1):
+		for dx: int in range(-half, half + 1):
 			var p: Vector2i = Vector2i(floori(at.x) + dx, floori(at.z) + dy)
 			if p.x >= 0 and p.y >= 0 and p.x < image.get_width() and p.y < image.get_height():
 				image.set_pixelv(p, color)

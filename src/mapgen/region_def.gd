@@ -1,9 +1,11 @@
 class_name RegionDef
 extends RefCounted
 ## A region definition (world.md): which room set a region uses, its size and how many
-## rooms it aims for, and its exits with their zones. JSON in data/regions/ (Q19). Only
-## what layout (E5) needs so far; the mob pool and challenge level come with E7 and E13.
+## rooms it aims for, its exits with their zones, and the enemies that wait at its spawn
+## markers. JSON in data/regions/ (Q19). The challenge level comes with E13.
 ## `corridors` (optional) sets the style, reach and spawn spacing of loop corridors.
+## `mob_pool` (optional; none means no enemies) maps enemy IDs (data/enemies/) to whole
+## weights, and `group_size` is [least, most] enemies per spawn marker.
 ##
 ## The region is a rectangle in metres, x right and y down like room pixels. An exit's
 ## zone is a band along one side: `span` is the part of that side (0 to 1, left to right
@@ -12,13 +14,16 @@ extends RefCounted
 
 const ROOT: String = "res://data/regions"
 const FORMAT_VERSION: int = 1
-const FIELDS: Array[String] = ["format_version", "room_set", "size", "rooms", "exits", "corridors"]
+const FIELDS: Array[String] = ["format_version", "room_set", "size", "rooms", "exits", "corridors", "mob_pool", "group_size"]
 const CORRIDOR_FIELDS: Array[String] = ["style", "reach", "spawn_spacing"]
 ## "curved" corridors meander and are smoothed; "straight" ones run in straight lines
 ## with right-angle turns.
 const CORRIDOR_STYLES: Array[String] = ["curved", "straight"]
-## Corridor spawn spacing in metres, until encounter density is designed (E7).
+## Corridor spawn spacing in metres. A placeholder, tuned through play.
 const DEFAULT_SPAWN_SPACING: int = 60
+## Enemies per spawn marker unless the region says otherwise. A placeholder.
+const DEFAULT_GROUP_SIZE: Vector2i = Vector2i(5, 9)
+const MAX_GROUP_SIZE: int = 40
 const EXIT_FIELDS: Array[String] = ["destination", "side", "span", "depth"]
 const SIDES: Array[String] = ["n", "e", "s", "w"]
 const MIN_SIZE: int = 32
@@ -70,6 +75,10 @@ var corridor_style: String = "curved"
 var loop_reach: int = 0
 ## A corridor gets a spawn group about every this many metres; 0 for none.
 var spawn_spacing: int = DEFAULT_SPAWN_SPACING
+## Enemy ID -> weight (SpawnPlan); empty for a region without enemies.
+var mob_pool: Dictionary[String, int] = {}
+## Least and most enemies per spawn marker.
+var group_size: Vector2i = DEFAULT_GROUP_SIZE
 
 
 static func load_file(path: String) -> Result:
@@ -124,6 +133,15 @@ static func parse(region_name: String, text: String) -> Result:
 				region.exits.append(exit)
 	if data.has("corridors"):
 		_read_corridors(data.corridors, region, fail)
+	if data.has("mob_pool"):
+		_read_mob_pool(data.mob_pool, region, fail)
+	if data.has("group_size"):
+		var group: Variant = data.group_size
+		if group is Array and (group as Array).size() == 2 and JsonCheck.is_int(group[0]) and JsonCheck.is_int(group[1]) \
+				and 1 <= int(group[0]) and int(group[0]) <= int(group[1]) and int(group[1]) <= MAX_GROUP_SIZE:
+			region.group_size = Vector2i(int(group[0]), int(group[1]))
+		else:
+			fail.call("\"group_size\" must be [least, most] with 1 <= least <= most <= %d" % MAX_GROUP_SIZE)
 	var seen: PackedStringArray = PackedStringArray()
 	for exit: Exit in region.exits:
 		if seen.has(exit.destination):
@@ -132,6 +150,20 @@ static func parse(region_name: String, text: String) -> Result:
 	if result.errors.is_empty():
 		result.region = region
 	return result
+
+
+static func _read_mob_pool(data: Variant, region: RegionDef, fail: Callable) -> void:
+	if not data is Dictionary:
+		fail.call("\"mob_pool\" must be an object of enemy IDs and weights")
+		return
+	for key: Variant in data:
+		var weight: Variant = data[key]
+		if not JsonCheck.is_snake_case(str(key)):
+			fail.call("mob_pool: \"%s\" must be an enemy ID in snake_case" % key)
+		elif not JsonCheck.is_int(weight) or int(weight) < 1:
+			fail.call("mob_pool: the weight of \"%s\" must be a whole number, at least 1" % key)
+		else:
+			region.mob_pool[str(key)] = int(weight)
 
 
 static func _read_corridors(data: Variant, region: RegionDef, fail: Callable) -> void:

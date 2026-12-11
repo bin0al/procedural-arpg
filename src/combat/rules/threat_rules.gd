@@ -1,19 +1,27 @@
 class_name ThreatRules
 extends RefCounted
-## Threat placeholders (docs/systems/combat.md, Enemies). A character's threat sets how
-## far away enemies notice them; damage adds personal threat for the enemy hit; kills
-## add threat that fades. Pure functions; numbers to tune.
+## Threat placeholders (Q28, docs/systems/combat.md, Enemies). An enemy notices a
+## character within a detection range set by the character's own threat plus the
+## enemy's threat toward them, and follows an engaged target to LEASH_FACTOR times
+## that. An enemy's threat toward a character rises with damage the character deals it
+## and with every enemy death it witnesses (for the whole party); it holds for
+## THREAT_HOLD after rising, or after the character last hurt an enemy near it, then
+## halves every THREAT_HALF_LIFE. Pure functions; numbers to tune.
 
 const DETECTION_BASE: float = 4.0
 const DETECTION_PER_THREAT: float = 0.6
 const DETECTION_MAX: float = 20.0
 ## An engaged enemy follows its target out to this multiple of the detection range.
 const LEASH_FACTOR: float = 2.0
-## An enemy that was hit follows its attacker at least this far (snipers get chased).
-const LEASH_WHEN_HIT: float = 30.0
 const THREAT_PER_DAMAGE: float = 0.1
-const KILL_THREAT: float = 4.0
-const KILL_THREAT_HALF_LIFE: float = 6.0
+## Threat an enemy's death adds toward every party member, for each enemy within
+## WITNESS_RADIUS of it.
+const DEATH_THREAT: float = 8.0
+const WITNESS_RADIUS: float = 12.0
+const THREAT_HOLD: float = 5.0
+const THREAT_HALF_LIFE: float = 4.0
+## Threat below this is forgotten.
+const THREAT_FLOOR: float = 0.05
 ## Extra score for the current target, so enemies don't flicker between players.
 const TARGET_STICKINESS: float = 3.0
 ## Score lost per metre of distance, so nearer characters win close calls.
@@ -24,19 +32,22 @@ static func detection_radius(threat: float) -> float:
 	return minf(DETECTION_BASE + DETECTION_PER_THREAT * maxf(threat, 0.0), DETECTION_MAX)
 
 
-## How far an enemy notices or keeps following a character.
-static func awareness_radius(threat: float, engaged: bool, personal: float) -> float:
-	var radius: float = detection_radius(threat)
-	if engaged:
-		radius *= LEASH_FACTOR
-	if personal > 0.0:
-		radius = maxf(radius, LEASH_WHEN_HIT)
-	return radius
+## How far an enemy notices (or, engaged, keeps following) a character with this much
+## threat toward it: their own plus the enemy's.
+static func awareness_radius(threat: float, engaged: bool) -> float:
+	return detection_radius(threat) * (LEASH_FACTOR if engaged else 1.0)
 
 
-static func target_score(threat: float, personal: float, distance: float, is_current: bool) -> float:
-	return threat + personal - distance * DISTANCE_WEIGHT + (TARGET_STICKINESS if is_current else 0.0)
+## The least threat whose detection radius reaches `distance` (more than DETECTION_MAX
+## can't be reached; this returns what would, uncapped).
+static func threat_to_detect(distance: float) -> float:
+	return maxf(0.0, (distance - DETECTION_BASE) / DETECTION_PER_THREAT)
 
 
-static func decay_kill_threat(value: float, dt: float) -> float:
-	return value * pow(0.5, dt / KILL_THREAT_HALF_LIFE)
+static func target_score(threat: float, distance: float, is_current: bool) -> float:
+	return threat - distance * DISTANCE_WEIGHT + (TARGET_STICKINESS if is_current else 0.0)
+
+
+## `value` after `dt` seconds of decay.
+static func decay(value: float, dt: float) -> float:
+	return value * pow(0.5, dt / THREAT_HALF_LIFE)

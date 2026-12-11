@@ -185,6 +185,7 @@ func _resolve_hit(attacker: Fighter, target: Fighter, hit: Hit, landed_at: float
 		return null
 	hit_landed.emit(result)
 	if attacker != null and is_instance_valid(attacker):
+		_tell_allies_hit(result, attacker)
 		attacker.on_hit_landed(result)
 		if result.parried:
 			attacker.on_parried(target)
@@ -198,8 +199,11 @@ func deliver_periodic_damage(source: Fighter, target: Fighter, amount: float) ->
 	if result == null:
 		return
 	hit_landed.emit(result)
-	if result.killed and source != null and is_instance_valid(source):
-		source.on_kill(target)
+	if source != null and is_instance_valid(source):
+		target.on_periodic_damage(result, source)
+		_tell_allies_hit(result, source)
+		if result.killed:
+			source.on_kill(target)
 
 
 ## Hits every opponent of `team` within `radius` of `center`. Returns how many it hit.
@@ -252,4 +256,15 @@ func wall_between(from: Vector3, to: Vector3) -> bool:
 
 
 func _on_fighter_died(fighter: Fighter) -> void:
+	for ally: Fighter in fighters.duplicate():
+		if ally != fighter and ally.team == fighter.team and not ally.dead:
+			ally.on_ally_died(fighter)
 	fighter_died.emit(fighter)
+
+
+## Lets the target's allies see a hit (enemies keep their threat up while a character
+## fights near them, Q28).
+func _tell_allies_hit(result: HitResult, attacker: Fighter) -> void:
+	for ally: Fighter in fighters:
+		if ally != result.target and ally.team == result.target.team and not ally.dead:
+			ally.on_ally_hit(result, attacker)

@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "name": "Thoughtful Soul",
+  "color": "#d9f28c",
+  "hp": 90,
+  "speed": 3.5,
+  "radius": 0.35,
+  "height": 1.6,
+  "size_class": 2,
+  "behaviour": "keep_distance",
+  "attack_range": 12.0,
+  "preferred_range": 8.0,
+  "retreat_range": 5.0,
+  "first_attack_delay_max": 0.8,
+  "attack": {
+    "name": "Soul bolt",
+    "wind_up": 0.6,
+    "active": 0.05,
+    "hit_stop": 0.0,
+    "recovery": 1.4,
+    "move_factor": 0.0,
+    "projectile": { "damage": 30, "speed": 9.0, "max_range": 14.0, "radius": 0.2, "target_hit_stop": 0.03, "color": "#d9f28c" }
+  }
+}

@@ -5,9 +5,10 @@ extends GutTest
 
 const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
 const RANGER: PlayerClassDef = preload("res://data/combat/classes/ranger.tres")
-const FURIOUS: EnemyDef = preload("res://data/combat/enemies/furious_soul.tres")
 ## Replicated positions are on NetCodec's grid.
 const NET_PRECISION: float = 1.0 / NetCodec.POSITION_SCALE
+
+var furious_def: EnemyDef = EnemyDef.load_id("furious_soul")
 
 
 class Machine:
@@ -91,7 +92,7 @@ func _poll() -> void:
 
 func _enemy(at: Vector3) -> EnemyFighter:
 	var enemy: EnemyFighter = EnemyFighter.new()
-	enemy.setup(FURIOUS, RandomNumberGenerator.new())
+	enemy.setup(furious_def, RandomNumberGenerator.new())
 	enemy.spawn_point = at
 	host.world.add_fighter(enemy, at)
 	return enemy
@@ -246,7 +247,7 @@ func test_hits_reach_the_client() -> void:
 	_pump(GameSession.SNAPSHOT_EVERY)
 	assert_eq(results.size(), 1)
 	assert_eq(results[0].target, client.session.entity(enemy.net_id))
-	assert_almost_eq(results[0].damage, 25.0 * (1.0 - FURIOUS.defense), 0.01)
+	assert_almost_eq(results[0].damage, 25.0 * (1.0 - furious_def.defense), 0.01)
 	assert_almost_eq((results[0].target as Fighter).hp, enemy.hp, 0.01, "the snapshot carried the new hp")
 
 

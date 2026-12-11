@@ -27,7 +27,6 @@ var player_slot: int = 0
 var weapon_set_index: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
 var item_uses: Array[int] = []
-var kill_threat: float = 0.0
 var respawn_left: float = 0.0
 ## The newest input sequence number the host has applied to this character: a client
 ## replays its own inputs after this one on top of each snapshot (GameSession).
@@ -83,7 +82,6 @@ func apply_class(def: PlayerClassDef) -> void:
 
 func revive(at: Vector3) -> void:
 	super.revive(at)
-	kill_threat = 0.0
 	item_uses.clear()
 	for item: ConsumableDef in class_def.items:
 		item_uses.append(item.uses if item != null else 0)
@@ -226,7 +224,7 @@ func threat() -> float:
 	var multiplier: float = 1.0
 	for buff: Buff in buffs:
 		multiplier *= buff.threat_multiplier
-	return class_def.base_threat * multiplier + kill_threat
+	return class_def.base_threat * multiplier
 
 
 func is_loaded() -> bool:
@@ -251,7 +249,6 @@ func on_hit_landed(_result: HitResult) -> void:
 
 func on_kill(_victim: Fighter) -> void:
 	mp = minf(mp + class_def.mp_per_kill, max_mp)
-	kill_threat += ThreatRules.KILL_THREAT
 
 
 func _on_hit_taken(_hit: Hit, result: HitResult) -> void:
@@ -280,7 +277,6 @@ func _dead_step(dt: float) -> void:
 
 
 func _think(dt: float) -> void:
-	kill_threat = ThreatRules.decay_kill_threat(kill_threat, dt)
 	_regenerate_mp(dt)
 	_buffer_left -= dt
 	if _buffer_left <= 0.0:

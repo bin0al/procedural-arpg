@@ -56,7 +56,7 @@ src/
   actors/  combat/  ui/
   dev/         dev-only tools (contact sheets, room check)
   editor/      editor-only plugins (export hooks); excluded from exports
-data/          JSON definitions (tiles, feature kits, props, encounters, regions, items; Q19). E1's data/combat/ is still .tres
+data/          JSON definitions (tiles, feature kits, props, encounters, regions, items; Q19). enemies too; E1's classes in data/combat/ are still .tres
 content/       hand-authored source (rooms as PNG + JSON sidecar, motifs, palettes)
 assets/        imported binary assets (LFS)
 tests/         GUT tests (unit/, support/ helpers)

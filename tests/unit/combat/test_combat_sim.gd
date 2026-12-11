@@ -7,9 +7,9 @@ const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
 const BARBARIAN: PlayerClassDef = preload("res://data/combat/classes/barbarian.tres")
 const SCHOLAR: PlayerClassDef = preload("res://data/combat/classes/scholar.tres")
 const RANGER: PlayerClassDef = preload("res://data/combat/classes/ranger.tres")
-const FURIOUS: EnemyDef = preload("res://data/combat/enemies/furious_soul.tres")
-const STOIC: EnemyDef = preload("res://data/combat/enemies/stoic_soul.tres")
 
+var furious_def: EnemyDef = EnemyDef.load_id("furious_soul")
+var stoic_def: EnemyDef = EnemyDef.load_id("stoic_soul")
 var world: CombatWorld
 var hit_times: Array[float] = []
 var results: Array[HitResult] = []
@@ -177,7 +177,7 @@ func test_blocking_prevents_attacks_and_skills() -> void:
 
 func test_parrying_the_stoic_soul_stuns_it() -> void:
 	var knight: PlayerFighter = _player(KNIGHT)
-	var stoic: EnemyFighter = _enemy(STOIC, Vector3(0.0, 0.0, -2.0))
+	var stoic: EnemyFighter = _enemy(stoic_def, Vector3(0.0, 0.0, -2.0))
 	for i: int in 600:
 		var input: CombatInput = CombatInput.new()
 		input.aim = Vector2.UP
@@ -197,7 +197,7 @@ func test_parrying_the_stoic_soul_stuns_it() -> void:
 
 
 func test_the_stoic_soul_guards_its_front() -> void:
-	var stoic: EnemyFighter = _enemy(STOIC, Vector3.ZERO)
+	var stoic: EnemyFighter = _enemy(stoic_def, Vector3.ZERO)
 	world.step(STEP)
 	assert_not_null(stoic.guard)
 	var front: HitResult = stoic.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
@@ -347,7 +347,7 @@ func test_apply_poison_charges_attacks() -> void:
 
 func test_war_cry_threat_widens_detection() -> void:
 	var barbarian: PlayerFighter = _player(BARBARIAN)
-	var furious: EnemyFighter = _enemy(FURIOUS, Vector3(0.0, 0.0, -13.0))
+	var furious: EnemyFighter = _enemy(furious_def, Vector3(0.0, 0.0, -13.0))
 	_hold(barbarian, 0.5, _nothing)
 	assert_null(furious.target, "10 m detection at base threat")
 	_command(barbarian, CombatInput.skill_command(1))
@@ -357,7 +357,7 @@ func test_war_cry_threat_widens_detection() -> void:
 
 func test_enemies_chase_whoever_hurt_them() -> void:
 	var knight: PlayerFighter = _player(KNIGHT)
-	var furious: EnemyFighter = _enemy(FURIOUS, Vector3(0.0, 0.0, -22.0))
+	var furious: EnemyFighter = _enemy(furious_def, Vector3(0.0, 0.0, -22.0))
 	_hold(knight, 0.5, _nothing)
 	assert_null(furious.target)
 	world.deliver_hit(knight, furious, Hit.new(knight, 10.0, knight.global_position, 0.0))

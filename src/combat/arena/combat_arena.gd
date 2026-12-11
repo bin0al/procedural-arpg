@@ -54,13 +54,10 @@ var _classes: Array[PlayerClassDef] = [
 	preload("res://data/combat/classes/scholar.tres"),
 	preload("res://data/combat/classes/ranger.tres"),
 ]
-var _enemies: Array[EnemyDef] = [
-	preload("res://data/combat/enemies/thoughtful_soul.tres"),
-	preload("res://data/combat/enemies/furious_soul.tres"),
-	preload("res://data/combat/enemies/stoic_soul.tres"),
-]
-## Spawn mix from the D1 brief, in the order of _enemies.
-var _spawn_mix: Array[float] = [0.60, 0.35, 0.05]
+## The E1 arena's mob pool: the D1 brief's spawn mix.
+var _arena_pool: Dictionary[String, int] = {"thoughtful_soul": 60, "furious_soul": 35, "stoic_soul": 5}
+## The region being played, or null in the E1 arena.
+var _region: RegionDef = null
 
 var _router: LocalInputRouter
 var _session: GameSession
@@ -297,50 +294,33 @@ func _aim_at_pointer(fighter: PlayerFighter, input: CombatInput) -> void:
 
 
 func _spawn_groups() -> void:
-	var rng: RandomNumberGenerator = _world.rng_for("arena.groups.%d" % _wave)
 	var index: int = 0
 	if _map != null:
-		for spawn: RegionMap.Spawn in _map.spawns:
-			var radius: float = maxf(GROUP_RADIUS, spawn.radius)
-			for member: int in rng.randi_range(5, 9):
-				var at: Vector3 = _walkable_near(spawn.position, radius, rng)
-				_spawn_enemy(_roll_enemy(rng), at, index)
-				index += 1
+		var spawn_seed: int = Seeds.derive(Seeds.derive_named(region_seed, "region.spawns"), _wave)
+		for member: SpawnPlan.Member in SpawnPlan.plan(_map, _region, spawn_seed):
+			_spawn_enemy(member.enemy_id, member.position, index)
+			index += 1
 		return
+	var rng: RandomNumberGenerator = _world.rng_for("arena.groups.%d" % _wave)
 	for group: int in group_count:
 		var angle: float = TAU * float(group) / float(group_count) + rng.randf_range(-0.25, 0.25)
 		var centre: Vector3 = Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(24.0, 42.0)
 		for member: int in rng.randi_range(5, 9):
 			var offset: Vector3 = Vector3(rng.randf_range(-GROUP_RADIUS, GROUP_RADIUS), 0.0, rng.randf_range(-GROUP_RADIUS, GROUP_RADIUS))
-			_spawn_enemy(_roll_enemy(rng), centre + offset, index)
+			_spawn_enemy(SpawnPlan.roll(_arena_pool, rng), centre + offset, index)
 			index += 1
 	# A lone Stoic Soul near the start for parry practice, outside the spawn mix.
-	_spawn_enemy(_enemies[2], Vector3(0.0, 0.0, -14.0), index)
+	_spawn_enemy("stoic_soul", Vector3(0.0, 0.0, -14.0), index)
 
 
-func _roll_enemy(rng: RandomNumberGenerator) -> EnemyDef:
-	var roll: float = rng.randf()
-	for i: int in _enemies.size():
-		roll -= _spawn_mix[i]
-		if roll < 0.0:
-			return _enemies[i]
-	return _enemies[0]
-
-
-func _spawn_enemy(def: EnemyDef, at: Vector3, index: int) -> void:
+func _spawn_enemy(enemy_id: String, at: Vector3, index: int) -> void:
+	var def: EnemyDef = EnemyDef.load_id(enemy_id)
+	if def == null:
+		return
 	var enemy: EnemyFighter = EnemyFighter.new()
 	enemy.setup(def, _world.rng_for("arena.enemy.%d.%d" % [_wave, index]))
 	enemy.spawn_point = at
 	_world.add_fighter(enemy, at)
-
-
-## A random walkable point within `radius` of `centre` (or the centre, after a few tries).
-func _walkable_near(centre: Vector3, radius: float, rng: RandomNumberGenerator) -> Vector3:
-	for attempt: int in 8:
-		var at: Vector3 = centre + Vector3(rng.randf_range(-radius, radius), 0.0, rng.randf_range(-radius, radius))
-		if _map.is_walkable(Vector2i(floori(at.x), floori(at.z))):
-			return Vector3(at.x, _map.ground_height(at.x, at.z), at.z)
-	return centre
 
 
 func _respawn_groups() -> void:
@@ -407,6 +387,7 @@ func _build_region() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--region-seed="):
 			region_seed = int(arg.trim_prefix("--region-seed="))
+	_region = loaded.region
 	var layout: Layout = LayoutGenerator.generate(loaded.region, rooms, region_seed)
 	if not layout.ok:
 		push_warning("Region %s seed %d: %s" % [region_path, region_seed, "; ".join(layout.errors)])
@@ -423,6 +404,11 @@ func _build_region() -> void:
 	var navigation: RegionNavigation = RegionNavigation.create(view)
 	add_child(navigation)
 	_world.navigation = navigation
+	# Bake the enemies' navmeshes now rather than when the first one gives chase.
+	for enemy_id: String in _region.mob_pool:
+		var def: EnemyDef = EnemyDef.load_id(enemy_id)
+		if def != null:
+			navigation.prepare(def.size_class)
 	var start: Vector3 = _map.arrivals.get(arrival, _map.arrivals.values()[0] if not _map.arrivals.is_empty() else Vector3.ZERO)
 	_session.player_spawn = start
 	_build_map()

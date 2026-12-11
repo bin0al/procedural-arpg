@@ -432,6 +432,21 @@ func on_parried(_by: Fighter) -> void:
 	pass
 
 
+## Another fighter on this fighter's team died (CombatWorld tells every living ally).
+func on_ally_died(_fallen: Fighter) -> void:
+	pass
+
+
+## Periodic damage (poison) from `source` hurt this fighter.
+func on_periodic_damage(_result: HitResult, _source: Fighter) -> void:
+	pass
+
+
+## A hit by `attacker` landed on another fighter of this fighter's team.
+func on_ally_hit(_result: HitResult, _attacker: Fighter) -> void:
+	pass
+
+
 func revive(at: Vector3) -> void:
 	dead = false
 	hp = max_hp

@@ -79,3 +79,24 @@ func test_corridor_settings() -> void:
 	_fails({"corridors": {"spawn_spacing": 1.5}}, "spawn_spacing")
 	_fails({"corridors": {"width": 3}}, "unknown field \"width\"")
 	_fails({"corridors": 3}, "\"corridors\" must be an object")
+
+
+func test_mob_pool() -> void:
+	var none: RegionDef = _parse().region
+	assert_true(none.mob_pool.is_empty(), "no pool, no enemies")
+	assert_eq(none.group_size, RegionDef.DEFAULT_GROUP_SIZE)
+	var region: RegionDef = _parse({"mob_pool": {"furious_soul": 3, "stoic_soul": 1}, "group_size": [2, 4]}).region
+	assert_eq(region.mob_pool, {"furious_soul": 3, "stoic_soul": 1} as Dictionary[String, int])
+	assert_eq(region.group_size, Vector2i(2, 4))
+	_fails({"mob_pool": {"furious_soul": 0}}, "weight")
+	_fails({"mob_pool": {"Furious": 1}}, "snake_case")
+	_fails({"mob_pool": [1]}, "\"mob_pool\" must be an object")
+	_fails({"group_size": [5, 2]}, "group_size")
+	_fails({"group_size": [0, 2]}, "group_size")
+
+
+func test_shipped_mob_pools_name_real_enemies() -> void:
+	var enemies: PackedStringArray = EnemyDef.all_ids()
+	for path: String in Golden.find_files(RegionDef.ROOT, ".json"):
+		for enemy_id: String in RegionDef.load_file(path).region.mob_pool:
+			assert_true(enemies.has(enemy_id), "%s: %s is in data/enemies/" % [path, enemy_id])

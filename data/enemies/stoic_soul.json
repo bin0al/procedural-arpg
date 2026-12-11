@@ -1,0 +1,25 @@
+{
+  "format_version": 1,
+  "name": "Stoic Soul",
+  "color": "#d9d9cc",
+  "hp": 700,
+  "defense": 0.1,
+  "speed": 2.6,
+  "radius": 0.6,
+  "height": 2.4,
+  "size_class": 2,
+  "behaviour": "chase",
+  "attack_range": 1.8,
+  "first_attack_delay_max": 0.6,
+  "stun_when_parried": 2.0,
+  "attack": {
+    "name": "Hammer",
+    "wind_up": 0.9,
+    "active": 0.15,
+    "hit_stop": 0.15,
+    "recovery": 1.2,
+    "move_factor": 0.0,
+    "melee": { "damage": 180, "reach": 2.6, "arc": 100 }
+  },
+  "guard": { "block": 0.9, "arc": 180, "move_factor": 1.0 }
+}

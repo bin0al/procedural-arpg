@@ -1,0 +1,77 @@
+class_name SpawnPlan
+extends RefCounted
+## Which enemies wait where (E7): a group at every spawn marker of a region map, its
+## members drawn from the region's mob pool. A pure function of (map, region, seed);
+## realization adds the fighters. Positions are pixel centres, so the plan is
+## integer-based and the same on every platform.
+
+## A group spreads over at least this radius, in metres, even at a smaller marker.
+const MIN_GROUP_RADIUS: int = 3
+## Tries per member to find a free walkable pixel before standing on the marker.
+const TRIES: int = 8
+
+
+class Member:
+	var enemy_id: String = ""
+	var position: Vector3 = Vector3.ZERO
+	## Index of its spawn marker in the map.
+	var group: int = 0
+
+
+## Every member of every group, group by group.
+static func plan(map: RegionMap, region: RegionDef, seed_value: int, _modifiers: Array = []) -> Array[Member]:
+	var members: Array[Member] = []
+	if region.mob_pool.is_empty():
+		return members
+	var taken: Dictionary[Vector2i, bool] = {}
+	for group: int in map.spawns.size():
+		var spawn: RegionMap.Spawn = map.spawns[group]
+		var rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive(seed_value, group))
+		var count: int = rng.randi_range(region.group_size.x, region.group_size.y)
+		var radius: int = maxi(MIN_GROUP_RADIUS, floori(spawn.radius))
+		var centre: Vector2i = Vector2i(floori(spawn.position.x), floori(spawn.position.z))
+		for i: int in count:
+			var member: Member = Member.new()
+			member.enemy_id = roll(region.mob_pool, rng)
+			member.group = group
+			var pixel: Vector2i = _free_pixel(map, centre, radius, taken, rng)
+			taken[pixel] = true
+			member.position = Vector3(pixel.x + 0.5, map.ground_height(pixel.x + 0.5, pixel.y + 0.5), pixel.y + 0.5)
+			members.append(member)
+	return members
+
+
+## An enemy ID from `pool` (ID -> weight), by weight. IDs are taken in sorted order, so
+## the file's key order doesn't matter.
+static func roll(pool: Dictionary[String, int], rng: RandomNumberGenerator) -> String:
+	var ids: Array[String] = Array(pool.keys(), TYPE_STRING, &"", null)
+	ids.sort()
+	var total: int = 0
+	for id: String in ids:
+		total += pool[id]
+	var pick: int = rng.randi_range(0, total - 1)
+	for id: String in ids:
+		pick -= pool[id]
+		if pick < 0:
+			return id
+	return ids[-1]
+
+
+## Bytes describing the plan, for golden tests.
+static func to_bytes(members: Array[Member]) -> PackedByteArray:
+	var out: StreamPeerBuffer = StreamPeerBuffer.new()
+	for member: Member in members:
+		out.put_utf8_string(member.enemy_id)
+		out.put_32(member.group)
+		out.put_32(roundi(member.position.x * 4.0))
+		out.put_32(roundi(member.position.y * 4.0))
+		out.put_32(roundi(member.position.z * 4.0))
+	return out.data_array
+
+
+static func _free_pixel(map: RegionMap, centre: Vector2i, radius: int, taken: Dictionary[Vector2i, bool], rng: RandomNumberGenerator) -> Vector2i:
+	for attempt: int in TRIES:
+		var pixel: Vector2i = centre + Vector2i(rng.randi_range(-radius, radius), rng.randi_range(-radius, radius))
+		if map.is_walkable(pixel) and not taken.has(pixel):
+			return pixel
+	return centre

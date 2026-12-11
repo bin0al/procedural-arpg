@@ -8,7 +8,7 @@ Prototype enemy from D1: a weak ranged caster. Like all prototype enemies it is 
 
 ## E1 placeholders
 
-Values the brief left open, as set in `data/combat/enemies/thoughtful_soul.tres`. Placeholders, tuned through play.
+Values the brief left open, as set in `data/enemies/thoughtful_soul.json`. Placeholders, tuned through play.
 
 - 90 HP, 3.5 m/s.
 - Bolt: 30 damage, 0.6 s wind-up, 1.4 s recovery (about one bolt every 2 s). Fires from up to 12 m and prefers 8 m.

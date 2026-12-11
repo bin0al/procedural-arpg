@@ -8,7 +8,7 @@ Prototype enemy from D1: a weak, fast melee attacker that is dangerous in number
 
 ## E1 placeholders
 
-Values the brief left open, as set in `data/combat/enemies/furious_soul.tres`. Placeholders, tuned through play.
+Values the brief left open, as set in `data/enemies/furious_soul.json`. Placeholders, tuned through play.
 
 - 140 HP. Claw: 25 damage, 1.6 m reach, 90° arc.
 - 0.35 s wind-up, 0.1 s swing, 0.45 s recovery; moves at 30% speed while attacking. The wind-up is about the limit for a parry on reaction; holding the guard is the safer answer.

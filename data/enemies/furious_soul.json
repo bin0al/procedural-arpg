@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "name": "Furious Soul",
+  "color": "#ff8059",
+  "hp": 140,
+  "speed": 5.0,
+  "radius": 0.35,
+  "height": 1.4,
+  "size_class": 2,
+  "behaviour": "chase",
+  "attack_range": 1.2,
+  "first_attack_delay_max": 0.6,
+  "attack": {
+    "name": "Claw",
+    "wind_up": 0.35,
+    "active": 0.1,
+    "hit_stop": 0.05,
+    "recovery": 0.45,
+    "move_factor": 0.3,
+    "melee": { "damage": 25, "reach": 1.6, "arc": 90 }
+  }
+}

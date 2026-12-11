@@ -568,7 +568,7 @@ func _send_spawn(peer: int, id: int) -> void:
 	elif node is EnemyFighter:
 		var enemy: EnemyFighter = node as EnemyFighter
 		kind = Kind.ENEMY
-		info = [enemy.def.resource_path]
+		info = [enemy.def.id]
 		enemy.write_state(state)
 	else:
 		var projectile: Projectile = node as Projectile
@@ -727,7 +727,7 @@ func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> vo
 			player.setup(def, info[2])
 			node = player
 		Kind.ENEMY:
-			var enemy_def: EnemyDef = load(info[0]) as EnemyDef if String(info[0]).begins_with("res://") else null
+			var enemy_def: EnemyDef = EnemyDef.load_id(info[0]) if info[0] is String and JsonCheck.is_snake_case(info[0]) else null
 			if enemy_def == null:
 				return
 			var enemy: EnemyFighter = EnemyFighter.new()

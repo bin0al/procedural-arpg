@@ -5,7 +5,8 @@ extends GutTest
 ## transport events arrive.
 
 const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
-const FURIOUS: EnemyDef = preload("res://data/combat/enemies/furious_soul.tres")
+
+var furious_def: EnemyDef = EnemyDef.load_id("furious_soul")
 
 
 class Machine:
@@ -68,11 +69,11 @@ func _single_player() -> EnemyFighter:
 	host.session.join_local_player(0, KNIGHT)
 	client.session.join_local_player(0, KNIGHT)
 	var enemy: EnemyFighter = EnemyFighter.new()
-	enemy.setup(FURIOUS, RandomNumberGenerator.new())
+	enemy.setup(furious_def, RandomNumberGenerator.new())
 	enemy.spawn_point = Vector3(60.0, 0.0, 0.0)
 	host.world.add_fighter(enemy, enemy.spawn_point)
 	var stray: EnemyFighter = EnemyFighter.new()
-	stray.setup(FURIOUS, RandomNumberGenerator.new())
+	stray.setup(furious_def, RandomNumberGenerator.new())
 	stray.spawn_point = Vector3(-60.0, 0.0, 0.0)
 	client.world.add_fighter(stray, stray.spawn_point)
 	return enemy

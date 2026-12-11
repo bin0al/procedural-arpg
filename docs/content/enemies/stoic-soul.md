@@ -9,7 +9,7 @@ Prototype enemy from D1: a strong, slow, guarding melee attacker. Like all proto
 
 ## E1 placeholders
 
-Values the brief left open, as set in `data/combat/enemies/stoic_soul.tres`. Placeholders, tuned through play.
+Values the brief left open, as set in `data/enemies/stoic_soul.json`. Placeholders, tuned through play.
 
 - 700 HP, 10% defense, 2.6 m/s.
 - Hammer: 180 damage, 2.6 m reach, 100° arc. 0.9 s wind-up, 0.15 s swing, 0.15 s hit-stop, 1.2 s recovery; rooted while attacking.

@@ -6,5 +6,7 @@
   "exits": [
     { "destination": "village_a", "side": "s", "span": [0.2, 0.8] },
     { "destination": "village_b", "side": "n", "span": [0.2, 0.8] }
-  ]
+  ],
+  "mob_pool": { "thoughtful_soul": 60, "furious_soul": 35, "stoic_soul": 5 },
+  "group_size": [5, 9]
 }

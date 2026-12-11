@@ -3,7 +3,6 @@ extends GutTest
 ## Values the brief left open are placeholders and aren't pinned here.
 
 const CLASSES: String = "res://data/combat/classes/"
-const ENEMIES: String = "res://data/combat/enemies/"
 
 
 func test_knight_is_the_average_character() -> void:
@@ -104,6 +103,46 @@ func test_prototype_enemies() -> void:
 	assert_gt(furious.max_hp, 0.0)
 
 
+func test_the_shipped_enemies_load() -> void:
+	var ids: PackedStringArray = EnemyDef.all_ids()
+	assert_eq(ids, PackedStringArray(["furious_soul", "stoic_soul", "thoughtful_soul"]))
+	for enemy_id: String in ids:
+		var loaded: EnemyDef.Result = EnemyDef.load_file("%s/%s.json" % [EnemyDef.ROOT, enemy_id])
+		assert_eq(loaded.errors, PackedStringArray(), enemy_id)
+	assert_same(EnemyDef.load_id("furious_soul"), EnemyDef.load_id("furious_soul"), "one shared definition")
+
+
+func test_enemy_json_errors() -> void:
+	var valid: Dictionary = {
+		"format_version": 1, "name": "Test", "color": "#ff0000", "hp": 10, "speed": 3,
+		"radius": 0.4, "height": 1.6, "behaviour": "chase", "attack_range": 1.0,
+		"attack": {"name": "Hit", "wind_up": 0.3, "melee": {"damage": 5}},
+	}
+	var parsed: EnemyDef = EnemyDef.parse("test_enemy", JSON.stringify(valid)).enemy
+	assert_not_null(parsed)
+	assert_eq(parsed.id, "test_enemy")
+	assert_true(parsed.attack.effect is MeleeEffect)
+	for case: Array in [
+		[{"extra": 1}, "unknown field \"extra\""],
+		[{"color": "#FF0000"}, "color"],
+		[{"behaviour": "flee"}, "behaviour"],
+		[{"hp": 0}, "\"hp\""],
+		[{"size_class": 9}, "size_class"],
+		[{"attack": {"name": "Hit"}}, "exactly one of"],
+		[{"attack": {"name": "Hit", "melee": {"damage": 5}, "projectile": {"damage": 5}}}, "exactly one of"],
+		[{"attack": {"name": "Hit", "melee": {"dmg": 5}}}, "attack.melee: unknown field"],
+		[{"guard": {"block": 2}}, "guard: \"block\""],
+	]:
+		var data: Dictionary = valid.duplicate(true)
+		data.merge(case[0], true)
+		var result: EnemyDef.Result = EnemyDef.parse("test_enemy", JSON.stringify(data))
+		assert_null(result.enemy, str(case[0]))
+		assert_true(" ".join(result.errors).contains(case[1]), "%s mentions %s: %s" % [case[0], case[1], result.errors])
+	var missing: Dictionary = valid.duplicate(true)
+	missing.erase("attack")
+	assert_true(" ".join(EnemyDef.parse("test_enemy", JSON.stringify(missing)).errors).contains("\"attack\" is required"))
+
+
 func _assert_stats(def: PlayerClassDef, hp: float, mp: float, defense: float, speed: float) -> void:
 	assert_almost_eq(def.max_hp, hp, 0.0001, "%s HP" % def.display_name)
 	assert_almost_eq(def.max_mp, mp, 0.0001, "%s MP" % def.display_name)
@@ -116,4 +155,4 @@ func _class(name: String) -> PlayerClassDef:
 
 
 func _enemy(name: String) -> EnemyDef:
-	return load(ENEMIES + name + ".tres") as EnemyDef
+	return EnemyDef.load_id(name)
