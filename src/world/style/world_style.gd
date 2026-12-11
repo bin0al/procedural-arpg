@@ -23,7 +23,7 @@ const FOREST_PALETTE: PackedStringArray = ["#08090b", "#101a13", "#1b2e1c", "#2a
 const LIGHT_HEIGHT: float = 3.0
 const CYCLE_KEY: Key = KEY_F7
 
-var look: Look = Look.LIT
+var look: Look = Look.DITHER
 var environment: Environment
 var sun: DirectionalLight3D
 ## Players get a light each, if set.
@@ -40,7 +40,10 @@ var _label_time: float = 0.0
 func _init() -> void:
 	name = "WorldStyle"
 	pass_material.shader = PASS_SHADER
-	pass_material.render_priority = Material.RENDER_PRIORITY_MAX
+	# First among transparent objects: the screen it reads holds only the opaque scene,
+	# and anything drawn before it would be painted over. Combat markers (bars, swing
+	# arcs, rings, aim lines, damage numbers) draw after it, unstyled and readable.
+	pass_material.render_priority = Material.RENDER_PRIORITY_MIN
 	var colors: PackedVector3Array = PackedVector3Array()
 	var labs: PackedVector3Array = PackedVector3Array()
 	for hex: String in FOREST_PALETTE:
@@ -64,7 +67,7 @@ func _ready() -> void:
 
 
 ## The look named by `--style=<name>` on the command line, else `fallback`.
-static func look_from_args(fallback: Look = Look.LIT) -> Look:
+static func look_from_args(fallback: Look = Look.DITHER) -> Look:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--style=") and NAMES.has(arg.trim_prefix("--style=")):
 			return NAMES.find(arg.trim_prefix("--style=")) as Look
