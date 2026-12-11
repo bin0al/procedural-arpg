@@ -32,6 +32,20 @@ The world map is a fixed, hand-authored layout of towns, dungeons and landmarks.
 - Whether fast-travel unlocks belong to the character or the world is Q4.
 - Region transitions move the whole session: the host loads the next region from its seed and every peer rebuilds it locally.
 
+### Realization (E6)
+
+`src/world/` builds a layout (mapgen.md) in 3D. Generation stays pure data; only `RegionView` makes nodes.
+
+- **`RegionMap.build(layout, tiles)`** flattens a layout into one grid: a tile and a floor height (Q25) per pixel, golden-tested. Only 64 m chunks within 48 m of a room or corridor are filled. Empty space there takes the nearest wall tile and its height (an exact Euclidean nearest-feature transform), which also seals open connectors. It also collects spawn groups (room and corridor markers), chests, and an arrival point per exit: the spot in the exit room farthest from its connectors with 3 m of level floor all round.
+- **`RegionView.build(map, tiles, wall_material)`** makes a floor mesh and a wall mesh per chunk. Floors are a quad per walkable pixel; each corner averages the neighbouring pixels within a slope's reach, so slopes are smooth and ledges sheer, with skirts down each ledge. Walls stand 4 m above their floor, rounded to whole metres so tops merge into rectangles. Colours are the tiles' editor colours until the style test (E8).
+- **Collision** is one-sided `ConcavePolygonShape3D` faces per chunk on `Fighter.LAYER_WORLD`: wall sides, ledge faces (blocking from below only), and invisible walls where floor ends at the region's edge. There is no floor collision: fighters (`MOTION_MODE_FLOATING`) set their height from `CombatWorld.ground_at()` each step, and projectiles fly at aim height above the floor. Walls are checked at the old height, so a ledge taller than aim height stops a shot.
+- **Navigation** (`RegionNavigation`): one Recast navmesh per size class, each on its own navigation map, baked from the floor triangles (0.5 m cells) the first time that class asks for a path. Agents are inset (N − 1) / 2 m, so an N-pixel gap passes class N. Ledges aren't crossed. Maps sync synchronously, so a path works as soon as its map is baked. E7's AI uses `CombatWorld.navigation`; the demo bot already does.
+- **Occlusion** (Q26): walls use `wall_fade.gdshader`. `WallFade` sends it the players' positions each frame, and the shader discards wall fragments near the line from each player toward the camera in a 4×4 Bayer pattern. The cameras never yaw and share one pitch, so one direction serves every split-screen pane.
+- **Main scene:** `combat_arena.tscn` now plays a generated `forest_test` region (seed 20261211, `-- --region-seed=N` for another), with groups of spirits at every spawn point and the party arriving at the Village A exit. `-- --arena` plays the E1 arena. Every machine builds the region from the same default seed until joining sends it (E13). Each split-screen pane's camera is raised to its players' smoothed floor height.
+- **Cost:** the forest region builds in about 2 s on desktop and 2.5 s in the web build (map 0.65 s, meshes 1.4 s); a navmesh bake adds about 0.4 s per size class.
+- **Contact sheet:** `src/dev/region_sheet/region_sheet.tscn` draws one region map per seed, hill-shaded by height, with spawns (pink), chests (gold) and arrivals (white).
+- **Not yet:** sealing leftover connectors with authored pieces, props and scatter, visibility culling by distance, stairs or ramps across ledges, and drop-off links in the navmesh.
+
 ## Open questions
 
 - Q4: character or world ownership of fast-travel unlocks.

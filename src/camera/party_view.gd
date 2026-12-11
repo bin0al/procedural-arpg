@@ -46,6 +46,11 @@ var _blend: ColorRect
 var _blend_material: ShaderMaterial
 var _overlay: Control
 var _screen: Vector2 = Vector2(1152.0, 648.0)
+## Framing is planar (y = 0); each pane's camera is raised by its players' average floor
+## height, smoothed so a ledge doesn't jolt it. Keyed by the pane's anchor.
+var _elevations: Dictionary[int, float] = {}
+var _heights: Dictionary[int, float] = {}
+var _delta: float = 0.0
 
 
 func _ready() -> void:
@@ -146,12 +151,15 @@ func ray_for(target: Node3D, screen_point: Vector2) -> PackedVector3Array:
 func _process(delta: float) -> void:
 	_screen = get_viewport().get_visible_rect().size
 	var aspect: float = _screen.x / maxf(_screen.y, 1.0)
+	_delta = delta
 	var points: Array[Vector3] = []
 	var ids: Array[int] = []
+	_heights.clear()
 	for i: int in _locals.size():
 		if is_instance_valid(_locals[i]):
 			points.append(_locals[i].global_position)
 			ids.append(_local_ids[i])
+			_heights[_local_ids[i]] = _locals[i].global_position.y
 	framing.update(ids, points, aspect, delta)
 	_present(aspect)
 	_overlay.queue_redraw()
@@ -170,7 +178,7 @@ func _present(aspect: float) -> void:
 		var pane: PartyFraming.Pane = panes[i]
 		var pixels: Rect2 = Rect2(pane.rect.position * _screen, pane.rect.size * _screen)
 		_viewports[i].size = full if turning else Vector2i(maxi(roundi(pixels.size.x), 1), maxi(roundi(pixels.size.y), 1))
-		_cameras[i].global_transform = framing.camera_transform(pane.focus, pane.distance)
+		_cameras[i].global_transform = framing.camera_transform(pane.focus + Vector3(0.0, _elevation(pane), 0.0), pane.distance)
 		if pane.view_shift != Vector2.ZERO:
 			# The off-centre part of a full view (the near plane is `size` tall).
 			_cameras[i].projection = Camera3D.PROJECTION_FRUSTUM
@@ -194,6 +202,22 @@ func _present(aspect: float) -> void:
 		_blend_material.set_shader_parameter(&"split_normal", framing.divider_normal)
 		_blend_material.set_shader_parameter(&"aspect", aspect)
 		_blend_material.set_shader_parameter(&"line_width", DIVIDER_WIDTH * smoothstep(0.0, 1.0, framing.split))
+
+
+## The smoothed average floor height of the players in `pane`.
+func _elevation(pane: PartyFraming.Pane) -> float:
+	var total: float = 0.0
+	var count: int = 0
+	for id: int in pane.ids:
+		if _heights.has(id):
+			total += _heights[id]
+			count += 1
+	var wanted: float = total / count if count > 0 else _elevations.get(pane.anchor, 0.0)
+	if not _elevations.has(pane.anchor):
+		_elevations[pane.anchor] = wanted
+	else:
+		_elevations[pane.anchor] = lerpf(_elevations[pane.anchor], wanted, clampf(framing.follow_rate * _delta, 0.0, 1.0))
+	return _elevations[pane.anchor]
 
 
 ## Screen point -> the same point in pane `index`'s viewport.

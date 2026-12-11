@@ -49,7 +49,7 @@ flowchart TD
   E3["E3 Game state core ✓"]:::done
   E4["E4 Sessions and joining"]:::eng
   E5["E5 Mapgen layout ✓"]:::done
-  E6["E6 World realization"]:::eng
+  E6["E6 World realization ✓"]:::done
   E7["E7 Enemies and AI"]:::eng
   E8["E8 Style test"]:::eng
   E9["E9 Body, skeleton,<br/>animation"]:::eng
@@ -180,8 +180,8 @@ Done:
 | ID | Work | Notes |
 |---|---|---|
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; and the split-screen camera with edge arrows (Q16) frames each machine's players; still to do: joining only in safe areas and reconnecting (Q21); menus are E16 ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
+| E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | Done (2026-12-11). The height layer and relative heights (Q25), basic heightmaps for the forest rooms, `RegionMap` (tiles, heights, void fill, spawns, arrivals; golden-tested), chunked meshes and one-sided collision with ledges, fighters and projectiles following the floor, a Recast navmesh per size class, the dithered wall fade (Q26), and the main scene playing a generated region ([world.md](systems/world.md#realization-e6)). The E1 arena is behind `-- --arena`. |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Done (2026-12-11). Pure data, golden-tested, contact sheet. The room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Layout, first part: region definitions (`data/regions/`), orientations (Q23), critical paths between exit zones with backtracking and attempt retries, branches, a loop closing with curved or straight generated corridors and their spawn groups (Q24), a contact sheet and golden tests ([mapgen.md](systems/mapgen.md)). `Placeholder_Exit_B` (a copy of Village A's exit, leading to `village_b`) stands in for the second exit until D3. |
-| E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |
 | E8 | Style test: one room in 2–3 candidate styles, side by side | Feeds Q5. |
 | E9 | Base body, skeleton, animation pipeline (stock library retargeting) | |
@@ -223,6 +223,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7.
-- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) follows E6 and must land before D3.
+- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) follows E6 and must land before D3.
 
 Then loot, saves, travel, levels and UI close out M1.

@@ -19,10 +19,20 @@ signal projectile_removed(projectile: Projectile)
 var time: float = 0.0
 ## Seeds the AI's random streams (Seeds.derive_named), so a run can be replayed.
 var world_seed: int = 0
+## The region's floor, or null for flat ground at y = 0 (the E1 arena). Fighters stand
+## on it; projectiles fly at aim height above it.
+var terrain: RegionMap = null
+## Paths per size class over the terrain, or null without one (E7's AI uses it).
+var navigation: RegionNavigation = null
 var fighters: Array[Fighter] = []
 var projectiles: Array[Projectile] = []
 ## Held hits: [due time, landed time, attacker, target, Hit] (see deliver_hit).
 var _held_hits: Array[Array] = []
+
+
+## The floor's height under (x, z).
+func ground_at(x: float, z: float) -> float:
+	return terrain.ground_height(x, z) if terrain != null else 0.0
 
 
 func add_fighter(fighter: Fighter, at: Vector3) -> void:
@@ -128,7 +138,7 @@ func closest_opponent(user: Fighter, max_range: float) -> Fighter:
 func spawn_projectile(user: Fighter, effect: ProjectileEffect, direction: Vector3, homing: Fighter) -> Projectile:
 	var projectile: Projectile = Projectile.new()
 	var start: Vector3 = user.global_position + direction * (user.body_radius + 0.2)
-	start.y = Fighter.AIM_HEIGHT
+	start.y = user.position.y + Fighter.AIM_HEIGHT
 	projectile.setup(self, user, effect, direction, homing)
 	add_projectile(projectile, start)
 	return projectile

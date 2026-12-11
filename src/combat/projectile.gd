@@ -1,6 +1,6 @@
 class_name Projectile
 extends Node3D
-## A projectile in flight, stepped by CombatWorld. Flies level at aim height, checks
+## A projectile in flight, stepped by CombatWorld. Flies at aim height above the floor, checks
 ## opponents along each step's segment, and stops at walls or at its range. Homing
 ## projectiles turn toward their target.
 
@@ -71,7 +71,9 @@ func sim_step(dt: float) -> bool:
 			velocity = velocity.normalized().slerp(wanted.normalized(), turn) * effect.speed
 	var from: Vector3 = position
 	var to: Vector3 = from + velocity * dt
-	position = to
+	# Walls are checked at the old height, so a ledge taller than aim height stops it;
+	# then it rises or falls with the floor.
+	position = Vector3(to.x, world.ground_at(to.x, to.z) + Fighter.AIM_HEIGHT, to.z) if world.terrain != null else to
 	travelled += velocity.length() * dt
 	for target: Fighter in world.living(CombatWorld.opposing(team)):
 		if _flat_distance_to_segment(target.global_position, from, to) <= target.body_radius + effect.radius:

@@ -167,6 +167,8 @@ func write_state(out: StreamPeerBuffer, _for_owner: bool = true) -> void:
 
 func read_state(data: StreamPeerBuffer) -> void:
 	net_position = Vector3(NetCodec.get_coord(data), 0.0, NetCodec.get_coord(data))
+	if world != null:
+		net_position.y = world.ground_at(net_position.x, net_position.z)
 	net_facing = NetCodec.get_direction(data)
 	net_velocity = Vector3(NetCodec.get_half(data), 0.0, NetCodec.get_half(data))
 	hp = NetCodec.get_half(data)
@@ -524,8 +526,9 @@ func _slide(motion: Vector3) -> void:
 		velocity = velocity.slide(normal)
 		if remaining.length_squared() < 0.000001:
 			break
-	if position.y != 0.0:
-		position.y = 0.0
+	var ground: float = world.ground_at(position.x, position.z) if world != null else 0.0
+	if position.y != ground:
+		position.y = ground
 
 
 func _on_active_begin() -> void:

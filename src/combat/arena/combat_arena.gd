@@ -1,7 +1,10 @@
 extends Node3D
-## E1 combat prototype (docs/roadmap.md): capsules on an open floor with a few pillars,
-## and groups of prototype spirits waiting to be engaged. Press a button on any
-## controller, or any key, to join; up to four local players.
+## The playable prototype (docs/roadmap.md): a generated region (E6) with groups of
+## prototype spirits waiting at its spawn points, and the party arriving at the Village
+## A exit. Press a button on any controller, or any key, to join; up to four local
+## players. `-- --arena` plays the E1 arena instead: an open floor with a few pillars.
+## `-- --region-seed=N` picks another layout (every machine in a session must use the
+## same one until joining sends it, E13).
 ##
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
 ## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
@@ -29,6 +32,12 @@ const DEMO_SLOT: int = GameSession.SLOTS_PER_PEER - 1
 
 @export var arena_seed: int = 20261210
 @export var group_count: int = 8
+## Play the E1 arena instead of a region (also `-- --arena`).
+@export var use_arena: bool = false
+@export var region_path: String = "res://data/regions/forest_test.json"
+@export var region_seed: int = 20261211
+## Where the party arrives: the exit toward this destination.
+@export var arrival: String = "village_a"
 
 var _classes: Array[PlayerClassDef] = [
 	preload("res://data/combat/classes/knight.tres"),
@@ -52,6 +61,8 @@ var _class_index: Dictionary[int, int] = {}
 var _wave: int = 0
 var _number_count: int = 0
 var _demo: bool = false
+## The generated region, or null in the E1 arena.
+var _map: RegionMap = null
 
 @onready var _world: CombatWorld = $World
 var _view: PartyView
@@ -90,8 +101,11 @@ func _ready() -> void:
 	_network.code_ready.connect(_on_code_ready)
 	_network.join_failed.connect(_on_back_to_single_player.bind("Couldn't join"))
 	_network.ended.connect(_on_back_to_single_player.bind("Session over"))
-	_build_floor()
-	_build_pillars()
+	if use_arena or OS.get_cmdline_user_args().has("--arena"):
+		_build_floor()
+		_build_pillars()
+	else:
+		_build_region()
 	_spawn_groups()
 	_demo = OS.get_cmdline_user_args().has("--demo")
 	if _demo:
@@ -166,7 +180,8 @@ func _update_info() -> void:
 			role = "joining"
 		SessionNetwork.State.JOINED:
 			role = "joined"
-	_hud.set_info("E1 combat prototype  |  build %s  |  %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % [BuildInfo.describe(), role])
+	var stage: String = "E1 arena" if _map == null else "region %s, seed %d" % [region_path.get_file().get_basename(), region_seed]
+	_hud.set_info("%s  |  build %s  |  %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % [stage, BuildInfo.describe(), role])
 
 
 func _on_unclaimed_input(device: int, event: InputEvent) -> void:
@@ -250,7 +265,7 @@ func _aim_at_pointer(fighter: PlayerFighter, input: CombatInput) -> void:
 	var ray: PackedVector3Array = _view.ray_for(fighter, input.pointer)
 	if ray.is_empty():
 		return
-	var point: Variant = Plane(Vector3.UP, 0.0).intersects_ray(ray[0], ray[1])
+	var point: Variant = Plane(Vector3.UP, fighter.position.y).intersects_ray(ray[0], ray[1])
 	if point != null:
 		input.has_aim_point = true
 		input.aim_point = point
@@ -259,6 +274,14 @@ func _aim_at_pointer(fighter: PlayerFighter, input: CombatInput) -> void:
 func _spawn_groups() -> void:
 	var rng: RandomNumberGenerator = _world.rng_for("arena.groups.%d" % _wave)
 	var index: int = 0
+	if _map != null:
+		for spawn: RegionMap.Spawn in _map.spawns:
+			var radius: float = maxf(GROUP_RADIUS, spawn.radius)
+			for member: int in rng.randi_range(5, 9):
+				var at: Vector3 = _walkable_near(spawn.position, radius, rng)
+				_spawn_enemy(_roll_enemy(rng), at, index)
+				index += 1
+		return
 	for group: int in group_count:
 		var angle: float = TAU * float(group) / float(group_count) + rng.randf_range(-0.25, 0.25)
 		var centre: Vector3 = Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(24.0, 42.0)
@@ -284,6 +307,15 @@ func _spawn_enemy(def: EnemyDef, at: Vector3, index: int) -> void:
 	enemy.setup(def, _world.rng_for("arena.enemy.%d.%d" % [_wave, index]))
 	enemy.spawn_point = at
 	_world.add_fighter(enemy, at)
+
+
+## A random walkable point within `radius` of `centre` (or the centre, after a few tries).
+func _walkable_near(centre: Vector3, radius: float, rng: RandomNumberGenerator) -> Vector3:
+	for attempt: int in 8:
+		var at: Vector3 = centre + Vector3(rng.randf_range(-radius, radius), 0.0, rng.randf_range(-radius, radius))
+		if _map.is_walkable(Vector2i(floori(at.x), floori(at.z))):
+			return Vector3(at.x, _map.ground_height(at.x, at.z), at.z)
+	return centre
 
 
 func _respawn_groups() -> void:
@@ -335,6 +367,39 @@ func _on_exploded(center: Vector3, radius: float) -> void:
 	tween.tween_callback(blast.queue_free)
 
 
+## Generates the region (the same on every machine for one seed) and builds it.
+func _build_region() -> void:
+	var started: int = Time.get_ticks_msec()
+	var tiles: TileRegistry = TileRegistry.load_dir()
+	var rooms: Array[RoomDef] = []
+	for result: RoomLoader.Result in RoomLoader.load_all(tiles):
+		if result.room != null:
+			rooms.append(result.room)
+	var loaded: RegionDef.Result = RegionDef.load_file(region_path)
+	if loaded.region == null:
+		push_error("Region %s: %s" % [region_path, loaded.errors])
+		return
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--region-seed="):
+			region_seed = int(arg.trim_prefix("--region-seed="))
+	var layout: Layout = LayoutGenerator.generate(loaded.region, rooms, region_seed)
+	if not layout.ok:
+		push_warning("Region %s seed %d: %s" % [region_path, region_seed, "; ".join(layout.errors)])
+	_map = RegionMap.build(layout, tiles)
+	_world.terrain = _map
+	var fade: WallFade = WallFade.new()
+	fade.world = _world
+	add_child(fade)
+	var view: RegionView = RegionView.build(_map, tiles, fade.material)
+	add_child(view)
+	var navigation: RegionNavigation = RegionNavigation.create(view)
+	add_child(navigation)
+	_world.navigation = navigation
+	var start: Vector3 = _map.arrivals.get(arrival, _map.arrivals.values()[0] if not _map.arrivals.is_empty() else Vector3.ZERO)
+	_session.player_spawn = start
+	print("Region %s seed %d: %d rooms, built in %d ms" % [region_path.get_file().get_basename(), region_seed, layout.placements.size(), Time.get_ticks_msec() - started])
+
+
 func _build_floor() -> void:
 	var plane: PlaneMesh = PlaneMesh.new()
 	plane.size = Vector2(FLOOR_SIZE, FLOOR_SIZE)
@@ -370,19 +435,26 @@ func _build_pillars() -> void:
 		body.position = at
 
 
-## The demo bot: walk to the nearest enemy and hold attack; block a Stoic Soul's swing.
-## It keeps aim lock on, so the aim line shows.
+## The demo bot: walk to the nearest enemy (along a navigation path in a region) and
+## hold attack; block a Stoic Soul's swing. It keeps aim lock on, so the aim line shows.
 func _demo_input(fighter: PlayerFighter) -> CombatInput:
 	var input: CombatInput = CombatInput.new()
 	if not fighter.aim_locked and not fighter.dead:
 		input.commands.append(CombatInput.AIM_LOCK)
-	var target: Fighter = _world.closest_opponent(fighter, 80.0)
+	var target: Fighter = _world.closest_opponent(fighter, 80.0 if _map == null else 2000.0)
 	if target == null or fighter.dead:
 		return input
 	var offset: Vector3 = target.global_position - fighter.global_position
 	var toward: Vector2 = Vector2(offset.x, offset.z).normalized()
 	if fighter.flat_distance_to(target) > 1.9:
 		input.move = toward
+		if _world.navigation != null:
+			var path: PackedVector3Array = _world.navigation.path(2, fighter.global_position, target.global_position)
+			for point: Vector3 in path:
+				var step: Vector2 = Vector2(point.x - fighter.global_position.x, point.z - fighter.global_position.z)
+				if step.length() > 0.75:
+					input.move = step.normalized()
+					break
 	else:
 		input.aim = toward
 		input.primary = true
