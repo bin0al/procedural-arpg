@@ -70,3 +70,23 @@ func test_disconnecting_tells_both_sides() -> void:
 	assert_eq(client_lost, [1] as Array[int])
 	assert_eq(client.get_connection_status(), MultiplayerPeer.CONNECTION_DISCONNECTED)
 	assert_eq(host.get_connection_status(), MultiplayerPeer.CONNECTION_CONNECTED, "a host stays up")
+
+
+func test_latency_holds_packets_for_extra_polls() -> void:
+	var host: LoopbackPeer = LoopbackPeer.create_host()
+	var client: LoopbackPeer = host.connect_client()
+	host.poll()
+	client.poll()
+	host.latency = 2
+	client.set_target_peer(1)
+	client.put_packet(PackedByteArray([1]))
+	host.poll()
+	host.poll()
+	assert_eq(host.get_available_packet_count(), 0, "still in flight")
+	client.put_packet(PackedByteArray([2]))
+	host.poll()
+	assert_eq(host.get_available_packet_count(), 1)
+	assert_eq(host.get_packet(), PackedByteArray([1]))
+	host.poll()
+	host.poll()
+	assert_eq(host.get_packet(), PackedByteArray([2]), "in order")

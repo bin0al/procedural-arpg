@@ -48,20 +48,22 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - **Commands** are the only way in: `join_local_player`, `leave_local_player`, `change_class`, `submit_input`. On the host they apply directly; a client sends them to the host, which checks them (slot range, known class, known commands, well-formed input). Host-only setup (spawning enemies) adds to the `CombatWorld`, and the session replicates whatever enters or leaves it.
 - **Players** are keyed by (peer id, local slot). A disconnected peer's characters leave.
 - **Ticks.** 60 Hz fixed ticks; the owner calls `step()` once per physics tick after submitting local input.
-- **Input.** Clients send their held state every tick, unreliable (18 bytes, 26 with a pointer aim point). One-shot commands travel separately and reliably, so a lost packet never loses a press. The host applies the latest held state each tick.
+- **Input.** Clients send their held state every tick with a sequence number, unreliable (18 bytes, 26 with a pointer aim point). One-shot commands travel separately and reliably, so a lost packet never loses a press. The host queues each client's inputs and applies one per tick, in order. If the queue passes 8 (the client ran ahead, or packets bunched up), it drops all but the newest 2. Each player's snapshot state carries the newest sequence applied (`input_ack`).
 - **Replication.**
   - Spawns and despawns are reliable, naming definitions by resource path. A client that connects says hello and gets every existing entity.
   - Snapshots are unreliable at 30 Hz: every entity's state, split into messages of about 1.1 KB to stay under ENet's MTU.
   - Events for presentation (hits, explosions) are reliable.
-- **Interpolation.** Clients show replicas 4 ticks (two snapshots) behind the newest snapshot and never extrapolate (`ReplicaMotion`). Other state (hp, action phase) applies on arrival.
+- **Interpolation.** Clients show other players and enemies 4 ticks (two snapshots) behind the newest snapshot and never extrapolate (`ReplicaMotion`). Other state (hp, action phase) applies on arrival.
+- **Prediction.** A client moves its own characters at once: each input runs `PlayerFighter.predict_step()` (turning and movement, colliding with walls and enemy replicas as on the host), predicting from the same decoded bytes the host gets. Each snapshot rewinds the character to the host's position, velocity and facing, and replays the inputs after `input_ack`. Actions, guarding and their effect on speed stay the host's and come from the newest snapshot. Leaps, hit-stop and death aren't predicted: the character holds where the host put it. `last_correction` reports how far each snapshot moved it. Tests with 2–4 ticks of lag each way, with and without a wall, see no correction above 1 cm.
 - **Single-player** is a session on Godot's default `OfflineMultiplayerPeer`: the same code with no peers (Q1).
 - **Tests** run a host and clients in one process over `LoopbackPeer` (`src/platform/net/`), an in-memory `MultiplayerPeer`, each with its own `SceneMultiplayer` set on its own branch of the tree.
 - **Trying it:** the E1 arena runs through the session. `-- --host` and `-- --join=ADDRESS` connect two copies over ENet (joining by code is E4).
 
 Still to do in E3:
 
-- **Client prediction** of a player's own movement, with tick-stamped input, acks and reconciliation. Until then a client's own character trails its input by the round trip plus the interpolation delay (about 70 ms plus ping).
 - **Parry timing judged on the defender's screen** (combat.md, *Settled*): the client reports when the block went up relative to the attack it saw.
+- **Correction smoothing:** a misprediction (bumping an enemy that has moved on since its interpolated position) snaps the character. If that shows in play, ease the view toward the corrected position instead.
+- **Input redundancy:** each input message could repeat the last few inputs, so a lost packet doesn't cost the host a tick of input.
 - **Smaller snapshots:** quantized positions, sending only what changed, and HUD-only fields (cooldowns, buffs, item uses) only to the owning machine. A full arena of about 50 enemies is roughly 2.5 KB per snapshot today.
 
 ### Transport spike (E2)

@@ -24,12 +24,15 @@ const MAX_SLIDES: int = 4
 var world: CombatWorld
 ## The session's id for this fighter on every peer (0 until the host assigns one).
 var net_id: int = 0
-## A client-side copy of a fighter the host simulates: never stepped, has no collision,
-## and takes its state from snapshots (GameSession).
+## A client-side copy of a fighter the host simulates: never stepped by the world, and
+## takes its state from snapshots (GameSession). It keeps its collision layer, so a
+## client's predicted character bumps into it, but collides with nothing itself.
 var replica: bool = false
-## Latest replicated position and facing; GameSession interpolates between them.
+## Latest replicated position, facing and velocity. GameSession interpolates replicas
+## between them, and rewinds a predicted character to them.
 var net_position: Vector3 = Vector3.ZERO
 var net_facing: Vector3 = Vector3.FORWARD
+var net_velocity: Vector3 = Vector3.ZERO
 var team: Team = Team.PLAYERS
 var display_name: String = ""
 var body_radius: float = 0.4
@@ -88,9 +91,7 @@ func setup_body(radius: float, height: float, layer: int, mask: int) -> void:
 ## Turns this fighter into a replica (see `replica`). Call after setup.
 func make_replica() -> void:
 	replica = true
-	_alive_layer = 0
 	_alive_mask = 0
-	collision_layer = 0
 	collision_mask = 0
 
 
@@ -110,6 +111,8 @@ func write_state(out: StreamPeerBuffer) -> void:
 	out.put_float(position.x)
 	out.put_float(position.z)
 	out.put_float(atan2(facing.x, facing.z))
+	out.put_float(velocity.x)
+	out.put_float(velocity.z)
 	out.put_float(hp)
 	out.put_float(mp)
 	var flags: int = 0
@@ -119,6 +122,8 @@ func write_state(out: StreamPeerBuffer) -> void:
 		flags |= 2
 	if is_poisoned():
 		flags |= 4
+	if _leaping:
+		flags |= 8
 	out.put_u8(flags)
 	out.put_u8(timeline.phase)
 	out.put_u8(action_specs().find(timeline.spec) + 1)
@@ -132,12 +137,14 @@ func read_state(data: StreamPeerBuffer) -> void:
 	net_position = Vector3(data.get_float(), 0.0, data.get_float())
 	var angle: float = data.get_float()
 	net_facing = Vector3(sin(angle), 0.0, cos(angle))
+	net_velocity = Vector3(data.get_float(), 0.0, data.get_float())
 	hp = data.get_float()
 	mp = data.get_float()
 	var flags: int = data.get_u8()
 	dead = (flags & 1) != 0
 	invulnerable = (flags & 2) != 0
 	_poison_left = 1.0 if (flags & 4) != 0 else 0.0
+	_leaping = (flags & 8) != 0
 	var phase: int = data.get_u8()
 	var spec: ActionSpec = _from_table(action_specs(), data.get_u8())
 	var elapsed: float = data.get_float()
@@ -327,6 +334,10 @@ func end_leap() -> void:
 		_leaping = false
 		invulnerable = false
 		velocity = Vector3.ZERO
+
+
+func is_leaping() -> bool:
+	return _leaping
 
 
 func flat_distance_to(other: Node3D) -> float:

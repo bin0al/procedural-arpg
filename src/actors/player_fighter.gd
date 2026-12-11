@@ -29,6 +29,12 @@ var spawn_point: Vector3 = Vector3.ZERO
 var item_uses: Array[int] = []
 var kill_threat: float = 0.0
 var respawn_left: float = 0.0
+## The newest input sequence number the host has applied to this character: a client
+## replays its own inputs after this one on top of each snapshot (GameSession).
+var input_ack: int = 0
+## A client's own character: moved by its local input ahead of the host, and corrected
+## by each snapshot.
+var predicted: bool = false
 
 var _input: CombatInput = CombatInput.new()
 var _buffered: StringName = &""
@@ -86,6 +92,29 @@ func revive(at: Vector3) -> void:
 	_raw_facing = Vector3.ZERO
 
 
+## Turns this replica into the client's own predicted character: unlike other replicas
+## it collides with walls and enemies, as on the host.
+func make_predicted() -> void:
+	make_replica()
+	predicted = true
+	_alive_mask = Fighter.LAYER_WORLD | Fighter.LAYER_ENEMIES
+	collision_mask = _alive_mask
+
+
+## One tick of movement and turning from `input`, as the host would simulate it, for a
+## predicted character. Actions, guarding and everything else stay the host's: their
+## effect on speed comes from the newest snapshot. Leaps, hit-stop and death aren't
+## predicted; the character holds where the host put it.
+func predict_step(input: CombatInput, dt: float) -> void:
+	if dead or hit_stop_left > 0.0 or is_leaping():
+		return
+	_input = input
+	_desired_move = Vector3(input.move.x, 0.0, input.move.y)
+	_desired_facing = _wanted_facing()
+	_turn(dt)
+	_move(dt)
+
+
 func apply_input(input: CombatInput) -> void:
 	_input = input
 	for command: StringName in input.commands:
@@ -131,6 +160,8 @@ func write_state(out: StreamPeerBuffer) -> void:
 			flags |= 2 << i
 	out.put_u8(flags)
 	out.put_float(respawn_left)
+	out.put_u32(input_ack)
+	out.put_float(atan2(locked_aim.x, locked_aim.z))
 	out.put_u8(item_uses.size())
 	for uses: int in item_uses:
 		out.put_u8(clampi(uses, 0, 255))
@@ -152,6 +183,9 @@ func read_state(data: StreamPeerBuffer) -> void:
 	for i: int in _loaded.size():
 		_loaded[i] = (flags & (2 << i)) != 0
 	respawn_left = data.get_float()
+	input_ack = data.get_u32()
+	var aim_angle: float = data.get_float()
+	locked_aim = Vector3(sin(aim_angle), 0.0, cos(aim_angle))
 	var item_count: int = data.get_u8()
 	item_uses.resize(item_count)
 	for i: int in item_count:

@@ -176,7 +176,7 @@ Done:
 
 | ID | Work | Notes |
 |---|---|---|
-| E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. In progress: `GameSession` replicates the arena over ENet and runs single-player through the same path; client prediction, parry timing and smaller snapshots remain ([multiplayer.md](systems/multiplayer.md#game-state-core-e3)). |
+| E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. In progress: `GameSession` replicates the arena over ENet, predicts each client's own movement, and runs single-player through the same path; parry timing and smaller snapshots remain ([multiplayer.md](systems/multiplayer.md#game-state-core-e3)). |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. Includes the room loader (from bytes) and the validator, which CI also runs over `content/rooms/`. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |

@@ -15,7 +15,10 @@ extends Node
 ## Replication: reliable spawn and despawn messages, an unreliable snapshot of every
 ## entity's state every SNAPSHOT_EVERY ticks, and reliable events for presentation
 ## (hits, explosions). Clients show replicas INTERPOLATION_TICKS behind the newest
-## snapshot. Presentation listens to the session's and the world's signals and reads
+## snapshot, except their own players' characters, which they predict: each local input
+## moves the character at once, and each snapshot rewinds it to the host's state and
+## replays the inputs the host hadn't applied yet (its input_ack says which).
+## Presentation listens to the session's and the world's signals and reads
 ## entities, on host and client alike; it never changes them.
 ##
 ## The owner calls step() once per physics tick, after submitting local input. A
@@ -40,6 +43,12 @@ const SLOTS_PER_PEER: int = 16
 ## Snapshots are split into messages of about this many bytes, under ENet's MTU, so a
 ## lost fragment never loses a whole snapshot.
 const SNAPSHOT_BUDGET: int = 1100
+## A client's queued inputs past this are stale (it ran ahead, or packets bunched up):
+## the host drops the oldest down to INPUT_QUEUE_KEEP.
+const MAX_INPUT_QUEUE: int = 8
+const INPUT_QUEUE_KEEP: int = 2
+## Unacknowledged inputs a client keeps for replay: two seconds.
+const MAX_HISTORY: int = 120
 ## Commands a client may send in one message.
 const MAX_COMMANDS: int = 16
 
@@ -59,11 +68,22 @@ var _next_id: int = 1
 ## Peers that said hello and receive spawns and snapshots.
 var _ready_peers: Dictionary[int, bool] = {}
 var _inputs: Dictionary[int, CombatInput] = {}
+## Player key -> [sequence, CombatInput] pairs from a client, applied one per tick.
+var _input_queues: Dictionary[int, Array] = {}
+## Player key -> newest sequence received, so repeats and stragglers are dropped.
+var _input_newest: Dictionary[int, int] = {}
 ## Player key -> Array of StringName commands waiting for the next tick.
 var _pending_commands: Dictionary[int, Array] = {}
 # Client only.
 var _motions: Dictionary[int, ReplicaMotion] = {}
 var _render_tick: float = -1.0
+## Local slot -> next input sequence number.
+var _next_seq: Dictionary[int, int] = {}
+## Local slot -> [sequence, CombatInput] pairs sent but not yet acknowledged.
+var _history: Dictionary[int, Array] = {}
+## How far the newest snapshot moved a predicted character from where it was predicted
+## to be. Near zero while prediction holds (for tests and debugging).
+var last_correction: float = 0.0
 
 
 func _ready() -> void:
@@ -153,9 +173,23 @@ func submit_input(slot: int, input: CombatInput) -> void:
 	if is_host():
 		_queue_input(player_key(my_peer_id(), slot), input)
 		return
-	if local_player(slot) == null:
+	var fighter: PlayerFighter = local_player(slot)
+	if fighter == null:
 		return
-	_send_input.rpc_id(1, slot, input.encode_state())
+	var seq: int = int(_next_seq.get(slot, 0)) + 1
+	_next_seq[slot] = seq
+	var bytes: PackedByteArray = input.encode_state()
+	_send_input.rpc_id(1, slot, seq, bytes)
+	# Predict from the decoded bytes, so this machine uses exactly what the host will.
+	var sent: CombatInput = CombatInput.decode_state(bytes)
+	if fighter.predicted:
+		if not _history.has(slot):
+			_history[slot] = []
+		var history: Array = _history[slot]
+		history.append([seq, sent])
+		if history.size() > MAX_HISTORY:
+			history.pop_front()
+		fighter.predict_step(sent, TICK)
 	if not input.commands.is_empty():
 		var names: PackedStringArray = PackedStringArray()
 		for command: StringName in input.commands:
@@ -165,12 +199,17 @@ func submit_input(slot: int, input: CombatInput) -> void:
 
 # --- Ticking ----------------------------------------------------------------------------
 
-## One fixed tick. The host applies input, steps the simulation and sends snapshots;
-## clients have nothing to simulate yet.
+## One fixed tick. The host applies input, steps the simulation and sends snapshots.
+## A client predicts in submit_input() instead, so it has nothing to do here.
 func step() -> void:
 	if not is_host():
 		return
 	for key: int in _players:
+		var queue: Array = _input_queues.get(key, [])
+		if not queue.is_empty():
+			var entry: Array = queue.pop_front()
+			_inputs[key] = entry[1]
+			_players[key].input_ack = entry[0]
 		var latest: CombatInput = _inputs.get(key)
 		var input: CombatInput = latest.copy_state() if latest != null else CombatInput.new()
 		var waiting: Array = _pending_commands.get(key, [])
@@ -279,13 +318,20 @@ func _request_change_class(slot: int, class_path: String) -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _send_input(slot: int, bytes: PackedByteArray) -> void:
+func _send_input(slot: int, seq: int, bytes: PackedByteArray) -> void:
 	var key: int = player_key(multiplayer.get_remote_sender_id(), slot)
-	if not is_host() or not _players.has(key):
+	if not is_host() or not _players.has(key) or seq <= int(_input_newest.get(key, 0)):
 		return
 	var input: CombatInput = CombatInput.decode_state(bytes)
-	if input != null:
-		_inputs[key] = input
+	if input == null:
+		return
+	_input_newest[key] = seq
+	if not _input_queues.has(key):
+		_input_queues[key] = []
+	var queue: Array = _input_queues[key]
+	queue.append([seq, input])
+	if queue.size() > MAX_INPUT_QUEUE:
+		_input_queues[key] = queue.slice(queue.size() - INPUT_QUEUE_KEEP)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -357,7 +403,12 @@ func _forget(id: int) -> void:
 		var key: int = player_key(player.owner_peer, player.player_slot)
 		_players.erase(key)
 		_inputs.erase(key)
+		_input_queues.erase(key)
+		_input_newest.erase(key)
 		_pending_commands.erase(key)
+		if is_local(player):
+			_history.erase(player.player_slot)
+			_next_seq.erase(player.player_slot)
 		player_removed.emit(player)
 	if is_host():
 		for peer: int in _ready_peers:
@@ -518,13 +569,20 @@ func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> vo
 			return
 	var fighter: Fighter = node as Fighter
 	fighter.net_id = id
-	fighter.make_replica()
+	var own: PlayerFighter = fighter as PlayerFighter
+	if own != null and own.owner_peer == my_peer_id():
+		own.make_predicted()
+		_history[own.player_slot] = []
+	else:
+		fighter.make_replica()
 	world.add_fighter(fighter, Vector3.ZERO)
 	fighter.read_state(state)
 	fighter.position = fighter.net_position
 	fighter.facing = fighter.net_facing
-	_motions[id] = ReplicaMotion.new()
-	_motions[id].push(tick, fighter.net_position, fighter.net_facing)
+	fighter.velocity = fighter.net_velocity
+	if own == null or not own.predicted:
+		_motions[id] = ReplicaMotion.new()
+		_motions[id].push(tick, fighter.net_position, fighter.net_facing)
 	_register(id, fighter)
 
 
@@ -566,16 +624,38 @@ func _snapshot(bytes: PackedByteArray) -> void:
 			return
 		var chunk: Array = data.get_data(size)
 		var node: Node3D = _entities.get(id)
-		var motion: ReplicaMotion = _motions.get(id)
-		if node == null or motion == null:
+		if node == null:
 			continue  # Its spawn hasn't arrived yet.
 		state.data_array = chunk[1]
+		var own: PlayerFighter = node as PlayerFighter
+		if own != null and own.predicted:
+			own.read_state(state)
+			_reconcile(own)
+			continue
+		var motion: ReplicaMotion = _motions.get(id)
+		if motion == null:
+			continue
 		if node is Fighter:
 			var fighter: Fighter = node as Fighter
 			fighter.read_state(state)
 			motion.push(tick, fighter.net_position, fighter.net_facing)
 		else:
 			motion.push(tick, Projectile.read_position(state), Vector3.FORWARD)
+
+
+## Rewinds a predicted character to the host's state in the newest snapshot, then
+## replays the inputs the host hadn't applied yet.
+func _reconcile(player: PlayerFighter) -> void:
+	var predicted_at: Vector3 = player.position
+	var history: Array = _history.get(player.player_slot, [])
+	while not history.is_empty() and int(history[0][0]) <= player.input_ack:
+		history.pop_front()
+	player.position = player.net_position
+	player.velocity = player.net_velocity
+	player.facing = player.net_facing
+	for entry: Array in history:
+		player.predict_step(entry[1], TICK)
+	last_correction = predicted_at.distance_to(player.position)
 
 
 @rpc("authority", "call_remote", "reliable")

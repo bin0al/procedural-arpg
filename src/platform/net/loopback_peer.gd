@@ -8,7 +8,8 @@ extends MultiplayerPeerExtension
 ##   var host := LoopbackPeer.create_host()
 ##   var client := host.connect_client()   # connects on the next polls
 ##
-## Connection and disconnection events are emitted from poll(), as real peers do.
+## Connection and disconnection events are emitted from poll(), as real peers do. Set
+## `latency` to hold incoming packets for that many extra polls, to test lag.
 
 var _id: int = 0
 ## Remote id -> the LoopbackPeer on the other end. Weak, so linked peers don't keep
@@ -16,7 +17,8 @@ var _id: int = 0
 var _links: Dictionary[int, WeakRef] = {}
 ## Packets waiting to be read: [from, channel, mode, bytes].
 var _inbox: Array[Array] = []
-## Packets delivered to this peer that become readable on its next poll.
+## Packets delivered to this peer, waiting to become readable:
+## [from, channel, mode, bytes, polls left].
 var _arriving: Array[Array] = []
 ## Events for the next poll: [connected?, remote id].
 var _events: Array[Array] = []
@@ -26,6 +28,8 @@ var _mode: TransferMode = TRANSFER_MODE_RELIABLE
 var _channel: int = 0
 var _refusing: bool = false
 var _next_client_id: int = 2
+## Extra polls an incoming packet waits before it can be read.
+var latency: int = 0
 
 
 static func create_host() -> LoopbackPeer:
@@ -50,8 +54,11 @@ func connect_client(client_id: int = 0) -> LoopbackPeer:
 
 
 func _poll() -> void:
-	_inbox.append_array(_arriving)
-	_arriving.clear()
+	while not _arriving.is_empty() and int(_arriving[0][4]) <= 0:
+		var packet: Array = _arriving.pop_front()
+		_inbox.append(packet.slice(0, 4))
+	for packet: Array in _arriving:
+		packet[4] = int(packet[4]) - 1
 	var events: Array[Array] = _events.duplicate()
 	_events.clear()
 	for event: Array in events:
@@ -182,4 +189,4 @@ func _link(remote: int) -> LoopbackPeer:
 
 
 func _deliver(from: int, channel: int, mode: TransferMode, buffer: PackedByteArray) -> void:
-	_arriving.append([from, channel, mode, buffer.duplicate()])
+	_arriving.append([from, channel, mode, buffer.duplicate(), latency])

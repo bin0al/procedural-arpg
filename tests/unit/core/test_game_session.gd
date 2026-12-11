@@ -1,6 +1,7 @@
 extends GutTest
 ## GameSession (E3): a host and a client in one process over LoopbackPeer, each with its
-## own MultiplayerAPI, CombatWorld and session, stepped by hand.
+## own MultiplayerAPI, physics world (a SubViewport), CombatWorld and session, stepped
+## by hand. One pump is one tick: both machines poll once, then step.
 
 const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
 const RANGER: PlayerClassDef = preload("res://data/combat/classes/ranger.tres")
@@ -38,7 +39,10 @@ func after_each() -> void:
 
 func _machine(machine_name: String, peer: MultiplayerPeer) -> Machine:
 	var machine: Machine = Machine.new()
-	machine.root = Node.new()
+	var viewport: SubViewport = SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	machine.root = viewport
 	machine.root.name = machine_name
 	add_child_autofree(machine.root)
 	machine.api = SceneMultiplayer.new()
@@ -222,7 +226,7 @@ func test_host_entities_appear_and_leave_on_the_client() -> void:
 	var replica: Fighter = client.session.entity(enemy.net_id) as Fighter
 	assert_not_null(replica)
 	assert_true(replica.replica)
-	assert_eq(replica.collision_layer, 0, "replicas never collide")
+	assert_eq(replica.collision_mask, 0, "replicas never push into anything")
 	host.world.remove_fighter(enemy)
 	_pump(2)
 	assert_null(client.session.entity(enemy.net_id), "removed on the client too")
@@ -302,13 +306,114 @@ func test_single_player_is_a_host_nobody_joined() -> void:
 
 # --- Interpolation ----------------------------------------------------------------------
 
-func test_replicas_trail_the_newest_snapshot_smoothly() -> void:
+func test_other_players_trail_the_newest_snapshot_smoothly() -> void:
 	_connect_client()
-	client.session.join_local_player(0, KNIGHT)
+	host.session.join_local_player(0, KNIGHT)
 	_pump(2)
-	_pump(60, func() -> void: client.session.submit_input(0, _move_right()))
-	var on_client: PlayerFighter = client.session.local_player(0)
+	_pump(60, func() -> void: host.session.submit_input(0, _move_right()))
+	var on_client: PlayerFighter = client.session.players()[0]
+	assert_false(on_client.predicted, "someone else's character is interpolated")
 	client.session.update_replicas(1.0)  # Far off: snaps to the target.
 	var shown: float = on_client.position.x
 	assert_lt(shown, on_client.net_position.x, "shown behind the newest snapshot")
 	assert_gt(shown, on_client.net_position.x - 1.0, "but only a few ticks behind")
+
+
+# --- Prediction -------------------------------------------------------------------------
+
+## Both directions lag by `ticks` ticks.
+func _lag(ticks: int) -> void:
+	host_peer.latency = ticks
+	client_peer.latency = ticks
+
+
+func _wall(machine: Machine, at: Vector3) -> void:
+	var body: StaticBody3D = StaticBody3D.new()
+	body.collision_layer = Fighter.LAYER_WORLD
+	body.collision_mask = 0
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = Vector3(1.0, 3.0, 20.0)
+	shape.shape = box
+	shape.position.y = 1.5
+	body.add_child(shape)
+	machine.world.add_child(body)
+	body.position = at
+
+
+## Runs `ticks` ticks of `input` from the client and returns the largest correction seen.
+func _drive(ticks: int, input: CombatInput) -> float:
+	var worst: Array[float] = [0.0]
+	_pump(ticks, func() -> void:
+		client.session.submit_input(0, input)
+		worst[0] = maxf(worst[0], client.session.last_correction))
+	return worst[0]
+
+
+func test_own_character_moves_before_the_host_hears() -> void:
+	_connect_client()
+	_lag(4)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(20)
+	var mine: PlayerFighter = client.session.local_player(0)
+	assert_true(mine.predicted)
+	var on_host: PlayerFighter = host.session.players()[0]
+	var host_x: float = on_host.position.x
+	var start_x: float = mine.position.x
+	client.session.submit_input(0, _move_right())
+	assert_gt(mine.position.x, start_x, "moved this tick, on the client")
+	assert_eq(on_host.position.x, host_x, "the host hasn't heard yet")
+
+
+func test_prediction_agrees_with_the_host_under_lag() -> void:
+	_connect_client()
+	_lag(4)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(20)
+	var worst: float = _drive(45, _move_right())
+	worst = maxf(worst, _drive(45, CombatInput.new()))
+	assert_lt(worst, 0.01, "no visible corrections while prediction holds")
+	var mine: PlayerFighter = client.session.local_player(0)
+	var on_host: PlayerFighter = host.session.players()[0]
+	assert_gt(on_host.position.x, 3.0, "it really moved")
+	assert_almost_eq(mine.position.x, on_host.position.x, 0.001, "settled where the host has it")
+	assert_almost_eq(mine.position.z, on_host.position.z, 0.001)
+
+
+func test_walls_stop_prediction_as_they_stop_the_host() -> void:
+	_connect_client()
+	_wall(host, Vector3(3.0, 0.0, 0.0))
+	_wall(client, Vector3(3.0, 0.0, 0.0))
+	_lag(3)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(20)
+	var worst: float = _drive(90, _move_right())
+	worst = maxf(worst, _drive(20, CombatInput.new()))
+	var mine: PlayerFighter = client.session.local_player(0)
+	var on_host: PlayerFighter = host.session.players()[0]
+	assert_lt(on_host.position.x, 2.5, "the host's character stopped at the wall")
+	assert_lt(worst, 0.01)
+	assert_almost_eq(mine.position.x, on_host.position.x, 0.001)
+
+
+func test_the_host_overrules_a_wrong_prediction() -> void:
+	_connect_client()
+	_lag(2)
+	client.session.join_local_player(0, KNIGHT)
+	_pump(20)
+	var on_host: PlayerFighter = host.session.players()[0]
+	on_host.position.x += 5.0  # Something the client couldn't predict: a shove.
+	_drive(20, CombatInput.new())
+	var mine: PlayerFighter = client.session.local_player(0)
+	assert_almost_eq(mine.position.x, on_host.position.x, 0.001)
+
+
+func test_inputs_are_applied_one_per_tick_in_order() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(4)
+	_drive(10, _move_right())
+	var on_host: PlayerFighter = host.session.players()[0]
+	var mine: PlayerFighter = client.session.local_player(0)
+	assert_eq(on_host.input_ack, 10, "every input applied, none skipped")
+	assert_eq(mine.input_ack, 10, "and acknowledged")
