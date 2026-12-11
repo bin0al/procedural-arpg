@@ -32,7 +32,7 @@ flowchart TD
   F0["Foundations ✓<br/>seeds, contact sheets, input,<br/>CI, OKLab dyes, pixel SDF"]:::done
 
   D1["D1 Combat brief ✓"]:::done
-  D2["D2 Room authoring spec"]:::design
+  D2["D2 Room authoring spec ✓"]:::done
   D4["D4 Stats, items,<br/>co-op rules"]:::design
   D5["D5 Progression basics"]:::design
   D6["D6 Item set 1 rulebook"]:::design
@@ -61,6 +61,7 @@ flowchart TD
   E15["E15 Basic audio"]:::eng
   E16["E16 UI shell"]:::eng
   E17["E17 XP and levels"]:::eng
+  E18a["E18a Room editor: 2D"]:::eng
 
   M1(["M1 Engine core:<br/>branch point"]):::ms
 
@@ -98,6 +99,8 @@ flowchart TD
   E4 --> E13
   E6 --> E13
   E5 --> E14
+  D2 --> E18a
+  E5 --> E18a
   E1 --> E15
   E3 --> E17
   D4 --> E17
@@ -127,15 +130,15 @@ flowchart TD
 
   M1 --> POST
   D3["D3 Biome 1 content"]:::design
-  E18["E18 Room editor"]:::eng
+  E18b["E18b Room editor:<br/>3D preview"]:::eng
   D7["D7 Generation<br/>influence v1"]:::design
   Q3{{"Q3 Co-op difficulty"}}:::decision
   Q13{{"Q13 Transmog granularity"}}:::decision
   Q14{{"Q14 Setting and lore"}}:::decision
   Q5 --> D3
-  D2 --> E18
-  E6 --> E18
-  E18 --> D3
+  E18a --> E18b
+  E6 --> E18b
+  E18b --> D3
   D3 --> B1
   Q11 --> B2
   Q13 --> B3
@@ -158,7 +161,6 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
-| D2 | **Room authoring spec**: the format is settled (Q17: PNG + JSON sidecar, per-room palette, tile registry, connectors keyed by shape and tiles). The v1 schema and validator rules are drafted in room-format.md, with the forest tile registry in `data/tiles/`. Still to do: Travis converts the sample rooms to v1 (`content/rooms/forest/`). Props, encounters, scatter areas, height and sealed connectors come later. | E5, E18 | [room-format.md](systems/room-format.md) |
 | D8 | **UI and session flows**: session flows and the mixed-session camera are decided (Q21, Q22, Q16). Still to do: how a local player joins and leaves, HUD layout (including the modifier's icon swap and split-screen panes), inventory and the loadout screen. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
 | D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op, friendly fire. Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
@@ -170,6 +172,7 @@ Done:
 
 | ID | Work | Finished | Doc |
 |---|---|---|---|
+| D2 | **Room authoring spec**: room format v1 (Q17: PNG + JSON sidecar, per-room palette, tile registry, connectors keyed by shape and tiles), with the forest tile registry and four sample rooms in `content/rooms/forest/`. Props, encounters, scatter areas, height and sealed connectors come later. | 2026-12-11 | [room-format.md](systems/room-format.md) |
 | D1 | **Combat brief**: control scheme, feel targets, four test classes (Knight, Barbarian, Scholar, Ranger) and three prototype enemies. Gaps still open are tagged *Open* in combat.md; numbers it left open got E1 placeholders in each content spec. | 2026-12-10 | [combat.md](systems/combat.md), [content/classes/](content/classes/), [content/enemies/](content/enemies/) |
 
 ### Engineering (owner: Claude)
@@ -177,7 +180,7 @@ Done:
 | ID | Work | Notes |
 |---|---|---|
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; and the split-screen camera with edge arrows (Q16) frames each machine's players; still to do: joining only in safe areas and reconnecting (Q21); menus are E16 ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
-| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. Includes the room loader (from bytes) and the validator, which CI also runs over `content/rooms/`. |
+| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. In two steps. Done: the room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Still to do, after E18a: layout, with a placeholder second exit room until the editor exists. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |
 | E8 | Style test: one room in 2–3 candidate styles, side by side | Feeds Q5. |
@@ -190,7 +193,8 @@ Done:
 | E15 | Basic audio: layered samples with randomised pitch and variant | |
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
 | E17 | XP and levels | |
-| E18 | Room editor: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile, places markers, props, encounters and scatter areas from the JSON registries, saves straight into a picked folder, and embeds the web build for a 3D preview with the validator's results. | Not needed for M1 (placeholder rooms can be painted by hand); needed before D3. |
+| E18a | Room editor, 2D: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile from the JSON registries, writes the sidecar's palette, places markers with their radii drawn over the tiles, shows cursor coordinates, saves PNG and sidecar straight into a picked folder, and shows the authoritative validator's results through a small page of the web build. | Needs only room format v1 and E5's loader and validator, so it comes before the rest of E5: Travis holds off on more rooms until it exists. Not needed for M1. |
+| E18b | Room editor, 3D preview: embeds the web build to show the room built in 3D. Props, encounters and scatter areas join the editor as their formats arrive. | Needs E6. Needed before D3. |
 
 Done:
 
@@ -219,6 +223,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7.
-- **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10. The room editor (E18) can follow E6 whenever room volume calls for it, and must land before D3.
+- **World track:** D2 ✓ → E5's loader and validator → E18a (the 2D room editor) → E5's layout → E6 → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) follows E6 and must land before D3.
 
 Then loot, saves, travel, levels and UI close out M1.

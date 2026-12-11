@@ -38,7 +38,7 @@ Rules that follow:
 - Commit `export_presets.cfg`. Credentials live in `.godot/`, which is gitignored.
 - **Git LFS** for large binaries (audio, `.glb`, `.blend`, large textures). Small authored bitmaps (rooms, motifs, palettes) stay in plain git: they are source data and must stay readable.
 - Never commit anything a generator can rebuild. Generated output goes to gitignored cache/build directories.
-- Non-Godot directories (`tools/`, `build/`, `docs/`) contain a `.gdignore` so Godot doesn't import them.
+- Non-Godot directories (`tools/`, `build/`, `docs/`) contain a `.gdignore` so Godot doesn't import them. So does `content/`, whose room files an export plugin (`src/editor/`) ships raw.
 - Line endings are LF everywhere (`.gitattributes` overrides `core.autocrlf`), so hashed inputs match across OSes.
 - Commit the `.import` and `.uid` files Godot creates next to assets and scripts.
 
@@ -54,7 +54,8 @@ src/
   world/       builds 3D scenes from layouts
   gen/         parametric asset generators (meshes, materials)
   actors/  combat/  ui/
-  dev/         dev-only tools (contact sheets)
+  dev/         dev-only tools (contact sheets, room check)
+  editor/      editor-only plugins (export hooks); excluded from exports
 data/          JSON definitions (tiles, props, encounters, regions, items; Q19). E1's data/combat/ is still .tres
 content/       hand-authored source (rooms as PNG + JSON sidecar, motifs, palettes)
 assets/        imported binary assets (LFS)
@@ -81,6 +82,7 @@ CI on Linux calls the same commands with `godot`.
 - Web export: `godot_console --headless --path . --export-release "Web" build/web/index.html`. Preview it with the `web-build` config in `.claude/launch.json` (serves `build/web` on port 8060).
 - Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
 - Contact sheet to PNG: `godot_console --path . <sheet.tscn> -- --out=<dir>/sheet.png [--first-seed=N] [--count=N] [--columns=N] [--cell-size=WxH]`. It needs a renderer, so don't pass `--headless`. Read the PNG to review it. Run the scene without `--out` to page through seeds with left/right.
+- Room check: `godot_console --headless --path . -s res://src/dev/room_check.gd` validates the tile sets and every room in `content/rooms/` (the same checks CI runs) and exits 1 on errors.
 - Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.
 - CI (GitHub Actions, `.github/workflows/ci.yml`): push to `main` runs import, headless tests, Web export, then deploys to GitHub Pages. PRs run everything except the deploy.
   - Before exporting, CI appends `[build_info]` (commit, date) to its workspace copy of `project.godot`. `BuildInfo.describe()` reports it, or "dev" locally.

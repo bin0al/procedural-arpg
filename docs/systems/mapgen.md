@@ -76,5 +76,4 @@ The file-level details (fields, markers, validator errors) are in [room-format.m
 
 ## Open questions
 
-- D2: sample rooms in the v1 format.
 - Q20: player-made rooms and themes.

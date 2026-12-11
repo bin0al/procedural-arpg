@@ -17,6 +17,8 @@ The file format for rooms and tiles: what a room PNG may contain, its JSON sidec
 
 A room belongs to the set of the folder it's in. Its palette may still use tiles from any set, which is how transition rooms blend one set into another.
 
+`content/` has a `.gdignore`, so Godot never imports room PNGs as textures: rooms are read as raw bytes. Files Godot ignores aren't exported on their own, so a small editor export plugin (`src/editor/room_export.gd`) adds every file under `content/rooms/` to each export, byte for byte.
+
 All JSON files carry `"format_version": 1`. Coordinates are `[x, y]` in PNG pixels: origin at the top-left, x to the right, y down. A marker at `[x, y]` sits at that pixel's centre. Distances are in pixels (metres).
 
 ## Tile registry
@@ -112,7 +114,10 @@ The pixel at `at` must be walkable and must not be a connector.
 
 ## Validator
 
-These errors stop a room from loading and fail CI. Each names the file and, for pixels, the first few coordinates.
+`RoomLoader` (`src/mapgen/`) loads and validates a room from its PNG bytes and sidecar text, against the tiles in `TileRegistry`; the same code will check rooms for the editor (E18a). These errors stop a room from loading and fail CI (`tests/unit/mapgen/test_room_content.gd` loads every room). Each names the file and, for pixels, the first few coordinates. To check rooms by hand: `godot_console --headless --path . -s res://src/dev/room_check.gd`.
+
+- A PNG without a sidecar, or a sidecar without a PNG.
+- A file that isn't a readable PNG, or a sidecar that isn't valid JSON.
 
 - The PNG has partly transparent pixels.
 - The PNG has an opaque colour that isn't in the palette.
