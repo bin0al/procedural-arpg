@@ -79,13 +79,13 @@ Left for later: interest management (sending each client only what is near its p
 - **Joining** (`join`): a code that doesn't decode, or a host that can't be reached, fails before anything changes. Otherwise this machine's world is cleared, and once connected its local players ask the host for characters. The session remembers which local slots play which class, so players added while connecting, or later, join too.
 - **Falling back:** a refused join, `leave()`, or a lost host (ENet notices a dead host in about 5 seconds) puts the session back in single-player with the same local players. `join_failed` or `ended` gives the reason, and the game repopulates the world itself; the arena respawns its enemy groups.
 - **Mixed local and remote players** already work: any machine adds local players at any time.
+- **The camera** (Q16) frames this machine's players: zoom out to a limit, then a split that turns vertical, up to four panes, with edge arrows for other machines' players ([combat.md](combat.md#camera)).
 - **Trying it:** `godot --path . -- --host` prints a join code, and `godot --path . -- --join=CODE` joins with it. `--port=N` hosts on another port, and `--no-upnp` leaves the router alone (its code then only works on the local network). Add `--demo` on both for a bot on each machine.
 
 Still to do in E4:
 
 - **Joining only in safe areas** (Q21): the handshake refuses a join, with a reason, while the host isn't in one. That needs the world to say what is safe, so it waits for regions (E13).
 - **Reconnecting** (Q21): a friend who drops can rejoin anywhere, as the same character. That needs character saves with stable IDs (E12). For now a returning friend gets a fresh character.
-- **The camera** (Q16): zoom out to a set limit, then a split that turns to vertical, up to four panes per machine, plus edge arrows for other machines' players. The arena's camera still frames this machine's players with zoom only.
 - **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. These are E16, on top of SessionNetwork; campaigns and characters need E12's saves.
 - **Browser players in desktop-hosted sessions:** `MixedHostTransport` with WebRTC, once desktop builds ship webrtc-native (Q11's open detail: LFS or a CI fetch).
 - **Friends who can't connect directly** (no UPnP, strict NAT): the serverless fallback mentioned under the E2 findings.

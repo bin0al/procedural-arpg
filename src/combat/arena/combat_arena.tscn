@@ -2,7 +2,6 @@
 
 [ext_resource type="Script" path="res://src/combat/arena/combat_arena.gd" id="1_arena"]
 [ext_resource type="Script" path="res://src/combat/combat_world.gd" id="2_world"]
-[ext_resource type="Script" path="res://src/combat/arena/party_camera.gd" id="3_camera"]
 [ext_resource type="Script" path="res://src/ui/combat_hud.gd" id="4_hud"]
 
 [sub_resource type="Environment" id="Environment_arena"]
@@ -21,11 +20,6 @@ environment = SubResource("Environment_arena")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866, -0.4096, 0.2868, 0, 0.5736, 0.8192, -0.5, -0.7094, 0.4967, 0, 10, 0)
 shadow_enabled = true
-
-[node name="Camera" type="Camera3D" parent="."]
-current = true
-fov = 40.0
-script = ExtResource("3_camera")
 
 [node name="World" type="Node3D" parent="."]
 script = ExtResource("2_world")

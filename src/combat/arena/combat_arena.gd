@@ -14,7 +14,8 @@ extends Node3D
 ##   godot --path . -- --join=CODE       joins it with that code
 ## `--port=N` hosts on another port, `--no-upnp` skips opening it on the router. A join
 ## that fails, or a host that leaves, drops back to single-player.
-## The camera frames this machine's players only (Q16); split screen comes later.
+## A PartyView frames this machine's players (Q16): one screen while they fit, then a
+## split; other machines' players show as edge arrows when off-screen.
 
 const PILLARS: Array[Vector3] = [
 	Vector3(-8.0, 0.0, -6.0), Vector3(9.0, 0.0, -4.0), Vector3(-14.0, 0.0, 10.0),
@@ -53,13 +54,16 @@ var _number_count: int = 0
 var _demo: bool = false
 
 @onready var _world: CombatWorld = $World
-@onready var _camera: PartyCamera = $Camera
+var _view: PartyView
 @onready var _hud: CombatHud = $HUD
 
 
 func _ready() -> void:
 	GameActions.install()
 	_world.world_seed = arena_seed
+	_view = PartyView.new()
+	_view.name = "View"
+	add_child(_view)
 	_router = LocalInputRouter.new(LocalPlayers.new(GameActions.all(), 4))
 	add_child(_router)
 	_router.unclaimed_input.connect(_on_unclaimed_input)
@@ -102,7 +106,7 @@ func _physics_process(_delta: float) -> void:
 		if input.has_command(CombatInput.INVENTORY) and _session.is_host():
 			_respawn_groups()
 		if input.uses_pointer:
-			_aim_at_pointer(input)
+			_aim_at_pointer(_session.local_player(slot), input)
 		_session.submit_input(slot, input)
 		_hud.set_modifier_held(slot, input.modifier)
 	var bot: PlayerFighter = _session.local_player(DEMO_SLOT) if _demo else null
@@ -190,14 +194,16 @@ func _on_fighter_added(fighter: Fighter) -> void:
 
 func _on_player_added(fighter: PlayerFighter, local: bool) -> void:
 	if not local:
+		_view.add_other(fighter, fighter.class_def.color)
 		return
-	_camera.targets.append(fighter)
+	_view.add_local(fighter, fighter.player_slot)
 	_hud.add_player(fighter)
 	_update_prompt()
 
 
 func _on_player_removed(fighter: PlayerFighter) -> void:
-	_camera.targets.erase(fighter)
+	_view.remove_local(fighter)
+	_view.remove_other(fighter)
 	_hud.remove_player(fighter)
 
 
@@ -209,6 +215,8 @@ func _on_fighter_changed(fighter: Fighter) -> void:
 		if child is FighterView:
 			child.queue_free()
 	_add_view(player, player.class_def.color, false)
+	if not _session.is_local(player):
+		_view.add_other(player, player.class_def.color)  # Its arrow takes the new colour.
 
 
 func _cycle_class(slot: int) -> void:
@@ -233,10 +241,11 @@ func _update_prompt() -> void:
 		_hud.set_prompt("")
 
 
-func _aim_at_pointer(input: CombatInput) -> void:
-	var origin: Vector3 = _camera.project_ray_origin(input.pointer)
-	var direction: Vector3 = _camera.project_ray_normal(input.pointer)
-	var point: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, direction)
+func _aim_at_pointer(fighter: PlayerFighter, input: CombatInput) -> void:
+	var ray: PackedVector3Array = _view.ray_for(fighter, input.pointer)
+	if ray.is_empty():
+		return
+	var point: Variant = Plane(Vector3.UP, 0.0).intersects_ray(ray[0], ray[1])
 	if point != null:
 		input.has_aim_point = true
 		input.aim_point = point

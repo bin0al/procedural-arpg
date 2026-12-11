@@ -260,9 +260,9 @@ func _update_phase_bar() -> void:
 			and timeline.phase_length() >= PHASE_BAR_MIN_TIME
 	if not _phase_bar.visible:
 		return
+	# Every pane camera shares one orientation (PartyView); a lone camera works too.
 	var camera: Camera3D = get_viewport().get_camera_3d()
-	if camera != null:
-		_phase_bar.global_basis = camera.global_basis
+	_phase_bar.global_basis = camera.global_basis if camera != null else PartyView.view_basis
 	var color: Color = RECOVERY_COLOR
 	if winding_up:
 		color = TELEGRAPH_COLOR if fighter.team == Fighter.Team.ENEMIES else PLAYER_WIND_UP_COLOR
