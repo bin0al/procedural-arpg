@@ -15,7 +15,8 @@ extends RefCounted
 ##
 ## Rooms join when a connector of one, in an orientation its tags allow (Q23), has the
 ## same key as an open connector and faces it; the two overlay into one seam. Rooms may
-## not overlap anywhere else, and stay inside the region.
+## not overlap anywhere else, and stay inside the region. Heights are relative (each
+## connector is level): a joined room is raised or lowered so the seam meets level.
 
 const ATTEMPTS: int = 8
 ## Rooms tried while growing one critical path, before the attempt gives up.
@@ -383,6 +384,10 @@ func _place(candidate: Candidate, role: String, tip: Vector2i) -> int:
 	placed.offset = candidate.offset
 	placed.role = role
 	placed.parent = tip.x
+	if tip.x >= 0:
+		# Heights are relative: the new room sits so its connector meets the parent's level.
+		var parent: Layout.Placement = _layout.placements[tip.x]
+		placed.height = parent.height + parent.oriented.connectors[tip.y].height - candidate.oriented.connectors[candidate.connector].height
 	var index: int = _layout.placements.size()
 	_layout.placements.append(placed)
 	var id: String = candidate.oriented.room.id()

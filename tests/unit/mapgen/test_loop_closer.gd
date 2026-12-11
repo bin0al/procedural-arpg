@@ -3,7 +3,7 @@ extends GutTest
 ## swept, and their spawn groups. Layouts are built by hand from text rooms.
 
 ## Hash of describe() for the curved two-room layout. A changed hash must be intentional.
-const GOLDEN: String = "adfcca445bcebcf1860a2ed3fbdfd25fcf8acdfcf5953027e25db9e9afdff4cf"
+const GOLDEN: String = "17d1368be1491db7c6c24042c8232bfe8631b88720111ec95dcb4b6f88eb3d40"
 
 var registry: TileRegistry
 var straight: RoomDef
@@ -41,6 +41,7 @@ func _layout(region: RegionDef, rooms: Array, links: Array[Vector4i] = []) -> La
 		placed.oriented = OrientedRoom.make(entry[0], entry[1], false)
 		placed.offset = entry[2]
 		placed.role = "branch"
+		placed.height = entry[3] if entry.size() > 3 else 0
 		layout.placements.append(placed)
 	for l: Vector4i in links:
 		var link: Layout.Link = Layout.Link.new()
@@ -52,9 +53,10 @@ func _layout(region: RegionDef, rooms: Array, links: Array[Vector4i] = []) -> La
 	return layout
 
 
-## Two east-west rooms on one line, 120 m apart between the facing connectors.
-func _pair(region: RegionDef, b_offset: Vector2i = Vector2i(150, 50), extra: Array = []) -> Layout:
-	var rooms: Array = [[straight, 1, Vector2i(20, 50)], [straight, 1, b_offset]]
+## Two east-west rooms on one line, 120 m apart between the facing connectors; b raised
+## by `b_height` steps.
+func _pair(region: RegionDef, b_offset: Vector2i = Vector2i(150, 50), extra: Array = [], b_height: int = 0) -> Layout:
+	var rooms: Array = [[straight, 1, Vector2i(20, 50)], [straight, 1, b_offset, b_height]]
 	rooms.append_array(extra)
 	var layout: Layout = _layout(region, rooms)
 	LoopCloser.close(layout, region, 11.0, Seeds.make_rng(5))
@@ -159,3 +161,19 @@ func test_angled_connectors_get_no_corridor() -> void:
 	LoopCloser.close(layout, region, 11.0, Seeds.make_rng(5))
 	assert_eq(layout.corridors.size(), 0, "only straight connectors get corridors")
 	assert_eq(layout.open_connectors().size(), 2, "they stay open, for realization to seal")
+
+
+func test_corridors_slope_between_their_ends() -> void:
+	var corridor: Layout.Corridor = _pair(_region({}), Vector2i(150, 50), [], 40).corridors[0]
+	assert_eq([corridor.a_height, corridor.b_height], [0, 40])
+	var by_x: Dictionary[int, int] = {}
+	for i: int in corridor.pixels.size():
+		by_x[corridor.pixels[i].x] = maxi(by_x.get(corridor.pixels[i].x, 0), corridor.heights[i])
+	assert_eq(by_x[30], 0, "level with a at its seam")
+	assert_eq(by_x[150], 40, "level with b at its seam")
+	var rising: bool = true
+	for x: int in range(31, 151):
+		rising = rising and by_x[x] >= by_x[x - 1]
+	assert_true(rising, "climbs steadily")
+	# 25 m over about 120 m is steeper than MAX_GRADE.
+	assert_eq(_pair(_region({}), Vector2i(150, 50), [], 100).corridors.size(), 0, "too steep")

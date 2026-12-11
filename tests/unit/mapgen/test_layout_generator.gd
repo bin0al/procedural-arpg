@@ -4,7 +4,7 @@ extends GutTest
 ## golden hash; one test runs the shipped forest set.
 
 ## Hash of describe() for seeds 0 to 2. A changed hash must be intentional.
-const GOLDEN: String = "b0772132a1b26000fa191ce1782d1f70f373d4e17b9d2c91fda9631c5f522a7b"
+const GOLDEN: String = "363d77a46d6f3ff88efbce8618c7ab0cbc36deee8ce55e217b2da3519d4fa036"
 const SEEDS: int = 12
 
 var rooms: Array[RoomDef] = []
@@ -16,7 +16,7 @@ func before_all() -> void:
 	rooms = [
 		TextRooms.room("cross", TextRooms.CROSS, {"weight": 0.5}, registry),
 		TextRooms.room("corner", TextRooms.CORNER, {}, registry),
-		TextRooms.room("straight", TextRooms.STRAIGHT, {"weight": 2}, registry),
+		TextRooms.room("straight", TextRooms.STRAIGHT, {"weight": 2}, registry, TextRooms.ramp(2, 0)),
 		TextRooms.room("end", TextRooms.END, {"weight": 0.5, "max_count": 2}, registry),
 		TextRooms.room("exit_a", TextRooms.END, {"exit": "a", "max_count": 1}, registry),
 		TextRooms.room("exit_b", TextRooms.END, {"exit": "b", "max_count": 1}, registry),
@@ -84,6 +84,19 @@ func test_links_join_matching_connectors() -> void:
 			assert_eq(a.key, b.key, "seed %d: same shape and tiles" % s)
 			assert_eq(OrientedRoom.OPPOSITE[a.facing], b.facing, "seed %d: facing each other" % s)
 			assert_eq(layout.connector_pixels(link.a, link.a_connector), layout.connector_pixels(link.b, link.b_connector), "seed %d: overlaid" % s)
+
+
+func test_joined_connectors_meet_level() -> void:
+	var varied: bool = false
+	for s: int in SEEDS:
+		var layout: Layout = LayoutGenerator.generate(region, rooms, s)
+		for link: Layout.Link in layout.links:
+			var a: Layout.Placement = layout.placements[link.a]
+			var b: Layout.Placement = layout.placements[link.b]
+			var seam: Vector2i = layout.connector_pixels(link.a, link.a_connector)[0]
+			assert_eq(a.height_at(seam), b.height_at(seam), "seed %d: link %d.%d-%d.%d" % [s, link.a, link.a_connector, link.b, link.b_connector])
+			varied = varied or a.height != b.height
+	assert_true(varied, "ramps raise and lower rooms")
 
 
 func test_rooms_overlap_only_at_seams_and_stay_in_the_region() -> void:

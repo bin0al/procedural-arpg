@@ -101,7 +101,9 @@ async function runCheck() {
     renderConnectors();
     if (validator.state !== 'ready') return;
     const { png, sidecar } = await project.encode(room);
-    const errors = await validator.check(room.set, room.name, png, sidecar, project.tileSets);
+    const height = await project.heightLayer(room.set, room.name);
+    if (room !== state.room) return;
+    const errors = await validator.check(room.set, room.name, png, sidecar, project.tileSets, height);
     if (errors === null || room !== state.room) return;
     state.errors = errors;
     state.checked = true;

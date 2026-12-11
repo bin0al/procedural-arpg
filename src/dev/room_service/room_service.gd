@@ -5,7 +5,7 @@ extends Node
 ## request to godotRoomCheck() and this answers through godotRoomReply(), so the editor
 ## always shows the game's own verdict (Q18).
 ##
-## Request (JSON text): {"id", "set", "name", "png" (base64), "sidecar" (text),
+## Request (JSON text): {"id", "set", "name", "png" (base64), "height" (base64, optional), "sidecar" (text),
 ## "tile_sets": [{"file", "text"}]}. Without tile sets it uses the ones in the build.
 ## Reply: {"type": "result", "id", "errors": [...]}, or {"type": "ready"} once at start.
 ##
@@ -39,7 +39,8 @@ static func check(request: Dictionary) -> Dictionary:
 	else:
 		tiles = TileRegistry.load_dir()
 	var png: PackedByteArray = Marshalls.base64_to_raw(str(request.get("png", "")))
-	var result: RoomLoader.Result = RoomLoader.parse(str(request.get("name", "")), str(request.get("set", "")), png, str(request.get("sidecar", "")), tiles)
+	var height: PackedByteArray = Marshalls.base64_to_raw(str(request.get("height", ""))) if request.get("height", "") != "" else PackedByteArray()
+	var result: RoomLoader.Result = RoomLoader.parse(str(request.get("name", "")), str(request.get("set", "")), png, str(request.get("sidecar", "")), tiles, height)
 	var errors: PackedStringArray = tiles.errors.duplicate()
 	errors.append_array(result.errors)
 	return {"type": "result", "id": request.get("id"), "errors": Array(errors)}

@@ -13,6 +13,14 @@ class Placement:
 	var role: String = ""
 	## The placement this one was attached to, or -1 for the first exit.
 	var parent: int = -1
+	## Added to the room's own heights, in height steps (RoomDef.HEIGHT_STEP), so its
+	## connectors meet the rooms they join at the same level. The first exit is at 0.
+	var height: int = 0
+
+
+	## The floor height at a region position this placement covers, in steps.
+	func height_at(at: Vector2i) -> int:
+		return oriented.height_at(at - offset) + height
 
 
 	func bounds() -> Rect2i:
@@ -39,9 +47,15 @@ class Corridor:
 	var length: float = 0.0
 	## Tiles across, left to right walking from a to b.
 	var strip: PackedStringArray = PackedStringArray()
-	## Every pixel, in reading order, with its tile. The end rows overlay both connectors.
+	## Every pixel, in reading order, with its tile and floor height (in height steps).
+	## The end rows overlay both connectors.
 	var pixels: Array[Vector2i] = []
 	var tiles: PackedStringArray = PackedStringArray()
+	var heights: PackedInt32Array = PackedInt32Array()
+	## The connectors' floor heights in steps, at a and at b. The floor slopes evenly
+	## between them along the centreline.
+	var a_height: int = 0
+	var b_height: int = 0
 	## Spawn groups along it, in region metres.
 	var markers: Array[OrientedRoom.Marker] = []
 
@@ -110,14 +124,14 @@ func describe() -> String:
 	lines.append("%s seed %d: %s after %d attempts" % [region.name if region else "?", seed_value, "ok" if ok else "failed", attempts])
 	for i: int in placements.size():
 		var placed: Placement = placements[i]
-		lines.append("%d %s t%d%s at %d,%d %s from %d" % [i, placed.oriented.room.id(), placed.oriented.turns, " m" if placed.oriented.mirror else "", placed.offset.x, placed.offset.y, placed.role, placed.parent])
+		lines.append("%d %s t%d%s at %d,%d h%d %s from %d" % [i, placed.oriented.room.id(), placed.oriented.turns, " m" if placed.oriented.mirror else "", placed.offset.x, placed.offset.y, placed.height, placed.role, placed.parent])
 	for link: Link in links:
 		lines.append("link %d.%d-%d.%d" % [link.a, link.a_connector, link.b, link.b_connector])
 	for corridor: Corridor in corridors:
 		var at: PackedStringArray = PackedStringArray()
 		for p: Vector2 in corridor.points:
 			at.append("%d,%d" % [roundi(p.x), roundi(p.y)])
-		lines.append("corridor %d.%d-%d.%d %d px, %d spawns: %s" % [corridor.a, corridor.a_connector, corridor.b, corridor.b_connector, corridor.pixels.size(), corridor.markers.size(), " ".join(at)])
+		lines.append("corridor %d.%d-%d.%d h%d-%d %d px, %d spawns: %s" % [corridor.a, corridor.a_connector, corridor.b, corridor.b_connector, corridor.a_height, corridor.b_height, corridor.pixels.size(), corridor.markers.size(), " ".join(at)])
 	for error: String in errors:
 		lines.append("error " + error)
 	return "\n".join(lines)

@@ -238,3 +238,51 @@ func test_load_all_reports_a_png_without_a_sidecar() -> void:
 	DirAccess.remove_absolute(root)
 	assert_eq(results.size(), 1)
 	_fails(results[0], "forest/lonely.png: has no sidecar")
+
+
+## A height layer PNG from rows of digits (grey level = digit * 10); "." is 0.
+func _heights(rows: Array[String], colour: bool = false) -> PackedByteArray:
+	var image: Image = Image.create_empty(rows[0].length(), rows.size(), false, Image.FORMAT_RGBA8)
+	for y: int in rows.size():
+		for x: int in rows[y].length():
+			var level: int = 0 if rows[y][x] == "." else int(rows[y][x]) * 10
+			image.set_pixel(x, y, Color8(level, level if not colour else level + 1, level))
+	return image.save_png_to_buffer()
+
+
+func _load_with_heights(height_rows: Array[String], colour: bool = false) -> RoomLoader.Result:
+	return RoomLoader.parse("test_room", "forest", _png(ROOM), JSON.stringify(_sidecar()), tiles, _heights(height_rows, colour))
+
+
+func test_rooms_without_a_height_layer_are_flat() -> void:
+	var room: RoomDef = _load().room
+	assert_false(room.has_height_layer)
+	assert_eq(room.height_at(Vector2i(3, 2)), 0)
+	assert_eq(room.connectors[0].height, 0)
+
+
+func test_a_height_layer_loads() -> void:
+	var result: RoomLoader.Result = _load_with_heights([
+		"..2222..",
+		".123321.",
+		".123321.",
+		".112211.",
+		".111111.",
+	])
+	assert_eq(result.errors, PackedStringArray())
+	var room: RoomDef = result.room
+	assert_true(room.has_height_layer)
+	assert_eq(room.height_at(Vector2i(3, 1)), 30)
+	assert_eq(room.height_at(Vector2i(0, 0)), 0, "outside the room counts as 0")
+	assert_eq(room.connectors[0].height, 20, "the connector's shared height")
+
+
+func test_height_layer_errors() -> void:
+	_fails(_load_with_heights(["..2222.."]), "is 8x1, but the room is 8x5")
+	_fails(_load_with_heights(["..2232..", ".111111.", ".111111.", ".111111.", ".111111."]), "isn't level")
+	_fails(_load_with_heights(["..2222..", ".111111.", ".111111.", ".111111.", ".111111."], true), "aren't grey")
+	var broken: RoomLoader.Result = RoomLoader.parse("test_room", "forest", _png(ROOM), JSON.stringify(_sidecar()), tiles, PackedByteArray([1, 2, 3]))
+	_fails(broken, "forest/test_room.height.png: isn't a readable PNG")
+	# Godot's PNG decoder logs its own errors on the way: expected here.
+	for error: Variant in get_errors():
+		error.handled = true

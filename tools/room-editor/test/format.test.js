@@ -14,7 +14,7 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const roomsDir = join(repo, 'content/rooms/forest');
 
 async function loadRooms() {
-  const names = (await readdir(roomsDir)).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)).sort();
+  const names = (await readdir(roomsDir)).filter((f) => f.endsWith('.png') && !f.endsWith('.height.png')).map((f) => f.slice(0, -4)).sort();
   const rooms = [];
   for (const name of names) {
     const png = new Uint8Array(await readFile(join(roomsDir, name + '.png')));

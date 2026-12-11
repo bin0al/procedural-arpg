@@ -27,6 +27,8 @@ const MAX_CELL: int = 8
 ## distance between meander points (capped at the corridor's width), and how often the
 ## route is smoothed.
 const MEANDER: float = 0.3
+## The steepest a corridor may climb or fall between its ends: metres per metre along it.
+const MAX_GRADE: float = 0.2
 ## Meander points are about this many corridor widths apart (at least 12 m).
 const MEANDER_SPACING: float = 1.5
 const SMOOTHING: int = 4
@@ -42,6 +44,8 @@ class End:
 	## Tiles left to right, looking outward.
 	var strip: PackedStringArray = PackedStringArray()
 	var pixels: Array[Vector2i] = []
+	## The connector's floor height in the region, in steps.
+	var height: int = 0
 
 
 var _layout: Layout
@@ -112,6 +116,7 @@ func _end(slot: Vector2i) -> End:
 	end.placement = slot.x
 	end.connector = slot.y
 	end.pixels = _layout.connector_pixels(slot.x, slot.y)
+	end.height = placed.height + connector.height
 	end.centre = Vector2(bounds.position + placed.offset) + Vector2(bounds.size) * 0.5
 	end.normal = {"n": Vector2.UP, "s": Vector2.DOWN, "e": Vector2.RIGHT, "w": Vector2.LEFT}[connector.facing]
 	# Pixels are in reading order: left to right looking north or east, reversed south
@@ -389,8 +394,15 @@ static func _smooth(route: PackedVector2Array, times: int) -> PackedVector2Array
 func _sweep(a: End, b: End, points: PackedVector2Array) -> Layout.Corridor:
 	var width: int = a.strip.size()
 	var half: float = width * 0.5
-	# Per pixel: [distance from the centreline, index into the strip].
-	var best: Dictionary[Vector2i, Vector2] = {}
+	var length: float = 0.0
+	var starts: PackedFloat32Array = PackedFloat32Array()
+	for i: int in points.size() - 1:
+		starts.append(length)
+		length += points[i].distance_to(points[i + 1])
+	if length <= 0.0 or absf(b.height - a.height) * RoomDef.HEIGHT_STEP > MAX_GRADE * length:
+		return null
+	# Per pixel: [distance from the centreline, index into the strip, distance along].
+	var best: Dictionary[Vector2i, Vector3] = {}
 	var last: int = points.size() - 2
 	for i: int in points.size() - 1:
 		var p: Vector2 = points[i]
@@ -416,7 +428,7 @@ func _sweep(a: End, b: End, points: PackedVector2Array) -> Layout.Corridor:
 				var pixel: Vector2i = Vector2i(x, y)
 				if not best.has(pixel) or distance < best[pixel].x:
 					var across: float = (at - nearest).dot(left)
-					best[pixel] = Vector2(distance, clampi(floori(half - across), 0, width - 1))
+					best[pixel] = Vector3(distance, clampi(floori(half - across), 0, width - 1), starts[i] + sqrt(length_squared) * clampf(t, 0.0, 1.0))
 	var seam: Dictionary[Vector2i, String] = {}
 	for i: int in a.pixels.size():
 		seam[a.pixels[i]] = _layout.placements[a.placement].oriented.tile_at(a.pixels[i] - _layout.placements[a.placement].offset)
@@ -439,6 +451,7 @@ func _sweep(a: End, b: End, points: PackedVector2Array) -> Layout.Corridor:
 			return null
 		corridor.pixels.append(pixel)
 		corridor.tiles.append(tile)
+		corridor.heights.append(a.height if seam.has(pixel) and a.pixels.has(pixel) else (b.height if seam.has(pixel) else roundi(lerpf(a.height, b.height, best[pixel].z / length))))
 	if covered != seam.size():
 		return null
 	corridor.a = a.placement
@@ -447,8 +460,9 @@ func _sweep(a: End, b: End, points: PackedVector2Array) -> Layout.Corridor:
 	corridor.b_connector = b.connector
 	corridor.points = points
 	corridor.strip = a.strip
-	for i: int in points.size() - 1:
-		corridor.length += points[i].distance_to(points[i + 1])
+	corridor.length = length
+	corridor.a_height = a.height
+	corridor.b_height = b.height
 	_add_spawns(corridor, width)
 	return corridor
 

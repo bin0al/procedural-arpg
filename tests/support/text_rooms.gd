@@ -107,9 +107,11 @@ static func tiles() -> TileRegistry:
 
 
 ## A room of set "test". `sidecar` fields (weight, max_count, exit, tags, markers) are
-## merged into a default sidecar. Errors are pushed, which fails the test.
-static func room(room_name: String, rows: Array[String], sidecar: Dictionary = {}, registry: TileRegistry = null) -> RoomDef:
-	var result: RoomLoader.Result = RoomLoader.parse(room_name, "test", png(rows), JSON.stringify(sidecar_for(sidecar)), registry if registry != null else tiles())
+## merged into a default sidecar. `heights`, if given, is a height layer drawn the same
+## way: a digit per pixel is its height in steps, "." is 0. Errors are pushed, which
+## fails the test.
+static func room(room_name: String, rows: Array[String], sidecar: Dictionary = {}, registry: TileRegistry = null, heights: Array[String] = []) -> RoomDef:
+	var result: RoomLoader.Result = RoomLoader.parse(room_name, "test", png(rows), JSON.stringify(sidecar_for(sidecar)), registry if registry != null else tiles(), height_png(heights) if not heights.is_empty() else PackedByteArray())
 	for error: String in result.errors:
 		push_error(error)
 	return result.room
@@ -125,6 +127,25 @@ static func png(rows: Array[String]) -> PackedByteArray:
 			else:
 				image.set_pixel(x, y, Color.html(LEGEND[character][0]))
 	return image.save_png_to_buffer()
+
+
+static func height_png(rows: Array[String]) -> PackedByteArray:
+	var image: Image = Image.create_empty(rows[0].length(), rows.size(), false, Image.FORMAT_L8)
+	for y: int in rows.size():
+		for x: int in rows[y].length():
+			var level: int = 0 if rows[y][x] == "." else int(rows[y][x])
+			image.set_pixel(x, y, Color8(level, level, level))
+	return image.save_png_to_buffer()
+
+
+## A height layer for an 11 x 11 room: `north` along the top rows, `south` along the
+## bottom, a straight ramp between.
+static func ramp(north: int, south: int) -> Array[String]:
+	var rows: Array[String] = []
+	for y: int in 11:
+		var level: int = roundi(lerpf(north, south, float(y) / 10.0))
+		rows.append(str(level).repeat(11))
+	return rows
 
 
 static func sidecar_for(changes: Dictionary) -> Dictionary:

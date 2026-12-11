@@ -14,6 +14,7 @@ The file format for rooms and tiles: what a room PNG may contain, its JSON sidec
 | `data/tiles/<set>.json` | The tile registry for one tile set. |
 | `content/rooms/<set>/<room>.png` | The room's shape: one pixel per square metre. |
 | `content/rooms/<set>/<room>.json` | The room's sidecar: palette, metadata, markers. Same name as the PNG. |
+| `content/rooms/<set>/<room>.height.png` | Optional: the room's [height layer](#height-layer-q25). |
 
 A room belongs to the set of the folder it's in. Its palette may still use tiles from any set, which is how transition rooms blend one set into another.
 
@@ -71,6 +72,18 @@ Connector pixels are those whose palette entry has `"connector": true`. The colo
 - Shape and tiles together are the key. Two connectors with the same shape but different tiles never join.
 - Every room has at least one connector.
 
+## Height layer (Q25)
+
+An optional greyscale PNG, `<room>.height.png`, gives each pixel's floor height: grey level N is N × 0.25 m (`RoomDef.HEIGHT_STEP`). Without one, the room is flat at 0.
+
+- It must be the same size as the room PNG, and grey (red, green and blue equal). Alpha and pixels outside the room are ignored.
+- Every pixel of a connector must have the same height. Different connectors may differ.
+- Heights are relative: layout raises or lowers the whole room so each joined connector meets its partner level. Only differences within the room matter, so a room's absolute grey levels are arbitrary (the forest rooms sit around 40).
+- Neighbouring pixels up to 2 levels (0.5 m) apart form a slope, drawn smooth. More is a ledge: a sheer face that can be dropped off but not climbed, and that navigation doesn't cross.
+- Wall tiles stand a fixed height above their own floor height, so a wall on high ground is taller.
+
+The room editor doesn't paint heights yet: it leaves the file alone, and its validator checks it. Resizing a room in the editor makes its height layer the wrong size, which the validator reports.
+
 ## Room sidecar
 
 ```json
@@ -118,6 +131,7 @@ The pixel at `at` must be walkable and must not be a connector.
 
 - A PNG without a sidecar, or a sidecar without a PNG.
 - A file that isn't a readable PNG, or a sidecar that isn't valid JSON.
+- A height layer that isn't a readable PNG, is a different size from the room, has pixels that aren't grey, or has a connector that isn't level.
 
 - The PNG has partly transparent pixels.
 - The PNG has an opaque colour that isn't in the palette.
@@ -132,8 +146,7 @@ The pixel at `at` must be walkable and must not be a connector.
 
 Not in v1, added when the work that needs them arrives:
 
-- Per-connector properties (height, spine type, seal style), keyed by a pixel of the blob.
+- Per-connector properties (spine type, seal style), keyed by a pixel of the blob. Heights come from the height layer.
 - Hand-placed props and NPCs, trigger areas, encounters that group them, and scatter areas with rules (E6, E7, D3).
 - Tile `tags` (`wet`, `flammable`, …) and `walkable: "small"`.
-- A height layer.
 - Spawn group roles and counts, once a region's mob pool is designed.

@@ -55,7 +55,7 @@ Plain ES modules in `tools/room-editor/js/`, no build step or dependencies:
 
 **Validator.** The editor never judges rooms itself; it shows what `RoomLoader` says.
 - `validator.html` runs the web build (`../index.js`) in a hidden iframe, started with the user argument `--room-service`. Release builds can't be told which scene to run, so the main scene switches to `RoomService` (`src/dev/room_service/`) when it sees that argument.
-- The editor posts each change, debounced, as `{set, name, png (base64), sidecar, tile_sets}`. RoomService parses it with the tile sets as they are on disk and answers with the errors.
+- The editor posts each change, debounced, as `{set, name, png (base64), height (base64, or empty), sidecar, tile_sets}`. `height` is the room's [height layer](room-format.md#height-layer-q25) as found on disk: the editor doesn't paint heights yet, lists `*.height.png` files as part of their room rather than as rooms, and never rewrites them. RoomService parses it with the tile sets as they are on disk and answers with the errors.
 - The validator therefore needs the web build next to the editor: on Pages it is, and locally see below. Without it the editor still works, and the problems panel says the validator isn't running.
 
 **Deploy.** CI runs the editor's tests (`node --test` in `tools/room-editor`) and copies the editor into `build/web/editor/` before the Pages upload, with `data/tiles/*.json` and an `index.json` listing them in `editor/tiles/`.

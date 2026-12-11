@@ -13,7 +13,7 @@ func _init() -> void:
 	for result: RoomLoader.Result in results:
 		if result.room != null:
 			var room: RoomDef = result.room
-			print("ok    %s  %dx%d, %d connectors, %d markers" % [room.id(), room.size.x, room.size.y, room.connectors.size(), room.markers.size()])
+			print("ok    %s  %dx%d, %d connectors, %d markers%s" % [room.id(), room.size.x, room.size.y, room.connectors.size(), room.markers.size(), ", height layer" if room.has_height_layer else ""])
 			continue
 		failed += 1
 		for error: String in result.errors:

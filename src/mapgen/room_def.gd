@@ -5,6 +5,8 @@ extends RefCounted
 ## Coordinates are PNG pixels (metres): x right, y down.
 
 const OUTSIDE: int = -1
+## Metres per step of the height layer.
+const HEIGHT_STEP: float = 0.25
 
 
 ## One 8-connected blob of connector pixels. Its key, for joining, is its shape plus
@@ -15,6 +17,8 @@ class Connector:
 	## The tile under each pixel, matching `pixels`.
 	var tiles: PackedStringArray = PackedStringArray()
 	var bounds: Rect2i = Rect2i()
+	## In height-layer steps; every pixel of a connector has the same height.
+	var height: int = 0
 
 
 class Marker:
@@ -37,6 +41,10 @@ var tile_ids: PackedStringArray = PackedStringArray()
 var cells: PackedInt32Array = PackedInt32Array()
 ## Per pixel: 1 where the pixel is a connector.
 var connector_cells: PackedByteArray = PackedByteArray()
+## Per pixel: the floor's height in steps of HEIGHT_STEP (0 outside), from the optional
+## height layer. Relative: layout shifts each room so joined connectors meet level.
+var heights: PackedByteArray = PackedByteArray()
+var has_height_layer: bool = false
 var connectors: Array[Connector] = []
 var weight: float = 1.0
 ## The most copies in one region; 0 for no limit.
@@ -79,6 +87,11 @@ func tile_at(at: Vector2i) -> String:
 	if not is_inside(at):
 		return ""
 	return tile_ids[cells[at.y * size.x + at.x]]
+
+
+## The floor height at `at` in steps, or 0 outside.
+func height_at(at: Vector2i) -> int:
+	return heights[at.y * size.x + at.x] if is_inside(at) else 0
 
 
 func is_connector(at: Vector2i) -> bool:

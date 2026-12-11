@@ -20,6 +20,8 @@ class Connector:
 	## Shape plus tiles, as in the room editor: "x,y:tile x,y:tile ...".
 	var key: String = ""
 	var bounds: Rect2i = Rect2i()
+	## In height steps (RoomDef.HEIGHT_STEP), relative to the room.
+	var height: int = 0
 
 
 class Marker:
@@ -37,6 +39,8 @@ var size: Vector2i = Vector2i.ZERO
 var codes: PackedByteArray = PackedByteArray()
 ## Per oriented pixel: 1 on connectors.
 var connector_cells: PackedByteArray = PackedByteArray()
+## Per oriented pixel: the floor height in steps, relative to the room.
+var heights: PackedByteArray = PackedByteArray()
 var connectors: Array[Connector] = []
 var markers: Array[Marker] = []
 ## Per row: [start, end) pairs of inside pixels, and of inside pixels that aren't
@@ -108,6 +112,7 @@ static func make(source: RoomDef, t: int, m: bool, masks: Array[PackedByteArray]
 		oriented_masks.append(_turned(image, t).get_data())
 	oriented.codes = oriented_masks[0]
 	oriented.connector_cells = oriented_masks[1]
+	oriented.heights = oriented_masks[4]
 	for connector: RoomDef.Connector in source.connectors:
 		oriented.connectors.append(oriented._orient_connector(connector))
 	for marker: RoomDef.Marker in source.markers:
@@ -141,7 +146,7 @@ static func all_of(source: RoomDef) -> Array[OrientedRoom]:
 
 ## Same size, tiles, connectors and markers.
 func looks_like(other: OrientedRoom) -> bool:
-	if size != other.size or codes != other.codes or connector_cells != other.connector_cells or markers.size() != other.markers.size():
+	if size != other.size or codes != other.codes or connector_cells != other.connector_cells or heights != other.heights or markers.size() != other.markers.size():
 		return false
 	for i: int in markers.size():
 		if markers[i].at != other.markers[i].at or markers[i].facing != other.markers[i].facing:
@@ -172,8 +177,8 @@ static func _turned(image: Image, t: int) -> Image:
 	return square.get_region(Rect2i(low, high - low + Vector2i.ONE))
 
 
-## Byte masks of `source`, unoriented: tile codes, connectors, inside and solid (inside
-## but not a connector).
+## Byte masks of `source`, unoriented: tile codes, connectors, inside, solid (inside
+## but not a connector) and heights.
 static func source_masks(source: RoomDef) -> Array[PackedByteArray]:
 	var count: int = source.size.x * source.size.y
 	var tile_codes: PackedByteArray = PackedByteArray()
@@ -188,11 +193,20 @@ static func source_masks(source: RoomDef) -> Array[PackedByteArray]:
 			tile_codes[i] = cell + 1
 			inside[i] = 1
 			solid[i] = 1 - source.connector_cells[i]
-	return [tile_codes, source.connector_cells, inside, solid]
+	var heights: PackedByteArray = source.heights
+	if heights.size() != count:
+		heights = PackedByteArray()
+		heights.resize(count)
+	return [tile_codes, source.connector_cells, inside, solid, heights]
 
 
 func is_inside(at: Vector2i) -> bool:
 	return at.x >= 0 and at.y >= 0 and at.x < size.x and at.y < size.y and codes[at.y * size.x + at.x] != 0
+
+
+## The floor height at `at` in steps, relative to the room, or 0 outside.
+func height_at(at: Vector2i) -> int:
+	return heights[at.y * size.x + at.x] if is_inside(at) else 0
 
 
 func is_connector(at: Vector2i) -> bool:
@@ -230,6 +244,7 @@ func _orient_connector(source: RoomDef.Connector) -> Connector:
 		low = Vector2i(mini(low.x, moved[i].x), mini(low.y, moved[i].y))
 		high = Vector2i(maxi(high.x, moved[i].x), maxi(high.y, moved[i].y))
 	connector.bounds = Rect2i(low, high - low + Vector2i.ONE)
+	connector.height = source.height
 	var parts: PackedStringArray = PackedStringArray()
 	for i: int in connector.pixels.size():
 		var p: Vector2i = connector.pixels[i] - low

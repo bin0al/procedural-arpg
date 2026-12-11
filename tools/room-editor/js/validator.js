@@ -48,10 +48,11 @@ export class Validator {
   }
 
   /**
-   * Checks a room as saved: its PNG bytes and sidecar text, against `tileSets` ({file, text}).
+   * Checks a room as saved: its PNG bytes and sidecar text, against `tileSets` ({file, text}),
+   * with its height layer's PNG bytes if it has one.
    * @returns {Promise<string[] | null>} the errors, or null if a newer check replaced this one.
    */
-  check(set, name, png, sidecar, tileSets) {
+  check(set, name, png, sidecar, tileSets, height = null) {
     const id = this._next++;
     for (const [old, resolve] of this._waiting) {
       this._waiting.delete(old);
@@ -59,7 +60,7 @@ export class Validator {
     }
     return new Promise((resolve) => {
       this._waiting.set(id, resolve);
-      const request = { id, set, name, png: base64(png), sidecar, tile_sets: tileSets.map((t) => ({ file: t.file, text: t.text })) };
+      const request = { id, set, name, png: base64(png), height: height ? base64(height) : '', sidecar, tile_sets: tileSets.map((t) => ({ file: t.file, text: t.text })) };
       this._frame.contentWindow.postMessage({ target: 'room-validator', request }, '*');
     });
   }

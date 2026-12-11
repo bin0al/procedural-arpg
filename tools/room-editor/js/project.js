@@ -9,6 +9,10 @@ import { findConnectors } from './connectors.js';
 
 const DB_NAME = 'room-editor';
 const ROOM_FILE = /\.(png|json)$/;
+/** A room's optional height layer (docs/systems/room-format.md), kept beside it. The editor
+ * can't paint heights yet: it sends the layer to the validator and leaves the file alone. */
+const HEIGHT_FILE = /\.height\.png$/;
+const isRoomFile = (name) => ROOM_FILE.test(name) && !HEIGHT_FILE.test(name);
 
 function database() {
   return new Promise((resolve, reject) => {
@@ -125,7 +129,7 @@ export class Project {
     if (!roomsDir) {
       let hasRooms = false, hasFolders = false;
       for await (const [name, entry] of handle.entries()) {
-        if (entry.kind === 'file' && ROOM_FILE.test(name)) hasRooms = true;
+        if (entry.kind === 'file' && isRoomFile(name)) hasRooms = true;
         else if (entry.kind === 'directory') hasFolders = true;
       }
       if (hasRooms) setDir = handle;
@@ -148,12 +152,13 @@ export class Project {
     const isTileSet = (parts) => parts.length >= 3 && parts.at(-3) === 'data' && parts.at(-2) === 'tiles' && parts.at(-1).endsWith('.json');
     const inRepo = files.some(({ parts }) => contentAt(parts) >= 0);
     const tiles = files.filter(({ parts }) => isTileSet(parts));
-    const rooms = files.filter(({ parts }) => {
-      if (!ROOM_FILE.test(parts.at(-1)) || isTileSet(parts)) return false;
+    const inRooms = (parts) => {
       if (!inRepo) return true;
       const at = contentAt(parts);
       return at >= 0 && parts.length === at + 4;
-    });
+    };
+    const rooms = files.filter(({ parts }) => isRoomFile(parts.at(-1)) && !isTileSet(parts) && inRooms(parts));
+    const heights = files.filter(({ parts }) => HEIGHT_FILE.test(parts.at(-1)) && inRooms(parts));
     if (!rooms.length) throw new Error("That folder holds no rooms: pick the repository, content/rooms, or a set's folder such as content/rooms/forest.");
     this.mode = 'files';
     this.name = files[0].parts[0];
@@ -176,6 +181,10 @@ export class Project {
       if (file.name.endsWith('.png')) entry.png = new Uint8Array(await file.arrayBuffer());
       else entry.sidecar = await file.text();
       this.files.set(id, entry);
+    }
+    for (const { file, parts } of heights) {
+      const entry = this.files.get(`${parts.length > 1 ? parts.at(-2) : 'rooms'}/${file.name.replace(HEIGHT_FILE, '')}`);
+      if (entry) entry.height = new Uint8Array(await file.arrayBuffer());
     }
     for (const [set, names] of [...sets.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) this.rooms.set(set, [...names].sort());
   }
@@ -203,7 +212,7 @@ export class Project {
     for (const [set, dir] of [...this._setDirs.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
       const names = new Set();
       for await (const [file, entry] of dir.entries()) {
-        if (entry.kind === 'file' && ROOM_FILE.test(file)) names.add(file.replace(ROOM_FILE, ''));
+        if (entry.kind === 'file' && isRoomFile(file)) names.add(file.replace(ROOM_FILE, ''));
       }
       this.rooms.set(set, [...names].sort());
       for (const name of names) {
@@ -251,6 +260,19 @@ export class Project {
       const bytes = await readBytes(dir, name + '.png');
       if (files) files.png = bytes;
       return bytes;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The room's height layer PNG bytes, or null if it has none. */
+  async heightLayer(set, name) {
+    const files = this.files.get(`${set}/${name}`);
+    if (files?.height) return files.height;
+    const dir = this._setDirs.get(set);
+    if (this.mode !== 'folder' || !dir) return null;
+    try {
+      return await readBytes(dir, name + '.height.png');
     } catch {
       return null;
     }

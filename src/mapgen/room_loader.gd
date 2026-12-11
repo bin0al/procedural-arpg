@@ -15,6 +15,8 @@ const MARKER_FIELDS: Dictionary[String, Array] = {
 	"chest": ["type", "at", "facing"],
 }
 const FACINGS: Array[String] = ["n", "e", "s", "w"]
+## A room's optional height layer is <name>.height.png next to it.
+const HEIGHT_SUFFIX: String = ".height"
 ## Pixel errors list at most this many coordinates.
 const SHOWN_PIXELS: int = 5
 
@@ -35,8 +37,9 @@ static func load_all(tiles: TileRegistry, root: String = ROOT) -> Array[Result]:
 		var names: PackedStringArray = PackedStringArray()
 		for file: String in DirAccess.get_files_at(dir):
 			var extension: String = file.get_extension()
-			if extension in ["png", "json"] and not names.has(file.get_basename()):
-				names.append(file.get_basename())
+			var base: String = file.get_basename()
+			if extension in ["png", "json"] and not base.ends_with(HEIGHT_SUFFIX) and not names.has(base):
+				names.append(base)
 		names.sort()
 		for room_name: String in names:
 			var png_path: String = dir.path_join(room_name + ".png")
@@ -47,12 +50,15 @@ static func load_all(tiles: TileRegistry, root: String = ROOT) -> Array[Result]:
 				missing.errors.append("%s/%s: has no %s" % [set_name, room_name + (".png" if has_png else ".json"), "sidecar" if has_png else "PNG"])
 				results.append(missing)
 				continue
-			results.append(parse(room_name, set_name, FileAccess.get_file_as_bytes(png_path), FileAccess.get_file_as_string(json_path), tiles))
+			var height_path: String = dir.path_join(room_name + HEIGHT_SUFFIX + ".png")
+			var height: PackedByteArray = FileAccess.get_file_as_bytes(height_path) if FileAccess.file_exists(height_path) else PackedByteArray()
+			results.append(parse(room_name, set_name, FileAccess.get_file_as_bytes(png_path), FileAccess.get_file_as_string(json_path), tiles, height))
 	return results
 
 
-## Builds a room from its PNG bytes and sidecar text.
-static func parse(room_name: String, set_name: String, png: PackedByteArray, sidecar: String, tiles: TileRegistry) -> Result:
+## Builds a room from its PNG bytes and sidecar text, plus its height layer's PNG bytes
+## if it has one.
+static func parse(room_name: String, set_name: String, png: PackedByteArray, sidecar: String, tiles: TileRegistry, height_png: PackedByteArray = PackedByteArray()) -> Result:
 	var result: Result = Result.new()
 	var room: RoomDef = RoomDef.new()
 	room.name = room_name
@@ -80,6 +86,9 @@ static func parse(room_name: String, set_name: String, png: PackedByteArray, sid
 	_read_pixels(image, palette, room, png_file, fail)
 	if result.errors.is_empty():
 		_find_connectors(room, png_file, fail)
+	room.heights.resize(room.cells.size())
+	if result.errors.is_empty() and not height_png.is_empty():
+		_read_heights(height_png, room, "%s/%s%s.png" % [set_name, room_name, HEIGHT_SUFFIX], fail)
 	if result.errors.is_empty():
 		_check_markers(room, tiles, json_file, fail)
 	if result.errors.is_empty():
@@ -277,6 +286,41 @@ static func _find_connectors(room: RoomDef, file: String, fail: Callable) -> voi
 		fail.call(file, "has no connectors")
 	if not shut.is_empty():
 		fail.call(file, "%d connectors don't touch the outside (a transparent pixel or the edge), at %s" % [shut.size(), _first(shut)])
+
+
+## The height layer: a greyscale PNG the room's size, one step (RoomDef.HEIGHT_STEP)
+## per grey level. Only pixels inside the room count, and each connector must be level.
+static func _read_heights(png: PackedByteArray, room: RoomDef, file: String, fail: Callable) -> void:
+	var image: Image = Image.new()
+	if image.load_png_from_buffer(png) != OK:
+		fail.call(file, "isn't a readable PNG")
+		return
+	if image.get_size() != room.size:
+		fail.call(file, "is %dx%d, but the room is %dx%d" % [image.get_width(), image.get_height(), room.size.x, room.size.y])
+		return
+	image.convert(Image.FORMAT_RGBA8)
+	var data: PackedByteArray = image.get_data()
+	var coloured: Array[Vector2i] = []
+	for i: int in room.cells.size():
+		if room.cells[i] == RoomDef.OUTSIDE:
+			continue
+		var r: int = data[i * 4]
+		if r != data[i * 4 + 1] or r != data[i * 4 + 2]:
+			coloured.append(Vector2i(i % room.size.x, i / room.size.x))
+		room.heights[i] = r
+	if not coloured.is_empty():
+		fail.call(file, "%d pixels aren't grey (red, green and blue must match): %s" % [coloured.size(), _first(coloured)])
+		return
+	for connector: RoomDef.Connector in room.connectors:
+		var first: int = room.height_at(connector.pixels[0])
+		var uneven: Array[Vector2i] = []
+		for at: Vector2i in connector.pixels:
+			if room.height_at(at) != first:
+				uneven.append(at)
+		if not uneven.is_empty():
+			fail.call(file, "the connector at [%d, %d] isn't level: every pixel must match its first (%d), but %s differ" % [connector.pixels[0].x, connector.pixels[0].y, first, _first(uneven)])
+		connector.height = first
+	room.has_height_layer = true
 
 
 static func _check_markers(room: RoomDef, tiles: TileRegistry, file: String, fail: Callable) -> void:
