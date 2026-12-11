@@ -84,7 +84,9 @@ test('the shared palette fills in tiles a room does not paint', async () => {
 test('connectors and their partners in the real rooms', async () => {
   const rooms = await loadRooms();
   const found = rooms.map((r) => ({ room: r.name, tags: r.room.tags, connectors: findConnectors(r.room) }));
-  assert.deepEqual(found.map((f) => f.connectors.length), [3, 4, 3, 1]);
+  const counts = Object.fromEntries(found.map((f) => [f.room, f.connectors.length]));
+  const expected = { MixedTee_nES_1: 3, NarrowMaze_1: 4, Tee_ESW_1: 3, Village_A_Exit: 1 };
+  for (const [room, count] of Object.entries(expected)) assert.equal(counts[room], count, room);
   const village = found.find((f) => f.room === 'Village_A_Exit').connectors[0];
   assert.equal(village.facing, 'n');
   assert.equal(describeTiles(village), 'dense_forest, grass ×9, dirt_path ×8, grass ×9, dense_forest');
