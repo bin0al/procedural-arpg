@@ -25,7 +25,7 @@ The world map is a fixed, hand-authored layout of towns, dungeons and landmarks.
 
 ## Technical
 
-- Region definitions are `.tres` resources in `data/`.
+- Region definitions are JSON in `data/` (Q19).
 - Whether fast-travel unlocks belong to the character or the world is Q4.
 - Region transitions move the whole session: the host loads the next region from its seed and every peer rebuilds it locally.
 

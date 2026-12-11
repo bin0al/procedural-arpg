@@ -15,7 +15,7 @@ Priorities, in order:
 - **Language:** GDScript only, statically typed. Set `debug/gdscript/warnings/untyped_declaration` to Error.
   - No C#: Godot 4 C# projects cannot export to web, and the web build is a core workflow.
 - **Native code:** GDExtension (C++/Rust) only for profiled hot paths, and only after discussion. It requires custom web export templates.
-- **Out-of-engine tooling:** Node.js (TypeScript optional). Python only where a library requires it (e.g. Blender `bpy`).
+- **Out-of-engine tooling:** Node.js and browser tools in plain JavaScript, no TypeScript or build step (Q18). Python only where a library requires it (e.g. Blender `bpy`).
 - **Dev OS:** Windows 11, native (no WSL). CI runs on Linux (`ubuntu-24.04`), so scripts and tooling must work on both.
 
 ## Platform targets
@@ -55,12 +55,12 @@ src/
   gen/         parametric asset generators (meshes, materials)
   actors/  combat/  ui/
   dev/         dev-only tools (contact sheets)
-data/          .tres definitions (rooms, items, materials, dyes, regions)
-content/       hand-authored source bitmaps (rooms, motifs, palettes)
+data/          JSON definitions (tiles, props, encounters, regions, items; Q19). E1's data/combat/ is still .tres
+content/       hand-authored source (rooms as PNG + JSON sidecar, motifs, palettes)
 assets/        imported binary assets (LFS)
 tests/         GUT tests (unit/, support/ helpers)
 addons/        vendored addons (GUT)
-tools/         Node tooling (.gdignore)
+tools/         Node tooling and the room editor, plain JS (.gdignore)
 docs/          design docs moved out of this file (.gdignore)
 build/         export output (gitignored)
 ```

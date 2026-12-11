@@ -127,11 +127,15 @@ flowchart TD
 
   M1 --> POST
   D3["D3 Biome 1 content"]:::design
+  E18["E18 Room editor"]:::eng
   D7["D7 Generation<br/>influence v1"]:::design
   Q3{{"Q3 Co-op difficulty"}}:::decision
   Q13{{"Q13 Transmog granularity"}}:::decision
   Q14{{"Q14 Setting and lore"}}:::decision
   Q5 --> D3
+  D2 --> E18
+  E6 --> E18
+  E18 --> D3
   D3 --> B1
   Q11 --> B2
   Q13 --> B3
@@ -154,7 +158,7 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
-| D2 | **Room authoring spec**: what a room bitmap can express (floor, walls, height, connector keys, spawn and prop markers, sealed connectors). Starts from Travis's room definitions from an earlier project; Claude adapts them to the rules in mapgen.md. Includes a few sample rooms. | E5 | [mapgen.md](systems/mapgen.md) |
+| D2 | **Room authoring spec**: the format is settled (Q17: PNG + JSON sidecar, per-room palette, tile registry, connectors keyed by shape and tiles). Still to do: the sidecar and tile-registry schemas (markers, props, encounters, scatter areas, height, sealed connectors), validator rules, and a few sample rooms adapted from Travis's earlier room definitions. | E5, E18 | [mapgen.md](systems/mapgen.md#room-format-q17) |
 | D8 | **UI and session flows**: how players host, join by code, join locally, leave and rejoin; HUD (including the modifier's icon swap); inventory and the loadout screen. Answers Q16 with it. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
 | D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op, friendly fire. Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
@@ -174,7 +178,7 @@ Done:
 |---|---|---|
 | E3 | Game state core: commands, entities, host-authoritative replication, simulation separate from presentation | The architecture everything else plugs into. |
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | UPnP for direct links. |
-| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. |
+| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. Includes the room loader (from bytes) and the validator, which CI also runs over `content/rooms/`. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |
 | E8 | Style test: one room in 2–3 candidate styles, side by side | Feeds Q5. |
@@ -187,6 +191,7 @@ Done:
 | E15 | Basic audio: layered samples with randomised pitch and variant | |
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
 | E17 | XP and levels | |
+| E18 | Room editor: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile, places markers, props, encounters and scatter areas from the JSON registries, saves straight into a picked folder, and embeds the web build for a 3D preview with the validator's results. | Not needed for M1 (placeholder rooms can be painted by hand); needed before D3. |
 
 Done:
 
@@ -214,6 +219,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 → E4, E7.
-- **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10.
+- **World track:** D2 → E5 → E6 → E8 → Q5 → E9, E10. The room editor (E18) can follow E6 whenever room volume calls for it, and must land before D3.
 
 Then loot, saves, travel, levels and UI close out M1.
