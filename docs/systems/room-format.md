@@ -26,9 +26,9 @@ All JSON files carry `"format_version": 1`. Coordinates are `[x, y]` in PNG pixe
   "format_version": 1,
   "set": "forest",
   "tiles": {
-    "forest.thicket":   { "name": "Thick forest", "color": "#043213", "walkable": "none", "blocks_sight": true,  "material": "foliage" },
-    "forest.grass":     { "name": "Grass",        "color": "#3bd46d", "walkable": "all",  "blocks_sight": false, "material": "grass" },
-    "forest.dirt_path": { "name": "Dirt path",    "color": "#a59571", "walkable": "all",  "blocks_sight": false, "material": "earth" }
+    "forest.dense_forest": { "name": "Dense forest", "color": "#043213", "walkable": "none", "blocks_sight": true,  "material": "foliage" },
+    "forest.grass":        { "name": "Grass",        "color": "#3bd46d", "walkable": "all",  "blocks_sight": false, "material": "grass" },
+    "forest.dirt_path":    { "name": "Dirt path",    "color": "#a59571", "walkable": "all",  "blocks_sight": false, "material": "earth" }
   }
 }
 ```
@@ -59,8 +59,8 @@ Connector pixels are those whose palette entry has `"connector": true`. The colo
 - A connector is one **8-connected** blob of connector pixels (diagonal neighbours count, so angled connectors are one blob). Most connectors are a flat line along the room's edge, with walls included at its ends:
 
   ```
-  ..............     W, G, P = connector over thicket, grass, path
-  WWGGGPPPPGGGWW     w, g, p = thicket, grass, path    . = transparent
+  ..............     W, G, P = connector over dense forest, grass, path
+  WWGGGPPPPGGGWW     w, g, p = dense forest, grass, path    . = transparent
   wwgggppppgggww
   ```
 
@@ -75,7 +75,7 @@ Connector pixels are those whose palette entry has `"connector": true`. The colo
 {
   "format_version": 1,
   "palette": {
-    "#043213": { "tile": "forest.thicket" },
+    "#043213": { "tile": "forest.dense_forest" },
     "#3bd46d": { "tile": "forest.grass" },
     "#a59571": { "tile": "forest.dirt_path" },
     "#ff00ff": { "tile": "forest.grass", "connector": true },
@@ -94,7 +94,7 @@ Connector pixels are those whose palette entry has `"connector": true`. The colo
 | Field | Required | Values |
 |---|---|---|
 | `format_version` | yes | `1` |
-| `palette` | yes | Colour (`"#rrggbb"`, lowercase) → `{ "tile": <tile ID>, "connector": <bool, default false> }`. A colour means nothing outside its room. |
+| `palette` | yes | Colour (`"#rrggbb"`, lowercase) → `{ "tile": <tile ID>, "connector": <bool, default false> }`. A colour means nothing outside its room. It may list colours the PNG doesn't use, so the rooms of a set can share one palette and each room adds only its special-case tiles. |
 | `weight` | no | Number above 0, default 1. Relative chance of picking this room among the rooms that fit. |
 | `max_count` | no | Integer, at least 1. The most copies of this room in one region. No limit by default. |
 | `exit` | no | Destination ID, such as `"town_a"`. Makes this an exit room: the region definition maps each destination to an exit zone, and the room is placed only there. |
@@ -112,18 +112,16 @@ The pixel at `at` must be walkable and must not be a connector.
 
 ## Validator
 
-Errors stop a room from loading and fail CI. Each names the file and, for pixels, the first few coordinates.
+These errors stop a room from loading and fail CI. Each names the file and, for pixels, the first few coordinates.
 
-- Errors:
-  - The PNG has partly transparent pixels.
-  - The PNG has an opaque colour that isn't in the palette.
-  - The palette names an unknown tile.
-  - A tile is missing a required field, or has an invalid value.
-  - The room has no connectors, or a connector doesn't touch the outside.
-  - A marker sits outside the image, on a pixel that isn't walkable, or on a connector.
-  - An unknown field, marker type or tag. This catches typos.
-  - `format_version` isn't 1.
-- Warnings: the palette has a colour the PNG doesn't use.
+- The PNG has partly transparent pixels.
+- The PNG has an opaque colour that isn't in the palette.
+- The palette names an unknown tile.
+- A tile is missing a required field, or has an invalid value.
+- The room has no connectors, or a connector doesn't touch the outside.
+- A marker sits outside the image, on a pixel that isn't walkable, or on a connector.
+- An unknown field, marker type or tag. This catches typos.
+- `format_version` isn't 1.
 
 ## Later
 

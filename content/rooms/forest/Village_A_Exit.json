@@ -1,0 +1,17 @@
+{
+  "format_version": 1,
+  "palette": {
+    "#043213": { "tile": "forest.dense_forest" },
+    "#3bd46d": { "tile": "forest.grass" },
+    "#a59571": { "tile": "forest.dirt_path" },
+    "#00ff1e": { "tile": "forest.grass", "connector": true },
+    "#ffb300": { "tile": "forest.dirt_path", "connector": true },
+    "#3c00ff": { "tile": "forest.dense_forest", "connector": true }
+  },
+  "weight": 1,
+  "max_count": 1,
+  "exit": "village_a",
+  "tags": [],
+  "markers": [
+  ]
+}

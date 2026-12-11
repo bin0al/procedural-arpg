@@ -2,8 +2,8 @@
   "format_version": 1,
   "set": "forest",
   "tiles": {
-    "forest.thicket": {
-      "name": "Thick forest",
+    "forest.dense_forest": {
+      "name": "Dense forest",
       "color": "#043213",
       "walkable": "none",
       "blocks_sight": true,

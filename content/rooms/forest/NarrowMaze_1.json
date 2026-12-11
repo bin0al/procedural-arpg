@@ -1,0 +1,25 @@
+{
+  "format_version": 1,
+  "palette": {
+    "#043213": { "tile": "forest.dense_forest" },
+    "#3bd46d": { "tile": "forest.grass" },
+    "#a59571": { "tile": "forest.dirt_path" },
+    "#00ff1e": { "tile": "forest.grass", "connector": true },
+    "#ffb300": { "tile": "forest.dirt_path", "connector": true },
+    "#3c00ff": { "tile": "forest.dense_forest", "connector": true }
+  },
+  "weight": 1,
+  "max_count": 1,
+  "tags": [],
+  "markers": [
+    { "type": "spawn_group", "at": [46, 14], "radius": 6 },
+    { "type": "spawn_group", "at": [33, 25], "radius": 6 },
+    { "type": "spawn_group", "at": [34, 15], "radius": 6 },
+    { "type": "spawn_group", "at": [88, 64], "radius": 6 },
+    { "type": "spawn_group", "at": [41, 54], "radius": 6 },
+    { "type": "spawn_group", "at": [97, 92], "radius": 6 },
+    { "type": "spawn_group", "at": [116, 59], "radius": 6 },
+    { "type": "chest", "at": [19, 18], "facing": "e" },
+    { "type": "chest", "at": [36, 2], "facing": "s" }
+  ]
+}
