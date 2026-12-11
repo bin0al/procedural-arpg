@@ -18,6 +18,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["tools/signaling/server.mjs", "--port=24600"],
       "port": 24600
+    },
+    {
+      "name": "room-editor",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/room-editor/serve.js", "--port=8070"],
+      "port": 8070
     }
   ]
 }

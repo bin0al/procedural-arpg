@@ -1,0 +1,13 @@
+{
+  "name": "procedural-arpg-room-editor",
+  "private": true,
+  "description": "Room editor (E18a): paints rooms in room format v1. Plain JS, no build step and no dependencies (Q18).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node serve.js",
+    "test": "node --test"
+  }
+}

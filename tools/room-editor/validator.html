@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Room validator</title>
+<!-- Runs the game's web build on RoomService (src/dev/room_service/), so the editor
+     shows the authoritative GDScript validator's results (Q18). The editor embeds this
+     page in a hidden iframe and talks to it with postMessage. -->
+<style>html, body, canvas { margin: 0; width: 1px; height: 1px; overflow: hidden; }</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script src="../index.js"></script>
+<script>
+const pending = [];
+let ready = false;
+
+// Called by RoomService (through JavaScriptBridge.eval) with JSON text.
+window.godotRoomReply = (text) => {
+  const message = JSON.parse(text);
+  if (message.type === 'ready') {
+    ready = true;
+    while (pending.length) window.godotRoomCheck(pending.shift());
+  }
+  parent.postMessage({ source: 'room-validator', ...message }, '*');
+};
+
+window.addEventListener('message', (event) => {
+  if (event.source !== parent || !event.data || event.data.target !== 'room-validator') return;
+  const text = JSON.stringify(event.data.request);
+  if (ready) window.godotRoomCheck(text);
+  else pending.push(text);
+});
+
+const engine = new Engine({
+  executable: '../index',
+  // Release web builds can't be given a scene; the main scene switches to RoomService.
+  args: ['--', '--room-service'],
+  canvasResizePolicy: 0,
+  focusCanvas: false,
+});
+engine.startGame().catch((error) => {
+  parent.postMessage({ source: 'room-validator', type: 'failed', error: String(error) }, '*');
+});
+</script>
+</body>
+</html>

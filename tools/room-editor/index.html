@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room editor</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header id="top">
+  <strong>Room editor</strong>
+  <span id="project-name" class="muted"></span>
+  <button id="open-folder" type="button">Open project folder…</button>
+  <button id="reopen" type="button" hidden></button>
+  <label class="button" id="open-files-label">Open files…<input type="file" id="open-files" multiple accept=".png,.json" hidden></label>
+  <span id="message" role="status"></span>
+  <span class="spacer"></span>
+  <span id="validator-state" class="pill">Validator: starting…</span>
+</header>
+
+<main>
+  <aside id="left">
+    <section>
+      <h2>Rooms</h2>
+      <div id="room-list"><p class="hint">Open the project folder to list its rooms.</p></div>
+      <div class="row">
+        <button id="new-room" type="button" disabled>New room…</button>
+        <button id="reload" type="button" disabled title="Read the rooms and tile sets from disk again, e.g. after editing a PNG elsewhere">Reload</button>
+      </div>
+    </section>
+  </aside>
+
+  <div id="centre">
+    <div id="toolbar">
+      <div class="group" role="group" aria-label="Tools">
+        <button type="button" data-tool="pencil" title="Pencil (B)">Pencil</button>
+        <button type="button" data-tool="eraser" title="Eraser: makes pixels transparent (E)">Eraser</button>
+        <button type="button" data-tool="rect" title="Filled rectangle (R)">Rect</button>
+        <button type="button" data-tool="fill" title="Flood fill (G)">Fill</button>
+        <button type="button" data-tool="eyedropper" title="Pick a tile from the room (I, or Alt+click)">Pick</button>
+        <button type="button" data-tool="marker" title="Select and move markers (V)">Markers</button>
+      </div>
+      <label title="Brush size ([ and ])">Brush <input id="brush" type="number" min="1" max="32" value="1"></label>
+      <div class="group">
+        <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+      </div>
+      <label title="Show connectors (C)"><input id="show-connectors" type="checkbox" checked> Connectors</label>
+      <label title="Show spawn radii (H)"><input id="show-radii" type="checkbox" checked> Spawn radii</label>
+      <button id="fit" type="button" title="Fit the room in the view (0)">Fit</button>
+      <span class="spacer"></span>
+      <button id="save" type="button" class="primary" title="Save (Ctrl+S)" disabled>Save</button>
+    </div>
+    <div id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="welcome">
+        <h1>Room editor</h1>
+        <p>Paints rooms for the game: <code>content/rooms/&lt;set&gt;/&lt;room&gt;.png</code> plus its JSON sidecar, as <code>docs/systems/room-format.md</code> describes. The game's own validator checks the room as you work.</p>
+        <p id="folder-hint">Open the repository's top folder (the one with <code>project.godot</code>): rooms save straight back into it.</p>
+        <p id="files-hint" hidden>This browser can't open folders, so open a tile set (<code>data/tiles/&lt;set&gt;.json</code>) with the room PNGs and sidecars; saving downloads the files. Chrome and Edge can save in place.</p>
+      </div>
+    </div>
+    <footer id="status">
+      <span id="status-pos"></span>
+      <span id="status-tile"></span>
+      <span id="status-room" class="muted"></span>
+    </footer>
+  </div>
+
+  <aside id="right">
+    <section>
+      <h2>Tiles <small class="muted">X switches plain / connector</small></h2>
+      <div id="palette"></div>
+    </section>
+    <section>
+      <h2>Room</h2>
+      <div id="props"></div>
+    </section>
+    <section>
+      <h2>Markers</h2>
+      <div class="row">
+        <button type="button" id="add-spawn">+ Spawn group</button>
+        <button type="button" id="add-chest">+ Chest</button>
+      </div>
+      <div id="markers"></div>
+    </section>
+    <section>
+      <h2>Connectors</h2>
+      <div id="connectors"></div>
+    </section>
+    <section>
+      <h2>Problems</h2>
+      <div id="problems"></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="new-dialog">
+  <form method="dialog" id="new-form">
+    <h2>New room</h2>
+    <label>Set <select id="new-set"></select></label>
+    <label>Name <input id="new-name" required pattern="[A-Za-z0-9_\-]+" placeholder="Village_B_Exit"></label>
+    <div class="row">
+      <label>Width <input id="new-width" type="number" min="1" max="512" value="64"></label>
+      <label>Height <input id="new-height" type="number" min="1" max="512" value="64"></label>
+    </div>
+    <label>Fill with <select id="new-fill"></select></label>
+    <p id="new-error" class="error"></p>
+    <div class="row end">
+      <button type="button" id="new-cancel">Cancel</button>
+      <button type="submit" class="primary">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="resize-dialog">
+  <form method="dialog" id="resize-form">
+    <h2>Resize room</h2>
+    <div class="row">
+      <label>Width <input id="resize-width" type="number" min="1" max="512"></label>
+      <label>Height <input id="resize-height" type="number" min="1" max="512"></label>
+    </div>
+    <p class="hint">Keep the room anchored to:</p>
+    <div id="anchor" class="anchor"></div>
+    <p class="hint">New pixels are transparent (outside the room).</p>
+    <div class="row end">
+      <button type="button" id="resize-cancel">Cancel</button>
+      <button type="submit" class="primary">Resize</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

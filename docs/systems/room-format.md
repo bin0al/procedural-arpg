@@ -5,7 +5,7 @@ The file format for rooms and tiles: what a room PNG may contain, its JSON sidec
 ## Dependencies
 
 - Needs: Q17, Q19.
-- Unlocks: E5 (loader and validator), E18 (room editor), D3 (room content).
+- Unlocks: E5 (loader and validator), E18a ([room editor](room-editor.md)), D3 (room content).
 
 ## Files
 
@@ -114,7 +114,7 @@ The pixel at `at` must be walkable and must not be a connector.
 
 ## Validator
 
-`RoomLoader` (`src/mapgen/`) loads and validates a room from its PNG bytes and sidecar text, against the tiles in `TileRegistry`; the same code will check rooms for the editor (E18a). These errors stop a room from loading and fail CI (`tests/unit/mapgen/test_room_content.gd` loads every room). Each names the file and, for pixels, the first few coordinates. To check rooms by hand: `godot_console --headless --path . -s res://src/dev/room_check.gd`.
+`RoomLoader` (`src/mapgen/`) loads and validates a room from its PNG bytes and sidecar text, against the tiles in `TileRegistry`; the [room editor](room-editor.md) shows its results as you paint, through the web build. These errors stop a room from loading and fail CI (`tests/unit/mapgen/test_room_content.gd` loads every room). Each names the file and, for pixels, the first few coordinates. To check rooms by hand: `godot_console --headless --path . -s res://src/dev/room_check.gd`.
 
 - A PNG without a sidecar, or a sidecar without a PNG.
 - A file that isn't a readable PNG, or a sidecar that isn't valid JSON.

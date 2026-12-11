@@ -89,6 +89,11 @@ jobs:
       - name: Run tests
         run: godot --headless --path . -s addons/gut/gut_cmdln.gd -gexit -gdisable_colors
 
+      # The room editor's own tests (plain JS, Node's built-in runner, no dependencies).
+      - name: Test room editor
+        working-directory: tools/room-editor
+        run: node --test
+
       # Read at runtime by BuildInfo (src/core/build_info.gd). Only the CI workspace
       # copy of project.godot changes; nothing is committed.
       - name: Stamp build info
@@ -107,6 +112,14 @@ jobs:
           godot --headless --path . --export-release "Web" build/web/index.html
           test -f build/web/index.html
           test -f build/web/index.pck
+
+      # The room editor (E18a) is served next to the game, at /editor/, so its validator
+      # page can run this build.
+      - name: Add room editor
+        run: |
+          mkdir -p build/web/editor
+          cp -r tools/room-editor/index.html tools/room-editor/validator.html tools/room-editor/style.css tools/room-editor/js build/web/editor/
+          test -f build/web/editor/js/main.js
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

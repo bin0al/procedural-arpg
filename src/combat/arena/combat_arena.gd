@@ -59,6 +59,11 @@ var _view: PartyView
 
 
 func _ready() -> void:
+	if RoomService.FLAG in OS.get_cmdline_user_args():
+		# The room editor's validator page (release web builds can't be told which
+		# scene to run). Moves to the main menu once there is one (E16).
+		get_tree().change_scene_to_file.call_deferred(RoomService.SCENE)
+		return
 	GameActions.install()
 	_world.world_seed = arena_seed
 	_view = PartyView.new()

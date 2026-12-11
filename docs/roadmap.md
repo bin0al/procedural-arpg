@@ -61,7 +61,7 @@ flowchart TD
   E15["E15 Basic audio"]:::eng
   E16["E16 UI shell"]:::eng
   E17["E17 XP and levels"]:::eng
-  E18a["E18a Room editor: 2D"]:::eng
+  E18a["E18a Room editor: 2D ✓"]:::done
 
   M1(["M1 Engine core:<br/>branch point"]):::ms
 
@@ -180,7 +180,7 @@ Done:
 | ID | Work | Notes |
 |---|---|---|
 | E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; and the split-screen camera with edge arrows (Q16) frames each machine's players; still to do: joining only in safe areas and reconnecting (Q21); menus are E16 ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
-| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. In two steps. Done: the room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Still to do, after E18a: layout, with a placeholder second exit room until the editor exists. |
+| E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. In two steps. Done: the room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Still to do: layout, with a placeholder second exit room (made in the editor) until D3. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |
 | E8 | Style test: one room in 2–3 candidate styles, side by side | Feeds Q5. |
@@ -193,7 +193,7 @@ Done:
 | E15 | Basic audio: layered samples with randomised pitch and variant | |
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
 | E17 | XP and levels | |
-| E18a | Room editor, 2D: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile from the JSON registries, writes the sidecar's palette, places markers with their radii drawn over the tiles, shows cursor coordinates, saves PNG and sidecar straight into a picked folder, and shows the authoritative validator's results through a small page of the web build. | Needs only room format v1 and E5's loader and validator, so it comes before the rest of E5: Travis holds off on more rooms until it exists. Not needed for M1. |
+| E18a | Room editor, 2D: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile from the JSON registries, writes the sidecar's palette, places markers with their radii drawn over the tiles, shows cursor coordinates, saves PNG and sidecar straight into a picked folder, and shows the authoritative validator's results through a small page of the web build. | Done (2026-12-11): [room-editor.md](systems/room-editor.md). Came before the rest of E5, since Travis held off on more rooms until it existed. Not needed for M1. |
 | E18b | Room editor, 3D preview: embeds the web build to show the room built in 3D. Props, encounters and scatter areas join the editor as their formats arrive. | Needs E6. Needed before D3. |
 
 Done:
@@ -223,6 +223,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7.
-- **World track:** D2 ✓ → E5's loader and validator → E18a (the 2D room editor) → E5's layout → E6 → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) follows E6 and must land before D3.
+- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout → E6 → E8 → Q5 → E9, E10. The editor's 3D preview (E18b) follows E6 and must land before D3.
 
 Then loot, saves, travel, levels and UI close out M1.
