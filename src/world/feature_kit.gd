@@ -21,7 +21,7 @@ const GENERATORS: Dictionary[String, Array] = {
 const RANGE_PARAMS: Array[String] = ["height", "size"]
 const COLOR_PARAMS: Array[String] = ["trunk", "foliage", "color", "moss"]
 const MAX_VARIANTS: int = 16
-const DEFAULT_CANOPY_HEIGHT: float = 6.0
+const DEFAULT_CANOPY_HEIGHT: float = 3.0
 
 
 class Feature:

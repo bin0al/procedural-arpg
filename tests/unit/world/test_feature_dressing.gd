@@ -19,7 +19,7 @@ const KIT: String = """{
     "floor": { "ground": "#4a6339" }
   }
 }"""
-const GOLDEN: String = "e3480a59a7c74bff02e2f689df9d97e31471af3ff59f98fe9a4fa8eab44fa90b"
+const GOLDEN: String = "bcc45c5a4945f70fb385fc89fcf67a94911d8fa27b470ffe48ad8860ca5322eb"
 
 
 func _map() -> RegionMap:
@@ -81,11 +81,16 @@ func test_features_stand_in_the_forest_band() -> void:
 	var dressing: ChunkDressing = ChunkDressing.build(map, _kit(), 5, Vector2i.ZERO)
 	var trees: int = 0
 	var stones: int = 0
+	var canopy: int = 0
 	for p: ChunkDressing.Placement in dressing.placements:
 		var pixel: Vector2i = Vector2i(floori(p.position.x), floori(p.position.z))
 		assert_eq(map.tile_at(pixel), "forest", "on forest, not floor")
 		var away: float = dressing.metres(pixel.x, pixel.y)
-		if p.feature == "pine":
+		if p.canopy:
+			canopy += 1
+			assert_gt(away, ChunkDressing.TREE_BAND, "canopy trees stand beyond the fill band")
+			assert_between(p.scale, ChunkDressing.CANOPY_SCALE.x, ChunkDressing.CANOPY_SCALE.y)
+		elif p.feature == "pine":
 			trees += 1
 			assert_between(away, ChunkDressing.NEAREST, ChunkDressing.TREE_BAND)
 		else:
@@ -94,6 +99,7 @@ func test_features_stand_in_the_forest_band() -> void:
 		assert_eq(p.position.y, map.height_at(pixel) * RoomDef.HEIGHT_STEP, "on the floor")
 	assert_gt(trees, 20)
 	assert_gt(stones, 3)
+	assert_gt(canopy, 0, "the far corner gets canopy trees")
 
 
 func test_distances() -> void:

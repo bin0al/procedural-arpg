@@ -6,14 +6,19 @@ extends RefCounted
 ##
 ## A tile whose kit entry fills (a dense forest) gets trees on a jittered grid, aligned
 ## to the world so chunks meet seamlessly, but only within TREE_BAND metres of walkable
-## floor: farther in, a canopy roof (RegionView) stands for the rest of the forest, so a
-## region needs thousands of trees rather than tens of thousands. Its `edge` features
-## (boulders) scatter within EDGE_BAND of the floor.
+## floor. Farther in, a low canopy roof (RegionView) stands for the forest's dark
+## understory, and canopy trees on a sparser grid (CANOPY_SPREAD) rise through it, so
+## the far forest reads as treetops at about a third of the trees a full fill would
+## take. Its `edge` features (boulders) scatter within EDGE_BAND of the floor.
 
 ## Fill features stand between NEAREST and TREE_BAND metres from walkable floor.
 const NEAREST: float = 0.8
 const TREE_BAND: float = 9.0
 const EDGE_BAND: float = 2.5
+## Canopy trees stand beyond TREE_BAND on a grid CANOPY_SPREAD times the fill spacing,
+## scaled up by CANOPY_SCALE so their crowns close over the roof.
+const CANOPY_SPREAD: float = 1.6
+const CANOPY_SCALE: Vector2 = Vector2(1.1, 1.4)
 ## The canopy roof covers fill pixels from ROOF_GAP metres in, and the forest floor is
 ## drawn up to FLOOR_BAND metres in.
 const ROOF_GAP: float = 5.0
@@ -34,6 +39,8 @@ class Placement:
 	var scale: float = 1.0
 	## Multiplies the feature's colours.
 	var shade: float = 1.0
+	## A canopy tree, standing beyond TREE_BAND.
+	var canopy: bool = false
 
 
 ## The chunk's first pixel and its size in pixels.
@@ -79,6 +86,9 @@ static func build(map: RegionMap, kit: FeatureKit, region_seed: int, chunk: Vect
 	var rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive(Seeds.derive_named(region_seed, "world.dressing"), chunk.y * 65536 + chunk.x))
 	out._place_fill(map, kit, dresses, field, ox, oy, w, rng)
 	out._place_edge(map, kit, dresses, rng)
+	# Its own stream, so canopy trees never shift the fill or edge features.
+	var canopy_rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive(Seeds.derive_named(region_seed, "world.canopy"), chunk.y * 65536 + chunk.x))
+	out._place_fill(map, kit, dresses, field, ox, oy, w, canopy_rng, true)
 	return out
 
 
@@ -100,7 +110,7 @@ func metres(i: int, j: int) -> float:
 func to_bytes() -> PackedByteArray:
 	var out: PackedByteArray = distance.to_byte_array()
 	for p: Placement in placements:
-		out.append_array(("%s/%d" % [p.feature, p.variant]).to_utf8_buffer())
+		out.append_array(("%s/%d%s" % [p.feature, p.variant, "c" if p.canopy else ""]).to_utf8_buffer())
 		out.append_array(PackedInt32Array([roundi(p.position.x * 1024.0), roundi(p.position.y * 1024.0), roundi(p.position.z * 1024.0), roundi(p.yaw * 1024.0), roundi(p.scale * 1024.0), roundi(p.shade * 1024.0)]).to_byte_array())
 	return out
 
@@ -141,11 +151,14 @@ static func _chamfer(field: PackedInt32Array, w: int, h: int) -> void:
 
 ## Fill features on a world-aligned jittered grid, one cell per `step` metres: the
 ## smallest spacing of any filling tile, thinned where a tile asks for more space.
-func _place_fill(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.TileDress], field: PackedInt32Array, ox: int, oy: int, w: int, rng: RandomNumberGenerator) -> void:
+## Fill features on a world-aligned jittered grid: between NEAREST and TREE_BAND from
+## the floor, or, for `canopy`, beyond TREE_BAND on a grid CANOPY_SPREAD times wider.
+func _place_fill(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.TileDress], field: PackedInt32Array, ox: int, oy: int, w: int, rng: RandomNumberGenerator, canopy: bool = false) -> void:
+	var spread: float = CANOPY_SPREAD if canopy else 1.0
 	var step: float = INF
 	for dress: FeatureKit.TileDress in dresses:
 		if dress != null and dress.fills():
-			step = minf(step, dress.spacing)
+			step = minf(step, dress.spacing * spread)
 	if step == INF:
 		return
 	var first: Vector2i = Vector2i(ceili(origin.x / step - 0.5), ceili(origin.y / step - 0.5))
@@ -159,7 +172,7 @@ func _place_fill(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.Tile
 			var pick: float = rng.randf()
 			var variant_roll: int = rng.randi()
 			var yaw: float = rng.randf() * TAU
-			var scale: float = rng.randf_range(0.85, 1.15)
+			var scale: float = rng.randf_range(CANOPY_SCALE.x, CANOPY_SCALE.y) if canopy else rng.randf_range(0.85, 1.15)
 			var shade: float = rng.randf_range(0.85, 1.12)
 			var at: Vector2 = (Vector2(cx, cy) + Vector2(0.5, 0.5) + jitter) * step
 			var pixel: Vector2i = Vector2i(floori(at.x), floori(at.y))
@@ -170,12 +183,13 @@ func _place_fill(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.Tile
 				continue
 			var local: Vector2i = pixel - Vector2i(ox, oy)
 			var metres_away: float = float(field[local.y * w + local.x]) / UNIT
-			if metres_away < NEAREST or metres_away > TREE_BAND:
+			if (metres_away <= TREE_BAND) if canopy else (metres_away < NEAREST or metres_away > TREE_BAND):
 				continue
-			if keep > (step * step) / (dress.spacing * dress.spacing):
+			if keep > (step * step) / (dress.spacing * spread * dress.spacing * spread):
 				continue
 			var feature: String = _weighted(dress.fill, pick)
 			_add(feature, variant_roll % kit.features[feature].variants, Vector3(at.x, map.height_at(pixel) * RoomDef.HEIGHT_STEP, at.y), yaw, scale, shade)
+			placements[-1].canopy = canopy
 
 
 ## Edge features: each fill pixel within EDGE_BAND of the floor may hold one.
