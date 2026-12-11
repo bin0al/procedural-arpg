@@ -4,7 +4,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 ## Dependencies
 
-- Needs: E1 (combat prototype informs the state model), E2 (transport spike, done), Q11 (transport mix, settled), D8 (session flows), Q16 (camera).
+- Needs: E1 (combat prototype informs the state model), E2 (transport spike, done), Q11 (transport mix, settled), D8 (session flows: Q21 and Q22 decided), Q16 (camera, settled).
 - Unlocks: E3 (game state core), E4 (sessions and joining), and everything that syncs.
 
 ## Design
@@ -14,7 +14,9 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - Direct invites between friends only: no public servers, no matchmaking. *Settled.*
 - Characters and adventures (worlds) are separate. A character travels into any friend's world. *Settled.*
 - Every feature works in multiplayer, including dropping items and gold. *Settled.*
-- Sessions are single-player by default; the host opens theirs to friends, who join with a code. *Settled.*
+- Sessions are single-player by default; the host opens theirs to friends, who join with a code. *Settled.* The menus, campaigns and when joining is allowed (only while the host is in a safe area, except to reconnect) are Q21 ([ui.md](ui.md#session-flows-q21)).
+- Region travel and boss rooms, where the party gathers or the host decides alone, are Q22 ([world.md](world.md#moving-through-the-world)).
+- Each machine frames its own players; local players share a screen and split when far apart (Q16, [combat.md](combat.md#camera)).
 - Local players join by pressing a button on an unclaimed controller, on the host's machine or any guest's. *Settled* (Q8).
 - Joining should feel the same wherever each player plays from (desktop, browser, later console). *Settled* (Q8).
 
@@ -68,7 +70,7 @@ Left for later: interest management (sending each client only what is near its p
 
 ### Sessions and joining (E4)
 
-`SessionNetwork` (`src/core/session/`), a child of the `GameSession`, opens a running session to friends and joins friends' sessions. *Leaning* (first slice built 2026-12-11). Menus and flows for it are D8; until then the arena takes command-line flags.
+`SessionNetwork` (`src/core/session/`), a child of the `GameSession`, opens a running session to friends and joins friends' sessions. *Leaning* (first slice built 2026-12-10). The menus it serves are Q21 (built in E16); until then the arena takes command-line flags.
 
 - **States:** offline (single-player), opening, hosting, joining, joined. The session keeps running through every change.
 - **Opening a session** (`open_to_friends`): the host's MultiplayerAPI switches from the offline peer to an ENet server, and its world, players and ids stay as they were. A fresh random password is made each time. The port is opened on the router with UPnP (`PortMapper`, `src/platform/net/`), on a thread because discovery takes a couple of seconds. The mapping has a two-hour lease, so a crashed game doesn't leave the port open; routers that only take permanent mappings get one, removed when the session closes. `close_to_friends` sends everyone home and the host plays on.
@@ -81,10 +83,12 @@ Left for later: interest management (sending each client only what is near its p
 
 Still to do in E4:
 
-- **Session menus** (host, show the code, type or paste a code, leave), from D8's flows, and the camera in mixed sessions (Q16, *Open*). The arena's HUD and camera still show only this machine's players.
+- **Joining only in safe areas** (Q21): the handshake refuses a join, with a reason, while the host isn't in one. That needs the world to say what is safe, so it waits for regions (E13).
+- **Reconnecting** (Q21): a friend who drops can rejoin anywhere, as the same character. That needs character saves with stable IDs (E12). For now a returning friend gets a fresh character.
+- **The camera** (Q16): zoom out to a set limit, then a split that turns to vertical, up to four panes per machine, plus edge arrows for other machines' players. The arena's camera still frames this machine's players with zoom only.
+- **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. These are E16, on top of SessionNetwork; campaigns and characters need E12's saves.
 - **Browser players in desktop-hosted sessions:** `MixedHostTransport` with WebRTC, once desktop builds ship webrtc-native (Q11's open detail: LFS or a CI fetch).
 - **Friends who can't connect directly** (no UPnP, strict NAT): the serverless fallback mentioned under the E2 findings.
-- **Rejoining:** a friend who drops and comes back gets a fresh character for now. Keeping theirs depends on character saves.
 
 ### Transport spike (E2)
 
@@ -162,4 +166,4 @@ No STUN server was needed on localhost.
 ## Open questions
 
 - Q3: co-op difficulty model.
-- Q16: camera framing in mixed sessions.
+- Q4: character or world ownership of progress, which decides what a friend's character takes home from a host's campaign.

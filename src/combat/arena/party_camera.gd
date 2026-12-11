@@ -1,8 +1,8 @@
 class_name PartyCamera
 extends Camera3D
 ## Fixed 3/4 top-down camera framing every local player (docs/systems/combat.md,
-## Camera). Zooms out as players spread, up to a limit; holding players on screen and
-## mixed-session framing (Q16) come later.
+## Camera). Zooms out as players spread, up to a limit. The split screen past that
+## limit, and edge arrows for other machines' players (Q16), come later.
 
 ## Closer to straight down than a classic 3/4 view, so rooms read the same whichever
 ## way they're placed.

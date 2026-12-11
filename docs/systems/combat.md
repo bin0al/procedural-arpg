@@ -16,7 +16,12 @@ Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, de
 - **Pulled out for awareness,** so players see approaching groups before they arrive and several local players have room. E1 shows about 31 m across at its closest and zooms out to about 38 m away as players spread. *Leaning.*
 - **One camera band:** assets only need to read from one range of angles, so detail goes on tops and silhouettes. *Leaning.*
 - **Occlusion:** tree canopies and walls near players fade or cut away. Trees hit this first, so solve it early. *Proposed.*
-- **Shared screen:** in local co-op, one camera frames every local player, and players are held within the screen as in Dark Alliance. *Proposed.* How this works in mixed local and online sessions is Q16.
+- **Each machine frames only its own local players** (Q16, *Settled*). Players on other machines can go anywhere; off-screen, each shows as an arrow at the screen edge, in the colour of their marker circle.
+- **Local players share one screen while they fit** (Q16, *Settled*). The camera zooms out as they spread, up to a maximum zoom-out set in the menus. Past it the screen splits, as smoothly as possible: the divider starts across the line between the two players, then quickly turns until the split is vertical, each player centred in their half. At most 4 local players per machine, never split finer than quarters.
+  - **How:** each pane is a camera in its own viewport onto the same 3D world. During the turn, two full-screen views are blended by a shader along the moving divider, which works on the Compatibility renderer. Once the split is vertical, each view renders only its half.
+  - **Cost:** every pane draws the scene again, so 4 panes cost roughly 4× the draw calls. On Switch-class hardware and the web, panes may render at reduced resolution and skip optional polish. *Proposed.*
+  - **3–4 players** *(Proposed, open detail)*: players close together share a pane. Panes take fixed layouts (one full screen; two vertical halves; a half and two quarters; four quarters), with animated resizing between them, while the turning divider is kept for the two-pane case.
+  - **Default zoom limit:** open detail, to tune in play.
 
 ### Controls
 
@@ -142,4 +147,4 @@ Starting values for the average character. *Leaning:* tune in E1.
 
 ## Open questions
 
-- Q16: camera framing in mixed sessions.
+- Q16's open details: the 3–4 player split layout and the default zoom limit.

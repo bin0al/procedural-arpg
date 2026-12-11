@@ -42,7 +42,7 @@ flowchart TD
   Q5{{"Q5 Art style"}}:::decision
   Q6{{"Q6 Mesh mask channels"}}:::decision
   Q11{{"Q11 Transport mix ✓"}}:::done
-  Q16{{"Q16 Mixed-session camera"}}:::decision
+  Q16{{"Q16 Mixed-session camera ✓"}}:::done
 
   E1["E1 Combat prototype ✓"]:::done
   E2["E2 Transport spike ✓"]:::done
@@ -159,7 +159,7 @@ Ordered by what they unblock. The top of this list is the next design work to do
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
 | D2 | **Room authoring spec**: the format is settled (Q17: PNG + JSON sidecar, per-room palette, tile registry, connectors keyed by shape and tiles). The v1 schema and validator rules are drafted in room-format.md, with the forest tile registry in `data/tiles/`. Still to do: Travis converts the sample rooms to v1 (`content/rooms/forest/`). Props, encounters, scatter areas, height and sealed connectors come later. | E5, E18 | [room-format.md](systems/room-format.md) |
-| D8 | **UI and session flows**: how players host, join by code, join locally, leave and rejoin; HUD (including the modifier's icon swap); inventory and the loadout screen. Answers Q16 with it. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
+| D8 | **UI and session flows**: session flows and the mixed-session camera are decided (Q21, Q22, Q16). Still to do: how a local player joins and leaves, HUD layout (including the modifier's icon swap and split-screen panes), inventory and the loadout screen. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
 | D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op, friendly fire. Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
 | D5 | **Progression basics**: XP curve, what a level gives. Skill trees wait for their branch. | E17 | [progression.md](systems/progression.md) |
@@ -176,7 +176,7 @@ Done:
 
 | ID | Work | Notes |
 |---|---|---|
-| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; menus wait for D8 and the camera for Q16 ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
+| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; still to do: joining only in safe areas, reconnecting, and the split-screen camera (Q16, Q21); menus are E16 ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Pure data, golden-tested, contact sheet. Includes the room loader (from bytes) and the validator, which CI also runs over `content/rooms/`. |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Specs in `content/enemies/`. |

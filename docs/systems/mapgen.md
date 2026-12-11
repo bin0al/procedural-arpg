@@ -72,7 +72,7 @@ The file-level details (fields, markers, validator errors) are in [room-format.m
 - **Generated corridors:** pathfind through empty pixels with clearance, use a straight segment perpendicular to each connector, smooth the path, and stamp the endpoint keys. Both ends must use the same key type.
 - Tiles belong to the room (Q17): a room is part of its tile set and isn't reskinned for other biomes. What a region still supplies (lighting, the mob pool behind role-tagged spawn markers, scatter pools) is D2's to settle.
 - Generators are pure: `(definition, seed, modifiers) -> layout data`, in `src/mapgen/`, with no scene tree. Golden-seed tests and a contact sheet are required.
-- Inputs for D2 from D1: enemies wait in groups at spawn markers for players to approach, rather than spawning continuously ([combat.md](combat.md)). Checkpoint rooms ([world.md](world.md)) need a way to be marked.
+- Inputs for D2 from D1: enemies wait in groups at spawn markers for players to approach, rather than spawning continuously ([combat.md](combat.md)). Checkpoint rooms ([world.md](world.md)) need a way to be marked. So do boss rooms, the room before each (the party gathers there), and the entrance gate between them (Q22).
 
 ## Open questions
 

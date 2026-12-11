@@ -14,7 +14,7 @@ extends Node3D
 ##   godot --path . -- --join=CODE       joins it with that code
 ## `--port=N` hosts on another port, `--no-upnp` skips opening it on the router. A join
 ## that fails, or a host that leaves, drops back to single-player.
-## The camera frames this machine's players only, until Q16 decides mixed sessions.
+## The camera frames this machine's players only (Q16); split screen comes later.
 
 const PILLARS: Array[Vector3] = [
 	Vector3(-8.0, 0.0, -6.0), Vector3(9.0, 0.0, -4.0), Vector3(-14.0, 0.0, 10.0),
