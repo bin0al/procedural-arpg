@@ -408,6 +408,19 @@ func test_the_host_overrules_a_wrong_prediction() -> void:
 	assert_almost_eq(mine.position.x, on_host.position.x, 0.001)
 
 
+func test_a_lost_input_is_recovered_from_the_next_message() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(4)
+	_drive(3, _move_right())
+	client_peer.drop_next_outgoing = 1  # The 4th input's message is lost.
+	_drive(1, _move_right())
+	_drive(1, _move_right())
+	_pump(1)
+	var on_host: PlayerFighter = host.session.players()[0]
+	assert_eq(on_host.input_ack, 5, "the 5th message carried the 4th input too")
+
+
 func test_inputs_are_applied_one_per_tick_in_order() -> void:
 	_connect_client()
 	client.session.join_local_player(0, KNIGHT)

@@ -30,6 +30,8 @@ var _refusing: bool = false
 var _next_client_id: int = 2
 ## Extra polls an incoming packet waits before it can be read.
 var latency: int = 0
+## Drops this many of the next unreliable packets put (for tests of packet loss).
+var drop_next_outgoing: int = 0
 
 
 static func create_host() -> LoopbackPeer:
@@ -169,6 +171,9 @@ func _get_packet_script() -> PackedByteArray:
 func _put_packet_script(buffer: PackedByteArray) -> Error:
 	if _status != CONNECTION_CONNECTED:
 		return ERR_UNCONFIGURED
+	if drop_next_outgoing > 0 and _mode != TRANSFER_MODE_RELIABLE:
+		drop_next_outgoing -= 1
+		return OK
 	if _target > 0:
 		var other: LoopbackPeer = _link(_target)
 		if other == null:

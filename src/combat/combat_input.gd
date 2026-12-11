@@ -36,6 +36,10 @@ var modifier: bool = false
 var held_skills: Array[int] = []
 ## One-shot commands from this tick's presses, in order.
 var commands: Array[StringName] = []
+## The host time this player was looking at when they gave this input: what a remote
+## player's screen showed, so blocks and parries are judged against what they saw
+## (combat.md). Negative means "now" (the host's own players). Set by GameSession.
+var view_time: float = -1.0
 
 
 static func skill_command(slot: int) -> StringName:
@@ -92,6 +96,7 @@ func copy_state() -> CombatInput:
 	copy.secondary = secondary
 	copy.modifier = modifier
 	copy.held_skills = held_skills.duplicate()
+	copy.view_time = view_time
 	return copy
 
 

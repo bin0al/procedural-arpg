@@ -47,6 +47,9 @@ const SNAPSHOT_BUDGET: int = 1100
 ## the host drops the oldest down to INPUT_QUEUE_KEEP.
 const MAX_INPUT_QUEUE: int = 8
 const INPUT_QUEUE_KEEP: int = 2
+## Each input message repeats this many of the newest inputs, so one lost packet
+## doesn't cost the host a tick of input.
+const INPUT_REDUNDANCY: int = 3
 ## Unacknowledged inputs a client keeps for replay: two seconds.
 const MAX_HISTORY: int = 120
 ## Commands a client may send in one message.
@@ -81,6 +84,8 @@ var _render_tick: float = -1.0
 var _next_seq: Dictionary[int, int] = {}
 ## Local slot -> [sequence, CombatInput] pairs sent but not yet acknowledged.
 var _history: Dictionary[int, Array] = {}
+## Local slot -> the newest few [view tick, input bytes], newest last, for redundancy.
+var _recent_sent: Dictionary[int, Array] = {}
 ## How far the newest snapshot moved a predicted character from where it was predicted
 ## to be. Near zero while prediction holds (for tests and debugging).
 var last_correction: float = 0.0
@@ -179,7 +184,13 @@ func submit_input(slot: int, input: CombatInput) -> void:
 	var seq: int = int(_next_seq.get(slot, 0)) + 1
 	_next_seq[slot] = seq
 	var bytes: PackedByteArray = input.encode_state()
-	_send_input.rpc_id(1, slot, seq, bytes)
+	if not _recent_sent.has(slot):
+		_recent_sent[slot] = []
+	var recent: Array = _recent_sent[slot]
+	recent.append([view_tick(), bytes])
+	if recent.size() > INPUT_REDUNDANCY:
+		recent.pop_front()
+	_send_inputs.rpc_id(1, slot, seq, _encode_inputs(recent))
 	# Predict from the decoded bytes, so this machine uses exactly what the host will.
 	var sent: CombatInput = CombatInput.decode_state(bytes)
 	if fighter.predicted:
@@ -227,6 +238,14 @@ func step() -> void:
 func _process(delta: float) -> void:
 	if not is_host():
 		update_replicas(delta)
+
+
+## The host tick this machine is showing other entities at: the host's own tick, or a
+## client's interpolation point.
+func view_tick() -> float:
+	if is_host():
+		return float(tick)
+	return _render_tick if _render_tick >= 0.0 else float(tick)
 
 
 ## Moves every replica to its interpolated place for this frame. Called each frame on
@@ -317,19 +336,49 @@ func _request_change_class(slot: int, class_path: String) -> void:
 		_apply_change_class(multiplayer.get_remote_sender_id(), slot, class_path)
 
 
+## The newest few inputs, oldest first: per input its view tick and its bytes.
+static func _encode_inputs(recent: Array) -> PackedByteArray:
+	var out: StreamPeerBuffer = StreamPeerBuffer.new()
+	out.put_u8(recent.size())
+	for entry: Array in recent:
+		var bytes: PackedByteArray = entry[1]
+		out.put_double(entry[0])
+		out.put_u8(bytes.size())
+		out.put_data(bytes)
+	return out.data_array
+
+
+## Takes the inputs ending at `newest_seq` that the host hasn't had yet, in order.
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _send_input(slot: int, seq: int, bytes: PackedByteArray) -> void:
+func _send_inputs(slot: int, newest_seq: int, packed: PackedByteArray) -> void:
 	var key: int = player_key(multiplayer.get_remote_sender_id(), slot)
-	if not is_host() or not _players.has(key) or seq <= int(_input_newest.get(key, 0)):
+	if not is_host() or not _players.has(key) or packed.is_empty():
 		return
-	var input: CombatInput = CombatInput.decode_state(bytes)
-	if input == null:
+	var data: StreamPeerBuffer = StreamPeerBuffer.new()
+	data.data_array = packed
+	var count: int = data.get_u8()
+	if count > INPUT_REDUNDANCY:
 		return
-	_input_newest[key] = seq
 	if not _input_queues.has(key):
 		_input_queues[key] = []
 	var queue: Array = _input_queues[key]
-	queue.append([seq, input])
+	for i: int in count:
+		if data.get_available_bytes() < 9:
+			return
+		var seen_tick: float = data.get_double()
+		var size: int = data.get_u8()
+		if data.get_available_bytes() < size:
+			return
+		var bytes: PackedByteArray = data.get_data(size)[1]
+		var seq: int = newest_seq - (count - 1 - i)
+		if seq <= int(_input_newest.get(key, 0)):
+			continue
+		var input: CombatInput = CombatInput.decode_state(bytes)
+		if input == null or not is_finite(seen_tick):
+			return
+		input.view_time = minf(seen_tick, float(tick)) * TICK
+		_input_newest[key] = seq
+		queue.append([seq, input])
 	if queue.size() > MAX_INPUT_QUEUE:
 		_input_queues[key] = queue.slice(queue.size() - INPUT_QUEUE_KEEP)
 
@@ -409,6 +458,7 @@ func _forget(id: int) -> void:
 		if is_local(player):
 			_history.erase(player.player_slot)
 			_next_seq.erase(player.player_slot)
+			_recent_sent.erase(player.player_slot)
 		player_removed.emit(player)
 	if is_host():
 		for peer: int in _ready_peers:
