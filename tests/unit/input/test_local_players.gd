@@ -173,3 +173,13 @@ func test_router_reports_unclaimed_devices() -> void:
 	assert_signal_not_emitted(router, "unclaimed_input")
 	router._input(_button_event(6, JOY_BUTTON_A, true))
 	assert_signal_emitted_with_parameters(router, "unclaimed_input", [6, get_signal_parameters(router, "unclaimed_input")[1]])
+
+
+func test_only_start_or_enter_asks_to_join() -> void:
+	assert_true(LocalInputRouter.is_join_request(_button_event(3, JOY_BUTTON_START, true)))
+	assert_false(LocalInputRouter.is_join_request(_button_event(3, JOY_BUTTON_START, false)))
+	assert_false(LocalInputRouter.is_join_request(_button_event(3, JOY_BUTTON_A, true)))
+	assert_true(LocalInputRouter.is_join_request(_key_event(KEY_ENTER, true)))
+	assert_true(LocalInputRouter.is_join_request(_key_event(KEY_KP_ENTER, true)))
+	assert_false(LocalInputRouter.is_join_request(_key_event(KEY_SPACE, true)))
+	assert_false(LocalInputRouter.is_join_request(_key_event(KEY_F7, true)))

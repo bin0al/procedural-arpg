@@ -14,6 +14,17 @@ Menus, HUD, inventory, inspection and session flows. The session flows are decid
 - Joining is low-friction, locally and remotely (Q8).
 - HUD and inventory layout: D8. *Open.* With split screen (Q16), each pane carries its own players' HUD. Off-screen players from other machines show as edge arrows in their marker colour.
 
+### Map
+
+- **Three modes**, cycled by the map button (B, M on the keyboard): off, minimap, full map. Both maps are drawn with heavy transparency so play shows through them. The minimap sits beside the play area and suits exploring; the full map is centred over the screen and suits crossing safe areas. *Settled* (Travis, 2026-12-11; after Champions of Norrath).
+- **Fog of war:** unexplored ground is left off the map entirely, rather than painted over. *Settled.*
+- **Only walkable ground, in flat translucent white:** no walls, fill or void, and no tile colours; the map is a high-level navigation guide and colour distracts. Neither map has a frame. *Settled.*
+- **The full map sits on the player:** it is laid over the screen so the player's marker lies on the player's character, at a scale that fits the region on screen. *Settled* (after Champions of Norrath).
+- **Prototype** (`MapOverlay`, `src/ui/`): the minimap is an unframed square area in the top-right corner, about 144 m across, centred on this machine's players. The full map is scaled to fit the region's active chunks and placed so the local players' markers sit on them on screen (on their average, with several). Both draw walkable ground white at 30% opacity, from the tile codes in a shader (`MapImage`), so nothing loops over pixels. Players are dots in their class colour with a facing tick.
+  - `ExploredMap` (`src/world/`) reveals 4 m cells within 18 m of every player each machine sees, so co-op needs no network traffic for it. It isn't saved yet; it belongs in the world save's deltas once there is one.
+  - Split screen still has one map for the whole screen; a minimap per pane would come with D8.
+  - Dev tools on the full map: the aim stick or the mouse moves a cursor, A (E, or a click) teleports that player to the nearest walkable pixel (host only), and Y (2) toggles showing the whole map, explored or not. While the full map is open, those buttons and aiming act on the map, not in combat. `-- --map=off|mini|full` picks the starting mode.
+
 ### Session flows (Q21)
 
 *Settled* (D8 progress, 2026-12-10).

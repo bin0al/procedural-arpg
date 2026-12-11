@@ -153,6 +153,24 @@ func ray_for(target: Node3D, screen_point: Vector2) -> PackedVector3Array:
 	return PackedVector3Array()
 
 
+
+## Where `target` (a local player) appears on screen, through the pane that shows them,
+## or null if none does (for the full map, which sits its marker on the player).
+func screen_point_of(target: Node3D) -> Variant:
+	var id: int = _local_ids[_locals.find(target)] if _locals.has(target) else -1
+	for i: int in framing.panes.size():
+		if framing.panes[i].ids.has(id):
+			# Through the full projection, which includes a split's frustum offset.
+			var camera: Camera3D = _cameras[i]
+			var view: Vector3 = camera.global_transform.affine_inverse() * target.global_position
+			var clip: Vector4 = camera.get_camera_projection() * Vector4(view.x, view.y, view.z, 1.0)
+			if clip.w <= 0.0:
+				return null
+			var size: Vector2 = Vector2(_viewports[i].size)
+			var local: Vector2 = Vector2((clip.x / clip.w + 1.0) * 0.5 * size.x, (1.0 - clip.y / clip.w) * 0.5 * size.y)
+			return _to_screen(i, local)
+	return null
+
 func _process(delta: float) -> void:
 	_screen = get_viewport().get_visible_rect().size
 	var aspect: float = _screen.x / maxf(_screen.y, 1.0)

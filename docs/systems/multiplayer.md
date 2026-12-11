@@ -17,7 +17,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - Sessions are single-player by default; the host opens theirs to friends, who join with a code. *Settled.* The menus, campaigns and when joining is allowed (only while the host is in a safe area, except to reconnect) are Q21 ([ui.md](ui.md#session-flows-q21)).
 - Region travel and boss rooms, where the party gathers or the host decides alone, are Q22 ([world.md](world.md#moving-through-the-world)).
 - Each machine frames its own players; local players share a screen and split when far apart (Q16, [combat.md](combat.md#camera)).
-- Local players join by pressing a button on an unclaimed controller, on the host's machine or any guest's. *Settled* (Q8).
+- Local players join by pressing a button on an unclaimed controller, on the host's machine or any guest's. *Settled* (Q8). The prototype takes Start on a controller or Enter on the keyboard, so other keys (browser focus, dev keys) don't add a player.
 - Joining should feel the same wherever each player plays from (desktop, browser, later console). *Settled* (Q8).
 
 ### Platforms

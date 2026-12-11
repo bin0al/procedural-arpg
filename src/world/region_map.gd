@@ -118,6 +118,36 @@ func ground_height(x: float, z: float) -> float:
 	return lerpf(lerpf(c[0], c[1], u), lerpf(c[3], c[2], u), v)
 
 
+## The walkable pixel nearest `at` within `reach` pixels (square rings), or null if
+## there is none. Once a ring holds one, rings out to √2 times as far can still hold a
+## nearer one, so those are searched too.
+func nearest_walkable(at: Vector2i, reach: int) -> Variant:
+	var best: Variant = null
+	var best_distance: int = 0
+	var last: int = reach
+	var radius: int = 0
+	while radius <= last:
+		# The ring at this radius: its top and bottom rows, then its sides.
+		for k: int in maxi(1, 8 * radius):
+			var offset: Vector2i
+			if k < 2 * radius + 1:
+				offset = Vector2i(k - radius, -radius)
+			elif k < 4 * radius + 2:
+				offset = Vector2i(k - 3 * radius - 1, radius)
+			elif k < 6 * radius + 1:
+				offset = Vector2i(-radius, k - 5 * radius - 1)
+			else:
+				offset = Vector2i(radius, k - 7 * radius)
+			var distance: int = offset.length_squared()
+			if (best == null or distance < best_distance) and has_pixel(at + offset) and is_walkable(at + offset):
+				if best == null:
+					last = mini(reach, ceili(radius * 1.4143))
+				best = at + offset
+				best_distance = distance
+		radius += 1
+	return best
+
+
 ## The centre of pixel `at` on its floor, in world metres.
 func world_point(at: Vector2i) -> Vector3:
 	return Vector3(at.x + 0.5, height_at(at) * RoomDef.HEIGHT_STEP, at.y + 0.5)

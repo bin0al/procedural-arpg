@@ -1,14 +1,17 @@
 extends Node3D
 ## The playable prototype (docs/roadmap.md): a generated region (E6) with groups of
 ## prototype spirits waiting at its spawn points, and the party arriving at the Village
-## A exit. Press a button on any controller, or any key, to join; up to four local
-## players. `-- --arena` plays the E1 arena instead: an open floor with a few pillars.
+## A exit. Press Start on a controller, or Enter on the keyboard, to join; up to four
+## local players. `-- --arena` plays the E1 arena instead: an open floor with a few pillars.
 ## `-- --region-seed=N` picks another layout (every machine in a session must use the
 ## same one until joining sends it, E13).
 ##
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
 ## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
 ## that walks into the nearest group and fights, for visual checks without input.
+## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
+## mouse) moves a cursor and A (E, or a click) teleports you there, and Y (2) shows the
+## whole map, explored or not (host only, dev tools for finding tiles). `-- --map=off|mini|full` picks the starting mode.
 ## F7 cycles the style test's candidate looks (E8); `-- --style=lit|dither|engraved`
 ## starts in one.
 ##
@@ -31,6 +34,10 @@ const FLOOR_SIZE: float = 140.0
 const GROUP_RADIUS: float = 3.5
 ## The demo bot's local slot, clear of real controllers.
 const DEMO_SLOT: int = GameSession.SLOTS_PER_PEER - 1
+## The full map's cursor speed at full stick tilt, in screen pixels a second.
+const CURSOR_SPEED: float = 520.0
+## How far (pixels) a teleport looks for walkable ground around its target.
+const TELEPORT_SEARCH: int = 96
 
 @export var arena_seed: int = 20261210
 @export var group_count: int = 8
@@ -65,6 +72,10 @@ var _number_count: int = 0
 var _demo: bool = false
 ## The generated region, or null in the E1 arena.
 var _map: RegionMap = null
+## The dev map (null in the E1 arena) and what this machine's players have seen.
+var _map_overlay: MapOverlay = null
+var _explored: ExploredMap = null
+var _pointer_was_down: Dictionary[int, bool] = {}
 
 @onready var _world: CombatWorld = $World
 var _view: PartyView
@@ -125,11 +136,12 @@ func _ready() -> void:
 	_update_prompt()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	for slot: int in _schemes:
 		if _session.local_player(slot) == null:
 			continue
 		var input: CombatInput = _schemes[slot].read()
+		_map_input(slot, input, delta)
 		if input.has_command(CombatInput.PAUSE):
 			_cycle_class(slot)
 		if input.has_command(CombatInput.INVENTORY) and _session.is_host():
@@ -138,6 +150,9 @@ func _physics_process(_delta: float) -> void:
 			_aim_at_pointer(_session.local_player(slot), input)
 		_session.submit_input(slot, input)
 		_hud.set_modifier_held(slot, input.modifier)
+	if _explored != null and Engine.get_physics_frames() % 4 == 0:
+		for fighter: PlayerFighter in _session.players():
+			_explored.reveal(Vector2(fighter.global_position.x, fighter.global_position.z))
 	var bot: PlayerFighter = _session.local_player(DEMO_SLOT) if _demo else null
 	if bot != null:
 		_session.submit_input(DEMO_SLOT, _demo_input(bot))
@@ -195,7 +210,7 @@ func _update_info() -> void:
 
 
 func _on_unclaimed_input(device: int, event: InputEvent) -> void:
-	if not event.is_pressed() or event is InputEventJoypadMotion or event is InputEventMouseMotion:
+	if not LocalInputRouter.is_join_request(event):
 		return
 	_router.players.join(device, Input.get_joy_guid(device) if device >= 0 else "")
 
@@ -264,7 +279,7 @@ func _add_view(fighter: Fighter, color: Color, floating: bool) -> void:
 func _update_prompt() -> void:
 	var count: int = _router.players.player_count() + (1 if _demo else 0)
 	if count == 0:
-		_hud.set_prompt("Press any button or key to join")
+		_hud.set_prompt("Press Start (controller) or Enter (keyboard) to join")
 	elif count < _router.players.max_players:
 		_hud.set_prompt("")
 	else:
@@ -410,7 +425,105 @@ func _build_region() -> void:
 	_world.navigation = navigation
 	var start: Vector3 = _map.arrivals.get(arrival, _map.arrivals.values()[0] if not _map.arrivals.is_empty() else Vector3.ZERO)
 	_session.player_spawn = start
+	_build_map()
 	print("Region %s seed %d: %d rooms, built in %d ms" % [region_path.get_file().get_basename(), region_seed, layout.placements.size(), Time.get_ticks_msec() - started])
+
+
+## The map over the region.
+func _build_map() -> void:
+	_explored = ExploredMap.new(_map.size)
+	_map_overlay = MapOverlay.new()
+	_map_overlay.setup(_map, _explored)
+	_hud.add_child(_map_overlay)
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--map="):
+			_map_overlay.mode = maxi(0, ["off", "mini", "full"].find(arg.trim_prefix("--map="))) as MapOverlay.Mode
+
+
+## The map's controls, taken out of the player's input while they act on the map:
+## B cycles the map; on the full map the aim stick or the pointer moves the cursor
+## (instead of aiming), and interact or a click teleports the player there.
+func _map_input(slot: int, input: CombatInput, delta: float) -> void:
+	if _map_overlay == null:
+		return
+	if input.has_command(CombatInput.MAP):
+		_map_overlay.cycle()
+	if _map_overlay.mode != MapOverlay.Mode.FULL:
+		_pointer_was_down[slot] = input.primary
+		return
+	var fighter: PlayerFighter = _session.local_player(slot)
+	var go: bool = false
+	if input.uses_pointer:
+		var at: Variant = _map_overlay.world_at(input.pointer)
+		if at != null:
+			_map_overlay.cursor = at
+			_map_overlay.cursor_visible = true
+			go = input.primary and not _pointer_was_down.get(slot, false)
+			_pointer_was_down[slot] = input.primary
+			input.primary = false
+			input.uses_pointer = false
+		else:
+			_pointer_was_down[slot] = input.primary
+	elif input.aim != Vector2.ZERO:
+		if not _map_overlay.cursor_visible:
+			_map_overlay.cursor = Vector2(fighter.global_position.x, fighter.global_position.z)
+		_map_overlay.move_cursor(input.aim * CURSOR_SPEED * delta)
+		input.aim = Vector2.ZERO
+	input.held_skills.erase(2)
+	if input.has_command(CombatInput.skill_command(2)):
+		input.commands.erase(CombatInput.skill_command(2))
+		_map_overlay.show_all = not _map_overlay.show_all
+	if input.has_command(CombatInput.INTERACT) and _map_overlay.cursor_visible:
+		input.commands.erase(CombatInput.INTERACT)
+		go = true
+	if go:
+		_teleport(fighter, _map_overlay.cursor)
+
+
+## Dev teleport to the walkable pixel nearest `target` (world x, z). Host only: a
+## joined client's position comes from the host.
+func _teleport(fighter: PlayerFighter, target: Vector2) -> void:
+	if not _session.is_host() or fighter == null:
+		return
+	var centre: Vector2i = Vector2i(floori(target.x), floori(target.y))
+	var found: Variant = _map.nearest_walkable(centre, TELEPORT_SEARCH)
+	if found == null:
+		return
+	var at: Vector2i = found
+	var x: float = target.x if at == centre else at.x + 0.5
+	var z: float = target.y if at == centre else at.y + 0.5
+	fighter.global_position = Vector3(x, _map.ground_height(x, z), z)
+	fighter.velocity = Vector3.ZERO
+
+
+func _process(_delta: float) -> void:
+	if _map_overlay == null or not _map_overlay.visible:
+		return
+	var markers: Array[MapOverlay.Marker] = []
+	var sum: Vector2 = Vector2.ZERO
+	var screen_sum: Vector2 = Vector2.ZERO
+	var on_screen: int = 0
+	var locals: int = 0
+	for fighter: PlayerFighter in _session.players():
+		var marker: MapOverlay.Marker = MapOverlay.Marker.new()
+		marker.at = Vector2(fighter.global_position.x, fighter.global_position.z)
+		marker.facing = Vector2(fighter.facing.x, fighter.facing.z)
+		marker.color = fighter.class_def.color
+		markers.append(marker)
+		if _session.is_local(fighter):
+			sum += marker.at
+			locals += 1
+			var shown: Variant = _view.screen_point_of(fighter)
+			if shown != null:
+				screen_sum += shown
+				on_screen += 1
+	_map_overlay.markers = markers
+	if locals > 0:
+		_map_overlay.focus = sum / locals
+	elif not markers.is_empty():
+		_map_overlay.focus = markers[0].at
+	# The full map sits the local players' marker on them; with several, on average.
+	_map_overlay.anchor = screen_sum / on_screen if on_screen == locals and locals > 0 else null
 
 
 func _build_floor() -> void:
