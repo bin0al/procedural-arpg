@@ -16,6 +16,10 @@ run/main_scene.transport_spike="res://src/dev/transport_spike/transport_spike.ts
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+Sfx="*res://src/audio/sfx.gd"
+
 [debug]
 
 gdscript/warnings/untyped_declaration=2

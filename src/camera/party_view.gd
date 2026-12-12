@@ -20,6 +20,8 @@ const ARROW_MARGIN: float = 28.0
 ## Arrows aim along the ground towards a point at most this far out, which is always
 ## in front of the camera (far points behind it would project mirrored).
 const ARROW_REACH: float = 20.0
+## The listener's height over its players, in metres.
+const LISTENER_HEIGHT: float = 2.0
 
 
 ## An edge arrow: in which pane, where its tip is (screen pixels) and where it points.
@@ -45,6 +47,7 @@ var _rects: Array[TextureRect] = []
 var _blend: ColorRect
 var _blend_material: ShaderMaterial
 var _overlay: Control
+var _listener: AudioListener3D
 var _screen: Vector2 = Vector2(1152.0, 648.0)
 ## Framing is planar (y = 0); each pane's camera is raised by its players' average floor
 ## height, smoothed so a ledge doesn't jolt it. Keyed by the pane's anchor.
@@ -83,6 +86,12 @@ func _ready() -> void:
 		_viewports.append(viewport)
 		_cameras.append(camera)
 		_rects.append(rect)
+	# Positional sound is only heard through a viewport with a camera, so the first
+	# pane, which is always shown, carries this machine's one listener (E15).
+	_viewports[0].audio_listener_enable_3d = true
+	_listener = AudioListener3D.new()
+	_viewports[0].add_child(_listener)
+	_listener.make_current()
 	_blend_material = ShaderMaterial.new()
 	_blend_material.shader = DIVIDER_SHADER
 	_blend_material.set_shader_parameter(&"view_a", _viewports[0].get_texture())
@@ -101,12 +110,27 @@ func _ready() -> void:
 	view_basis = framing.camera_transform(Vector3.ZERO, 1.0).basis
 
 
-## One of this machine's players, framed by the panes. `id` must be stable (its slot).
 ## Every pane's camera, active or not.
 func cameras() -> Array[Camera3D]:
 	return _cameras
 
 
+## Where this machine hears from (E15): one listener for every pane, at the middle of
+## its local players, a little above the ground, turned like the cameras so left and
+## right match the screen. At the first camera when nobody has joined.
+func listener_transform() -> Transform3D:
+	var middle: Vector3 = Vector3.ZERO
+	var count: int = 0
+	for target: Node3D in _locals:
+		if is_instance_valid(target):
+			middle += target.global_position
+			count += 1
+	if count == 0:
+		return _cameras[0].global_transform
+	return Transform3D(view_basis, middle / count + Vector3.UP * LISTENER_HEIGHT)
+
+
+## One of this machine's players, framed by the panes. `id` must be stable (its slot).
 func add_local(target: Node3D, id: int) -> void:
 	remove_local(target)
 	_locals.append(target)
@@ -185,6 +209,7 @@ func _process(delta: float) -> void:
 			_heights[_local_ids[i]] = _locals[i].global_position.y
 	framing.update(ids, points, aspect, delta)
 	_present(aspect)
+	_listener.global_transform = listener_transform()
 	_overlay.queue_redraw()
 
 

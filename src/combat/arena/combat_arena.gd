@@ -65,6 +65,7 @@ var _arena_pool: Dictionary[String, int] = {"thoughtful_soul": 60, "furious_soul
 var _region: RegionDef = null
 ## The modifiers the region was generated with (Q29).
 var _modifiers: GenModifiers = GenModifiers.new()
+var _sounds: CombatSounds
 
 var _router: LocalInputRouter
 var _session: GameSession
@@ -127,6 +128,12 @@ func _ready() -> void:
 	_network.code_ready.connect(_on_code_ready)
 	_network.join_failed.connect(_on_back_to_single_player.bind("Couldn't join"))
 	_network.ended.connect(_on_back_to_single_player.bind("Session over"))
+	_sounds = CombatSounds.new()
+	_sounds.name = "Sounds"
+	_sounds.world = _world
+	add_child(_sounds)
+	_session.hit_landed.connect(_sounds.on_hit_landed)
+	_session.exploded.connect(_sounds.on_exploded)
 	if use_arena or OS.get_cmdline_user_args().has("--arena"):
 		_build_floor()
 		_build_pillars()
@@ -227,6 +234,7 @@ func _on_player_joined(player: PlayerInput) -> void:
 	_schemes[player.slot] = ControlScheme.new(player)
 	_join(player.slot, player.slot % _classes.size())
 	_update_prompt()
+	Sfx.play("ui.join")
 
 
 ## Asks the session for a character (a joining client's session asks once connected).
@@ -276,6 +284,7 @@ func _cycle_class(slot: int) -> void:
 	var index: int = (_class_index[slot] + 1) % _classes.size()
 	_class_index[slot] = index
 	_session.change_class(slot, _classes[index])
+	Sfx.play("ui.toggle")
 
 
 func _add_view(fighter: Fighter, color: Color, floating: bool) -> void:
@@ -423,6 +432,8 @@ func _build_region() -> void:
 		print("Region modifiers: %s" % _modifiers.describe())
 	_map = RegionMap.build(layout, tiles)
 	_world.terrain = _map
+	_sounds.map = _map
+	_sounds.tiles = tiles
 	var fade: WallFade = WallFade.new()
 	fade.world = _world
 	add_child(fade)
@@ -464,6 +475,7 @@ func _map_input(slot: int, input: CombatInput, delta: float) -> void:
 		return
 	if input.has_command(CombatInput.MAP):
 		_map_overlay.cycle()
+		Sfx.play("ui.toggle")
 	if _map_overlay.mode != MapOverlay.Mode.FULL:
 		_pointer_was_down[slot] = input.primary
 		return
