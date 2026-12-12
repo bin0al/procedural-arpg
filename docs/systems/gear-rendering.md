@@ -4,7 +4,7 @@ Gear is a showcase. A close-up inspection screen is a core feature, and transmog
 
 ## Dependencies
 
-- Needs: Foundations (OKLab, PixelSdf), E9 (body and skeleton), Q5 (art style), Q6 (mask channels), D6 (item set 1 rulebook).
+- Needs: Foundations (OKLab, PixelSdf), E9 (body and skeleton), Q5 (art style: dither, settled), Q6 (mask channels), D6 (item set 1 rulebook).
 - Unlocks: E10 (gear generator), E11 (loot shows on characters), transmog and dye branch.
 
 ## Design
@@ -52,6 +52,5 @@ Gear is a showcase. A close-up inspection screen is a core feature, and transmog
 
 ## Open questions
 
-- Q5: art style.
 - Q6: mask channel layout.
 - Q13: transmog granularity.

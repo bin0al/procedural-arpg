@@ -33,6 +33,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 ### Balance
 
 - Accidental imbalance from a strong friend joining a weaker host is Q3.
+- A friend's character takes home what is its own (gear, XP, stats), never the host's campaign progress (Q4).
 - Death and revive rules in co-op are part of D4.
 
 ## Technical
@@ -170,4 +171,3 @@ No STUN server was needed on localhost.
 ## Open questions
 
 - Q3: co-op difficulty model.
-- Q4: character or world ownership of progress, which decides what a friend's character takes home from a host's campaign.

@@ -75,7 +75,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Leaving** is from the pause menu. For every player except the host it reads **Leave Game ("CharacterName")**, which makes clear that only that player leaves and the session keeps running. For the host it reads **Leave Game and End Session**. *Settled* (D8). The host is the campaign's character; other local players on the host's machine get the per-player option.
 - **Open details:**
   - What a guest machine does when its last local player leaves (*Proposed:* it disconnects and returns to the main menu), and whether a host can close the session to multiplayer again without ending it (`SessionNetwork.close_to_friends` exists).
-  - Who owns which progress (quests, fast-travel unlocks) is still Q4.
+  - Quest progress and fast-travel unlocks belong to the campaign (Q4), which the campaign screens show.
 - **Inputs from D1** ([combat.md](combat.md)):
   - The HUD shows the skill and D-pad item icons. While a player holds the modifier (L1), their HUD shows that it is held and swaps to the modified set (skills 3–6, assigned items). *Settled;* how is Q31 (HUD, above).
   - Start opens inventory and skills, Select opens pause and settings, B opens the map. *Settled* (default mapping).
@@ -117,4 +117,4 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 
 ## Open questions
 
-- Q4: what belongs to the character and what to the campaign, which the campaign screens show.
+None recorded; each section lists its open details.

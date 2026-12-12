@@ -38,8 +38,8 @@ flowchart TD
   D6["D6 Item set 1 rulebook"]:::design
   D8["D8 UI and session flows ✓"]:::done
 
-  Q4{{"Q4 Character vs<br/>world ownership"}}:::decision
-  Q5{{"Q5 Art style"}}:::decision
+  Q4{{"Q4 Character vs<br/>world ownership ✓"}}:::done
+  Q5{{"Q5 Art style ✓"}}:::done
   Q6{{"Q6 Mesh mask channels"}}:::decision
   Q11{{"Q11 Transport mix ✓"}}:::done
   Q16{{"Q16 Mixed-session camera ✓"}}:::done
@@ -164,7 +164,7 @@ Ordered by what they unblock. The top of this list is the next design work to do
 | D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, death and revive in co-op, friendly fire (per-player drops are settled: Q33). Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
 | D5 | **Progression basics**: XP curve, what a level gives. Skill trees wait for their branch. | E17 | [progression.md](systems/progression.md) |
-| D3 | **Biome 1 content**: room set, mob pool, boss, region definition (Beginner Forest). After Q5. | Vertical slice | `content/biomes/` |
+| D3 | **Biome 1 content**: room set, mob pool, boss, region definition (Beginner Forest). Q5 is settled (dither), so each biome needs a dither palette. | Vertical slice | `content/biomes/` |
 | D7 | **Generation influence v1**: one NPC, item or skill that steers generation. | World-shaping branch | [world-shaping.md](systems/world-shaping.md) |
 
 Done:
@@ -183,11 +183,11 @@ Done:
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | Done (2026-12-11). The height layer and relative heights (Q25), basic heightmaps for the forest rooms, `RegionMap` (tiles, heights, void fill, spawns, arrivals; golden-tested), chunked meshes and one-sided collision with ledges, fighters and projectiles following the floor, a Recast navmesh per size class, the dithered wall fade (Q26), and the main scene playing a generated region ([world.md](systems/world.md#realization-e6)). The E1 arena is behind `-- --arena`. |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Done (2026-12-11). Pure data, golden-tested, contact sheet. The room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Layout, first part: region definitions (`data/regions/`), orientations (Q23), critical paths between exit zones with backtracking and attempt retries, branches, a loop closing with curved or straight generated corridors and their spawn groups (Q24), a contact sheet and golden tests ([mapgen.md](systems/mapgen.md)). `Placeholder_Exit_B` (a copy of Village A's exit, leading to `village_b`) stands in for the second exit until D3. |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Done (2026-12-11). Enemies notice and lose interest through threat alone (Q28): damage and witnessed deaths raise an enemy's threat toward the party, it holds while fighting continues nearby, then decays until the enemy goes home, keeping its damage. Enemies walk the region's navmesh by size class and spread around their target. Enemy definitions are JSON in `data/enemies/` (Q19), and a region's `mob_pool` and `group_size` drive `SpawnPlan` (golden-tested). Specs in `docs/content/enemies/`. Threat numbers, group sizes and spawn spacing are placeholders to tune in play. |
-| E8 | Style test: one room in 2–3 candidate styles, side by side | Done (2026-12-11): parametric trees and rocks dressing regions from a feature kit (Q27), and three candidate looks (lit, dither, engraved) switchable in play with F7 and side by side in `src/dev/style_sheet/` ([art-direction.md](systems/art-direction.md#style-test-e8)). Feeds Q5, which is Travis's call. |
-| E9 | Base body, skeleton, animation pipeline (stock library retargeting) | |
+| E8 | Style test: one room in 2–3 candidate styles, side by side | Done (2026-12-11): parametric trees and rocks dressing regions from a feature kit (Q27), and three candidate looks (lit, dither, engraved) switchable in play with F7 and side by side in `src/dev/style_sheet/` ([art-direction.md](systems/art-direction.md#style-test-e8)). Feeds Q5, which is Travis's call. Q5 chose dither (2026-12-12); still to do: its settings into biome data, characters out of the pass, the other looks removed. |
+| E9 | Base body, skeleton, animation pipeline (stock library retargeting) | Unblocked by Q5 (dither, 2026-12-12). |
 | E10 | Gear generator: layered armour, materials, weathering masks, dyes on meshes, motifs; basic inspection view | Builds on OKLab and PixelSdf. |
 | E11 | Loot and inventory: drops, pickup, equip, transfers that fail toward duplication | |
-| E12 | Saves: character and world saves (seeds + modifiers + deltas) | |
+| E12 | Saves: character and world saves (seeds + modifiers + deltas) | Unblocked by Q4 (2026-12-12): quest progress, fast-travel unlocks and saved designs go in the world (campaign) save. |
 | E13 | Regions and travel: load screens, exit zones, moving the party between regions | |
 | E14 | Modifier hook: one test modifier end to end through generation | Done (2026-12-11). Modifiers belong to the world, and characters can carry some (Q29). Typed records with neutral-default hooks (`GenModifier`, `GenModifiers`, `src/mapgen/modifiers/`); the first kind, `room_tag_weight`, multiplies the weight of rooms with a tag (new room tags `treasure` and `lair`, also in the room editor) in side branches. Layouts record their modifiers; canonical order makes the set the same whoever hosts. Golden-tested; the main scene and layout sheet take `-- --modifier=room_tag_weight,tag=lair,factor=4`. Carrying modifiers on characters and saving them waits for E12, sending them to joining machines for E13 ([world-shaping.md](systems/world-shaping.md#modifiers-e14)). |
 | E15 | Basic audio: layered samples with randomised pitch and variant | Done (2026-12-11). Sound events in `data/audio/sounds.json`, layered and randomised in pitch, volume and variant, with placeholder clips synthesized from small recipes (Q30). Hits, deaths, explosions, footsteps by tile material, and UI sounds on every button (E16 menus get them for free); one listener over this machine's players; buses with a limiter. Works in the web build ([audio.md](systems/audio.md#basic-audio-e15)). |
@@ -223,6 +223,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7 ✓.
-- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 ✓ → Q5 → E9, E10. The editor's 3D preview (E18b) ✓ landed after E6, ahead of D3.
+- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 ✓ → Q5 ✓ (dither) → E9, E10. The editor's 3D preview (E18b) ✓ landed after E6, ahead of D3.
 
 Then loot, saves, travel, levels and UI close out M1.

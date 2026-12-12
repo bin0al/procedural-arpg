@@ -4,7 +4,7 @@ The shared base body, its skeleton, and how characters and enemies get animated.
 
 ## Dependencies
 
-- Needs: Q5 (art style).
+- Needs: Q5 (art style: dither, settled).
 - Unlocks: E9 (body, skeleton, animation pipeline), E10 (gear fits the body), E7 (enemies beyond capsules).
 
 ## Design

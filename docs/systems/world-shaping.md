@@ -30,7 +30,7 @@ Players gain growing influence over how the world generates, from early ways to 
 ## Technical
 
 - Every source of influence feeds the generator's single **modifier** system. No special-case generator parameters. *Settled.*
-- Modifiers belong to the world, and characters can carry some (Q29). Whether saved designs belong to the character or the world is Q4.
+- Modifiers belong to the world, and characters can carry some (Q29). Saved designs belong to the campaign (world save), not the character (Q4, *Settled*).
 
 ### Modifiers (E14)
 
@@ -44,6 +44,5 @@ Players gain growing influence over how the world generates, from early ways to 
 
 ## Open questions
 
-- Q4: ownership of saved designs.
 - Q29's open details: stacking of one modifier carried by several players; whether tag weights also steer critical paths.
 - Q12: regeneration rhythm (steering mechanics depend on it).
