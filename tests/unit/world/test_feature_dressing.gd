@@ -22,6 +22,9 @@ const KIT: String = """{
 const GOLDEN: String = "bcc45c5a4945f70fb385fc89fcf67a94911d8fa27b470ffe48ad8860ca5322eb"
 ## The floor with scattered stones and a ground detail.
 const SCATTER_FLOOR: String = "\"floor\": { \"ground\": \"#4a6339\", \"detail\": \"pebbles\", \"scatter\": { \"stone\": 0.5 } }"
+## A dither block goes after this line of KIT.
+const DITHER_AFTER: String = "\"tile_set\": \"test\",\n"
+const DITHER: String = "\"dither\": { \"palette\": [\"#101a13\", \"#557a3a\", \"#e2b06c\"], \"cell_rows\": 540 },\n"
 const GOLDEN_SCATTER: String = "8022f3a2c7193f7f7c40131da2e33cf295308327912660f7c3bfadbda11cd122"
 
 
@@ -50,6 +53,19 @@ func test_forest_kit_loads() -> void:
 	assert_eq(result.errors, PackedStringArray())
 	assert_not_null(result.kit)
 	assert_true(result.kit.tiles["forest.dense_forest"].fills())
+	assert_not_null(result.kit.dither, "the forest has its dither look (Q5)")
+	assert_between(result.kit.dither.palette.size(), 2, FeatureKit.MAX_DITHER_COLORS)
+
+
+func test_dither_block() -> void:
+	var plain: FeatureKit.Result = FeatureKit.parse("test", KIT)
+	assert_null(plain.kit.dither, "no dither block: the frame shows as rendered")
+	var result: FeatureKit.Result = FeatureKit.parse("test", KIT.replace(DITHER_AFTER, DITHER_AFTER + DITHER))
+	assert_eq(result.errors, PackedStringArray())
+	var dither: FeatureKit.Dither = result.kit.dither
+	assert_eq(dither.palette, PackedColorArray([Color.html("#101a13"), Color.html("#557a3a"), Color.html("#e2b06c")]))
+	assert_eq(dither.cell_rows, 540.0)
+	assert_eq(dither.hue_weight, 2.5, "hue weight defaults")
 
 
 func test_a_set_without_a_kit_has_none() -> void:
@@ -70,6 +86,10 @@ func test_kit_errors() -> void:
 		"scatter densities": KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", "\"floor\": { \"ground\": \"#4a6339\", \"scatter\": { \"stone\": 9 } }"),
 		"no walkable floor": KIT.replace("\"spacing\": 2.5,", "\"spacing\": 2.5, \"scatter\": { \"stone\": 1 },"),
 		"\"detail\" must be one of": KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", "\"floor\": { \"ground\": \"#4a6339\", \"detail\": \"moss\" }"),
+		"palette colours": KIT.replace(DITHER_AFTER, DITHER_AFTER + DITHER.replace("#557a3a", "green")),
+		"must list 2 to": KIT.replace(DITHER_AFTER, DITHER_AFTER + "\"dither\": { \"palette\": [\"#101a13\"] },\n"),
+		"\"cell_rows\" must be": KIT.replace(DITHER_AFTER, DITHER_AFTER + DITHER.replace("540", "10")),
+		"dither: unknown field": KIT.replace(DITHER_AFTER, DITHER_AFTER + DITHER.replace("cell_rows", "cells")),
 		"\"blades\" must be": KIT.replace("\"generator\": \"rock\", \"variants\": 2, \"size\": [0.4, 1.0], \"color\": \"#6b675e\"", "\"generator\": \"grass\", \"height\": [0.4, 1.0], \"color\": \"#6b675e\", \"blades\": 0"),
 	}
 	for expected: String in cases:

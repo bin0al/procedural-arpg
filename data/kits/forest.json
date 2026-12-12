@@ -1,6 +1,11 @@
 {
   "format_version": 1,
   "tile_set": "forest",
+  "dither": {
+    "palette": ["#08090b", "#101a13", "#1b2e1c", "#2a4527", "#3d5f30", "#557a3a", "#76964c", "#241c16", "#3f3124", "#634c35", "#8a6f4e", "#b39a70", "#1a232c", "#34434f", "#d9c79a", "#e2b06c"],
+    "cell_rows": 700,
+    "hue_weight": 2.5
+  },
   "features": {
     "pine": { "generator": "tree", "variants": 6, "form": "conifer", "height": [7, 10], "trunk": "#4a3a2c", "foliage": "#2f5535" },
     "oak": { "generator": "tree", "variants": 5, "form": "broadleaf", "height": [5.5, 7.5], "trunk": "#534231", "foliage": "#45672f" },

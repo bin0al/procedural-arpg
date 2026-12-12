@@ -66,6 +66,7 @@ func setup(target: Fighter, color: Color, floating: bool) -> void:
 	_material.albedo_color = color
 	_material.emission_enabled = true
 	_material.emission = Color.BLACK
+	WorldStyle.exclude(_material)
 	capsule.material = _material
 	if target.team == Fighter.Team.ENEMIES:
 		_base_glow = color * SPIRIT_GLOW
@@ -78,6 +79,7 @@ func setup(target: Fighter, color: Color, floating: bool) -> void:
 	nose_mesh.size = Vector3(0.16, 0.16, 0.4)
 	var nose_material: StandardMaterial3D = StandardMaterial3D.new()
 	nose_material.albedo_color = color.darkened(0.6)
+	WorldStyle.exclude(nose_material)
 	nose_mesh.material = nose_material
 	var nose: MeshInstance3D = MeshInstance3D.new()
 	nose.mesh = nose_mesh

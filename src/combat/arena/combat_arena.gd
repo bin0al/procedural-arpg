@@ -14,8 +14,8 @@ extends Node3D
 ## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
 ## mouse) moves a cursor and A (E, or a click) teleports you there, and Y (2) shows the
 ## whole map, explored or not (host only, dev tools for finding tiles). `-- --map=off|mini|full` picks the starting mode.
-## F7 cycles the style test's candidate looks (E8); `-- --style=lit|dither|engraved`
-## starts in one.
+## The region is dithered to its biome's palette (Q5, WorldStyle); `-- --no-dither` shows
+## the frame as rendered. The E1 arena has no biome, so it isn't dithered.
 ##
 ## Everything runs through a GameSession (E3), so single-player is a session nobody
 ## joined, and SessionNetwork (E4) opens it to friends. Until there are menus (D8),
@@ -85,6 +85,7 @@ var _pointer_was_down: Dictionary[int, bool] = {}
 
 @onready var _world: CombatWorld = $World
 var _view: PartyView
+var _style: WorldStyle
 @onready var _hud: CombatHud = $HUD
 
 
@@ -99,14 +100,13 @@ func _ready() -> void:
 	_view = PartyView.new()
 	_view.name = "View"
 	add_child(_view)
-	var style: WorldStyle = WorldStyle.new()
-	style.environment = ($WorldEnvironment as WorldEnvironment).environment
-	style.sun = $Sun
-	style.world = _world
-	add_child(style)
+	_style = WorldStyle.new()
+	_style.environment = ($WorldEnvironment as WorldEnvironment).environment
+	_style.sun = $Sun
+	_style.world = _world
+	add_child(_style)
 	for camera: Camera3D in _view.cameras():
-		style.attach(camera)
-	style.apply(WorldStyle.look_from_args())
+		_style.attach(camera)
 	_router = LocalInputRouter.new(LocalPlayers.new(GameActions.all(), 4))
 	add_child(_router)
 	_router.unclaimed_input.connect(_on_unclaimed_input)
@@ -440,6 +440,7 @@ func _build_region() -> void:
 	var kit: FeatureKit.Result = FeatureKit.load_set(loaded.region.room_set, tiles)
 	if not kit.errors.is_empty():
 		push_error("Feature kit %s: %s" % [loaded.region.room_set, kit.errors])
+	_style.use_dither(kit.kit.dither if kit.kit != null else null)
 	var view: RegionView = RegionView.build(_map, tiles, fade.materials, kit.kit, region_seed)
 	add_child(view)
 	var navigation: RegionNavigation = RegionNavigation.create(view)

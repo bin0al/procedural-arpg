@@ -10,10 +10,17 @@ extends RefCounted
 ## Features name a parametric generator (TreeGen, RockGen, PlantGen) and its params; a
 ## region makes `variants` meshes of each from its seed (variant_mesh). Colours are
 ## written as sRGB "#rrggbb" and held linear.
+##
+## `dither` sets the biome's look (Q5): the palette WorldStyle dithers the frame to, the
+## dither cell size and how hue weighs against lightness. Without it, the frame shows as
+## rendered.
 
 const ROOT: String = "res://data/kits"
 const FORMAT_VERSION: int = 1
-const FIELDS: Array[String] = ["format_version", "tile_set", "features", "tiles"]
+const FIELDS: Array[String] = ["format_version", "tile_set", "features", "tiles", "dither"]
+const DITHER_FIELDS: Array[String] = ["palette", "cell_rows", "hue_weight"]
+## The most palette colours the dither pass takes (MAX_COLORS in style_pass.gdshader).
+const MAX_DITHER_COLORS: int = 16
 const TILE_FIELDS: Array[String] = ["ground", "canopy", "fill", "spacing", "edge", "canopy_height", "scatter", "detail"]
 ## Per generator: [required params, optional params]. Ranges are [min, max] in metres.
 const GENERATORS: Dictionary[String, Array] = {
@@ -71,6 +78,17 @@ class TileDress:
 		return not fill.is_empty()
 
 
+## The biome's dither look (Q5, WorldStyle).
+class Dither:
+	## sRGB, 2 to MAX_DITHER_COLORS colours.
+	var palette: PackedColorArray = PackedColorArray()
+	## Screen rows per dither cell row: 700 gives 1-pixel cells at 1080p, 2 at 1440p,
+	## 3 at 4K.
+	var cell_rows: float = 700.0
+	## How much more hue and chroma count than lightness when matching palette colours.
+	var hue_weight: float = 2.5
+
+
 class Result:
 	## Null when there are errors.
 	var kit: FeatureKit = null
@@ -81,6 +99,8 @@ var tile_set: String = ""
 var features: Dictionary[String, Feature] = {}
 ## Tile ID -> its dressing. Tiles without one keep their editor colour.
 var tiles: Dictionary[String, TileDress] = {}
+## The biome's look, or null to show the frame as rendered.
+var dither: Dither = null
 
 var _meshes: Dictionary[String, ArrayMesh] = {}
 
@@ -137,6 +157,8 @@ static func parse(kit_name: String, text: String, registry: TileRegistry = null)
 				kit.tiles[str(id)] = dress
 	else:
 		fail.call("\"tiles\" must be an object")
+	if data.has("dither"):
+		kit.dither = _read_dither(data.dither, fail)
 	if result.errors.is_empty():
 		result.kit = kit
 	return result
@@ -211,6 +233,43 @@ static func _read_feature(feature_name: String, data: Variant, fail: Callable) -
 				fail.call("%s: \"form\" must be one of %s" % [where, TreeGen.FORMS])
 				ok = false
 	return feature if ok else null
+
+
+static func _read_dither(data: Variant, fail: Callable) -> Dither:
+	if not data is Dictionary:
+		fail.call("\"dither\" isn't an object")
+		return null
+	var entry: Dictionary = data
+	var dither: Dither = Dither.new()
+	var ok: bool = true
+	for key: String in JsonCheck.unknown_keys(entry, DITHER_FIELDS):
+		fail.call("dither: unknown field \"%s\"" % key)
+		ok = false
+	var palette: Variant = entry.get("palette")
+	if palette is Array and (palette as Array).size() >= 2 and (palette as Array).size() <= MAX_DITHER_COLORS:
+		for value: Variant in palette:
+			if JsonCheck.is_color(value):
+				dither.palette.append(Color.html(value))
+			else:
+				fail.call("dither: palette colours must be \"#rrggbb\"")
+				ok = false
+				break
+	else:
+		fail.call("dither: \"palette\" must list 2 to %d colours" % MAX_DITHER_COLORS)
+		ok = false
+	if entry.has("cell_rows"):
+		if JsonCheck.is_number(entry.cell_rows) and float(entry.cell_rows) >= 100.0:
+			dither.cell_rows = float(entry.cell_rows)
+		else:
+			fail.call("dither: \"cell_rows\" must be at least 100")
+			ok = false
+	if entry.has("hue_weight"):
+		if JsonCheck.is_number(entry.hue_weight) and float(entry.hue_weight) > 0.0:
+			dither.hue_weight = float(entry.hue_weight)
+		else:
+			fail.call("dither: \"hue_weight\" must be above 0")
+			ok = false
+	return dither if ok else null
 
 
 static func _read_tile(id: String, data: Variant, kit: FeatureKit, fail: Callable) -> TileDress:

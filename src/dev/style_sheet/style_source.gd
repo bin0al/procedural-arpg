@@ -1,8 +1,8 @@
 extends ContactSheetSource
-## The style test (E8, Q5): each forest room, dressed by its feature kit, in each
-## candidate look (WorldStyle) from the game's camera angle and distance, with a figure
-## in its light pool by the forest's edge. Cell n shows look n % 3 of room n / 3 (rooms in name order). Room n / 3 is also
-## the dressing's seed, so each row is one scene three ways.
+## The game's look (Q5: dither, WorldStyle): each forest room, dressed by its feature
+## kit and dithered to its palette, from the game's camera angle and distance, with a
+## figure in its light pool by the forest's edge. Cell n shows room n (in name order),
+## dressed with seed n. `-- --no-dither` shows the frames as rendered.
 
 const ROOM_SET: String = "forest"
 const PITCH: float = 68.0
@@ -21,8 +21,7 @@ func build_cell(seed_value: int) -> Node:
 	var root: Node3D = Node3D.new()
 	if _rooms.is_empty() or _kit == null:
 		return root
-	var room: RoomDef = _rooms[(seed_value / WorldStyle.NAMES.size()) % _rooms.size()]
-	var look: WorldStyle.Look = (seed_value % WorldStyle.NAMES.size()) as WorldStyle.Look
+	var room: RoomDef = _rooms[seed_value % _rooms.size()]
 	var map: RegionMap = RegionMap.build(RoomPreview.layout_for(room), _tiles)
 	var environment: WorldEnvironment = WorldEnvironment.new()
 	environment.environment = Environment.new()
@@ -31,10 +30,14 @@ func build_cell(seed_value: int) -> Node:
 	sun.transform = Transform3D(Basis(Vector3(0.866, 0, -0.5), Vector3(-0.4096, 0.5736, -0.7094), Vector3(0.2868, 0.8192, 0.4967)), Vector3.ZERO)
 	root.add_child(sun)
 	var materials: WorldMaterials = WorldMaterials.new()
-	root.add_child(RegionView.build(map, _tiles, materials, _kit, seed_value / WorldStyle.NAMES.size()))
+	root.add_child(RegionView.build(map, _tiles, materials, _kit, seed_value))
 	var centre: Vector3 = _figure_spot(map)
 	var figure: MeshInstance3D = MeshInstance3D.new()
-	figure.mesh = CapsuleMesh.new()
+	var capsule: CapsuleMesh = CapsuleMesh.new()
+	var figure_material: StandardMaterial3D = StandardMaterial3D.new()
+	WorldStyle.exclude(figure_material)
+	capsule.material = figure_material
+	figure.mesh = capsule
 	figure.position = centre + Vector3(0.0, 0.9, 0.0)
 	root.add_child(figure)
 	var camera: Camera3D = Camera3D.new()
@@ -49,7 +52,7 @@ func build_cell(seed_value: int) -> Node:
 	root.add_child(style)
 	style.attach(camera)
 	style.add_light(figure)
-	style.apply(look)
+	style.use_dither(_kit.dither)
 	return root
 
 
@@ -57,11 +60,11 @@ func cell_title(seed_value: int) -> String:
 	_load()
 	if _rooms.is_empty():
 		return "no rooms"
-	return "%s: %s" % [WorldStyle.NAMES[seed_value % WorldStyle.NAMES.size()], _rooms[(seed_value / WorldStyle.NAMES.size()) % _rooms.size()].name]
+	return _rooms[seed_value % _rooms.size()].name
 
 
 func sheet_title() -> String:
-	return "Style test (E8): lit, dither, engraved"
+	return "Forest rooms in the game's look (Q5: dither)"
 
 
 ## The walkable spot nearest the room's middle that has a wall EDGE_GAP pixels west

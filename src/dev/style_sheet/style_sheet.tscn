@@ -15,6 +15,6 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_sheet")
 source = SubResource("Resource_source")
-count = 9
+count = 5
 columns = 3
 cell_size = Vector2i(560, 420)

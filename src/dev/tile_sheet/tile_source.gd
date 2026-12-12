@@ -6,8 +6,8 @@ extends ContactSheetSource
 ## plateau, and a slope up to that plateau. One player stands on the slope with aim
 ## lock on, aiming uphill; another stands in the long grass. Each seed gets four cells
 ## from the game's angle: the whole patch, then close-ups of the player on the slope,
-## the long grass and the pond. Cell n / 4 is the dressing's seed. Lit by WorldStyle, in the lit look unless
-## `-- --style=<name>` names another.
+## the long grass and the pond. Cell n / 4 is the dressing's seed. Lit and dithered by WorldStyle,
+## with the forest kit's palette; `-- --no-dither` shows the frame as rendered.
 
 const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
 const SIZE: Vector2i = Vector2i(56, 40)
@@ -63,7 +63,7 @@ func build_cell(seed_value: int) -> Node:
 	style.world = world
 	root.add_child(style)
 	style.attach(camera)
-	style.apply(WorldStyle.look_from_args(WorldStyle.Look.LIT))
+	style.use_dither(_kit.dither if _kit != null else null)
 	return root
 
 
