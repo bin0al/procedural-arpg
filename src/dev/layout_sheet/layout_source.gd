@@ -22,13 +22,17 @@ var _region: RegionDef
 var _rooms: Array[RoomDef] = []
 var _tiles: TileRegistry
 var _last: Layout
+## From `-- --modifier=type,key=value,...` (Q29), for comparing a steered sheet with a plain one.
+var _modifiers: GenModifiers
 
 
 func build_cell(seed_value: int) -> Node:
 	_load()
 	if _region == null:
 		return _message("no region: %s" % region_path)
-	_last = LayoutGenerator.generate(_region, _rooms, seed_value)
+	if _modifiers == null:
+		return _message("bad --modifier")
+	_last = LayoutGenerator.generate(_region, _rooms, seed_value, _modifiers)
 	if not _last.ok:
 		return _message("\n".join(_last.errors))
 	return image_cell(render(_last, _tiles))
@@ -37,11 +41,18 @@ func build_cell(seed_value: int) -> Node:
 func cell_title(seed_value: int) -> String:
 	if _last == null or _last.seed_value != seed_value:
 		return "seed %d" % seed_value
-	return "seed %d: %d rooms, %d corridors, %d open%s" % [seed_value, _last.placements.size(), _last.corridors.size(), _last.open_connectors().size(), "" if _last.attempts <= 1 else ", attempt %d" % _last.attempts]
+	var tagged: int = 0
+	for placed: Layout.Placement in _last.placements:
+		if _modifiers.room_weight(placed.oriented.room) != 1.0:
+			tagged += 1
+	var steered: String = "" if _modifiers.is_empty() else ", %d modified" % tagged
+	return "seed %d: %d rooms, %d corridors, %d open%s%s" % [seed_value, _last.placements.size(), _last.corridors.size(), _last.open_connectors().size(), steered, "" if _last.attempts <= 1 else ", attempt %d" % _last.attempts]
 
 
 func sheet_title() -> String:
-	return "layout: %s" % region_path.get_file().get_basename()
+	_load()
+	var steered: String = "" if _modifiers == null or _modifiers.is_empty() else " " + _modifiers.describe()
+	return "layout: %s%s" % [region_path.get_file().get_basename(), steered]
 
 
 static func render(layout: Layout, tiles: TileRegistry) -> Image:
@@ -93,6 +104,10 @@ func _load() -> void:
 		if result.room != null:
 			_rooms.append(result.room)
 	_region = RegionDef.load_file(region_path).region
+	var parsed: GenModifiers.Result = GenModifiers.from_args(OS.get_cmdline_user_args())
+	_modifiers = parsed.modifiers
+	if _modifiers == null:
+		push_error("Modifiers: %s" % "; ".join(parsed.errors))
 
 
 static func _message(text: String) -> Control:

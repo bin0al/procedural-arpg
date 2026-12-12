@@ -62,6 +62,9 @@ class Corridor:
 
 var region: RegionDef
 var seed_value: int = 0
+## The modifiers it was generated with (Q29). With the seed, they rebuild it exactly, so
+## saves keep them rather than recomputing them from whoever is in the session.
+var modifiers: GenModifiers = GenModifiers.new()
 var placements: Array[Placement] = []
 var links: Array[Link] = []
 var corridors: Array[Corridor] = []
@@ -122,6 +125,8 @@ func tile_at(at: Vector2i) -> String:
 func describe() -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	lines.append("%s seed %d: %s after %d attempts" % [region.name if region else "?", seed_value, "ok" if ok else "failed", attempts])
+	if not modifiers.is_empty():
+		lines.append("modifiers " + modifiers.describe())
 	for i: int in placements.size():
 		var placed: Placement = placements[i]
 		lines.append("%d %s t%d%s at %d,%d h%d %s from %d" % [i, placed.oriented.room.id(), placed.oriented.turns, " m" if placed.oriented.mirror else "", placed.offset.x, placed.offset.y, placed.height, placed.role, placed.parent])

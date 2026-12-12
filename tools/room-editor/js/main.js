@@ -983,6 +983,8 @@ function renderProps() {
       edit(() => (room.exit = value), { pixels: false });
     } })),
     tagBox('Checkpoint', 'Players respawn here', 'checkpoint', false),
+    tagBox('Treasure', 'A small reward room with little combat; modifiers can make these likelier (Q29)', 'treasure', false),
+    tagBox('Lair', 'Guarantees rare enemies; modifiers can make these likelier (Q29)', 'lair', false),
     tagBox('Layout may turn it', 'Quarter turns during generation (off: the no_rotate tag, Q23)', 'no_rotate', true),
     tagBox('Layout may mirror it east–west', 'Swap east and west during generation (off: the no_mirror_ew tag, Q23)', 'no_mirror_ew', true),
     tagBox('Layout may mirror it north–south', 'Swap north and south during generation (off: the no_mirror_ns tag, Q23)', 'no_mirror_ns', true),

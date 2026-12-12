@@ -3,8 +3,9 @@ extends Node3D
 ## prototype spirits waiting at its spawn points, and the party arriving at the Village
 ## A exit. Press Start on a controller, or Enter on the keyboard, to join; up to four
 ## local players. `-- --arena` plays the E1 arena instead: an open floor with a few pillars.
-## `-- --region-seed=N` picks another layout (every machine in a session must use the
-## same one until joining sends it, E13).
+## `-- --region-seed=N` picks another layout, and `-- --modifier=room_tag_weight,tag=lair,factor=4`
+## (repeatable) steers it (Q29); every machine in a session must use the same ones
+## until joining sends them, E13.
 ##
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
 ## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
@@ -62,6 +63,8 @@ var _classes: Array[PlayerClassDef] = [
 var _arena_pool: Dictionary[String, int] = {"thoughtful_soul": 60, "furious_soul": 35, "stoic_soul": 5}
 ## The region being played, or null in the E1 arena.
 var _region: RegionDef = null
+## The modifiers the region was generated with (Q29).
+var _modifiers: GenModifiers = GenModifiers.new()
 
 var _router: LocalInputRouter
 var _session: GameSession
@@ -305,7 +308,7 @@ func _spawn_groups() -> void:
 	var index: int = 0
 	if _map != null:
 		var spawn_seed: int = Seeds.derive(Seeds.derive_named(region_seed, "region.spawns"), _wave)
-		for member: SpawnPlan.Member in SpawnPlan.plan(_map, _region, spawn_seed):
+		for member: SpawnPlan.Member in SpawnPlan.plan(_map, _region, spawn_seed, _modifiers):
 			_spawn_enemy(member.enemy_id, member.position, index)
 			index += 1
 		return
@@ -380,7 +383,23 @@ func _on_exploded(center: Vector3, radius: float) -> void:
 	tween.tween_callback(blast.queue_free)
 
 
-## Generates the region (the same on every machine for one seed) and builds it.
+## The modifiers steering this region's generation (Q29): the world's, plus those each
+## character in the session carries. Until there are world saves (E12), the world's
+## come from `-- --modifier=type,key=value,...` (GenModifiers.from_args), and no
+## character carries any yet. Region travel (E13) gathers them when a region is made and
+## sends them to joining machines with the seed.
+func _generation_modifiers() -> GenModifiers:
+	var world: GenModifiers.Result = GenModifiers.from_args(OS.get_cmdline_user_args())
+	if world.modifiers == null:
+		push_error("Modifiers: %s" % "; ".join(world.errors))
+		return GenModifiers.new()
+	var sets: Array[GenModifiers] = [world.modifiers]
+	# Then each present character's carried modifiers, once characters exist (E12).
+	return GenModifiers.combine(sets)
+
+
+## Generates the region (the same on every machine for one seed and set of modifiers)
+## and builds it.
 func _build_region() -> void:
 	var started: int = Time.get_ticks_msec()
 	var tiles: TileRegistry = TileRegistry.load_dir()
@@ -396,9 +415,12 @@ func _build_region() -> void:
 		if arg.begins_with("--region-seed="):
 			region_seed = int(arg.trim_prefix("--region-seed="))
 	_region = loaded.region
-	var layout: Layout = LayoutGenerator.generate(loaded.region, rooms, region_seed)
+	_modifiers = _generation_modifiers()
+	var layout: Layout = LayoutGenerator.generate(loaded.region, rooms, region_seed, _modifiers)
 	if not layout.ok:
 		push_warning("Region %s seed %d: %s" % [region_path, region_seed, "; ".join(layout.errors)])
+	if not _modifiers.is_empty():
+		print("Region modifiers: %s" % _modifiers.describe())
 	_map = RegionMap.build(layout, tiles)
 	_world.terrain = _map
 	var fade: WallFade = WallFade.new()

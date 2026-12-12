@@ -22,4 +22,4 @@ Character and world saves.
 
 ## Open questions
 
-- Q4: which of quest progress, fast-travel unlocks, generation modifiers and saved designs belong to the character and which to the world.
+- Q4: which of quest progress, fast-travel unlocks and saved designs belong to the character and which to the world. Generation modifiers are settled (Q29): the world saves its own, characters save those their gear and skills carry, and each region keeps the set it was generated with beside its seed.

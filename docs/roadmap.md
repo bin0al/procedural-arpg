@@ -17,7 +17,7 @@ M1 is reached when all of this works, with capsules, placeholder rooms and place
 - [ ] Enemies drop generated gear. Players pick it up, equip it, and see it on their character. Gear can be inspected up close.
 - [ ] Players gain XP and levels.
 - [ ] Players travel between two regions through a load screen, together.
-- [ ] One test modifier changes generation end to end.
+- [x] One test modifier changes generation end to end.
 - [ ] Characters and worlds save and load separately; a character can join a different world.
 - [ ] Basic sounds play for hits, footsteps and UI.
 - [ ] Every menu needed for the above is navigable by gamepad.
@@ -57,7 +57,7 @@ flowchart TD
   E11["E11 Loot and inventory"]:::eng
   E12["E12 Saves"]:::eng
   E13["E13 Regions and travel"]:::eng
-  E14["E14 Modifier hook"]:::eng
+  E14["E14 Modifier hook ✓"]:::done
   E15["E15 Basic audio"]:::eng
   E16["E16 UI shell"]:::eng
   E17["E17 XP and levels"]:::eng
@@ -189,7 +189,7 @@ Done:
 | E11 | Loot and inventory: drops, pickup, equip, transfers that fail toward duplication | |
 | E12 | Saves: character and world saves (seeds + modifiers + deltas) | |
 | E13 | Regions and travel: load screens, exit zones, moving the party between regions | |
-| E14 | Modifier hook: one test modifier end to end through generation | |
+| E14 | Modifier hook: one test modifier end to end through generation | Done (2026-12-11). Modifiers belong to the world, and characters can carry some (Q29). Typed records with neutral-default hooks (`GenModifier`, `GenModifiers`, `src/mapgen/modifiers/`); the first kind, `room_tag_weight`, multiplies the weight of rooms with a tag (new room tags `treasure` and `lair`, also in the room editor) in side branches. Layouts record their modifiers; canonical order makes the set the same whoever hosts. Golden-tested; the main scene and layout sheet take `-- --modifier=room_tag_weight,tag=lair,factor=4`. Carrying modifiers on characters and saving them waits for E12, sending them to joining machines for E13 ([world-shaping.md](systems/world-shaping.md#modifiers-e14)). |
 | E15 | Basic audio: layered samples with randomised pitch and variant | |
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | |
 | E17 | XP and levels | |

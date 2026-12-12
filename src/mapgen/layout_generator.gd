@@ -17,6 +17,9 @@ extends RefCounted
 ## same key as an open connector and faces it; the two overlay into one seam. Rooms may
 ## not overlap anywhere else, and stay inside the region. Heights are relative (each
 ## connector is level): a joined room is raised or lowered so the seam meets level.
+##
+## Modifiers (Q29, GenModifiers) scale room weights where rooms are picked by weight:
+## side branches. Critical paths choose by distance and ignore them for now.
 
 const ATTEMPTS: int = 8
 ## Rooms tried while growing one critical path, before the attempt gives up.
@@ -53,20 +56,23 @@ var _layout: Layout
 var _counts: Dictionary[String, int] = {}
 var _used: Dictionary[int, bool] = {}
 var _rng: RandomNumberGenerator
+var _modifiers: GenModifiers = GenModifiers.new()
 var _budget: int = 0
 ## Metres: JITTER times the average room size.
 var _jitter: float = 0.0
 
 
 ## `rooms` may hold every loaded room: only those of the region's set are used.
-## `modifiers` is the extension point for anything that steers generation (E14); none
-## exist yet.
-static func generate(region: RegionDef, rooms: Array[RoomDef], seed_value: int, _modifiers: Array = []) -> Layout:
-	return LayoutGenerator.new()._run(region, rooms, seed_value)
+## `modifiers` (null for none) is the single extension point for anything that steers
+## generation (Q29); the layout records them.
+static func generate(region: RegionDef, rooms: Array[RoomDef], seed_value: int, modifiers: GenModifiers = null) -> Layout:
+	return LayoutGenerator.new()._run(region, rooms, seed_value, modifiers)
 
 
-func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int) -> Layout:
+func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int, modifiers: GenModifiers) -> Layout:
 	_region = region
+	if modifiers != null:
+		_modifiers = modifiers
 	var set_rooms: Array[RoomDef] = []
 	for room: RoomDef in rooms:
 		if room.set_name == region.room_set:
@@ -94,6 +100,7 @@ func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int) -> Layout:
 	var failed: Layout = Layout.new()
 	failed.region = region
 	failed.seed_value = seed_value
+	failed.modifiers = _modifiers
 	for exit: RegionDef.Exit in region.exits:
 		if not _exit_rooms.has(exit.destination):
 			failed.errors.append("no room in set \"%s\" is the exit to \"%s\"" % [region.room_set, exit.destination])
@@ -106,6 +113,7 @@ func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int) -> Layout:
 		_layout = Layout.new()
 		_layout.region = region
 		_layout.seed_value = seed_value
+		_layout.modifiers = _modifiers
 		_counts.clear()
 		_used.clear()
 		var attempt_seed: int = Seeds.derive(layout_seed, attempt)
@@ -241,16 +249,20 @@ func _grow_branches() -> void:
 					fitting.append(candidate)
 			if fitting.is_empty():
 				break
-			var placed: int = _place(_pick_weighted(fitting, _layout.placements[tip.x].oriented.room), "branch", tip)
+			var picked: Candidate = _pick_weighted(fitting, _layout.placements[tip.x].oriented.room)
+			if picked == null:
+				break
+			var placed: int = _place(picked, "branch", tip)
 			var next: Array[Vector2i] = _open_of(placed)
 			if next.is_empty():
 				break
 			tip = next[_rng.randi_range(0, next.size() - 1)]
 
 
-## Picks a room by weight (lowered for a repeat of `parent`) among those with a fitting candidate, then one of that room's
-## candidates evenly, so a room's weight doesn't grow with its connectors and
-## orientations.
+## Picks a room by weight (scaled by modifiers, lowered for a repeat of `parent`) among
+## those with a fitting candidate, then one of that room's candidates evenly, so a
+## room's weight doesn't grow with its connectors and orientations. Null when no
+## fitting room has any weight.
 func _pick_weighted(candidates: Array[Candidate], parent: RoomDef) -> Candidate:
 	var by_room: Dictionary[String, Array] = {}
 	for candidate: Candidate in candidates:
@@ -258,21 +270,27 @@ func _pick_weighted(candidates: Array[Candidate], parent: RoomDef) -> Candidate:
 		if not by_room.has(id):
 			by_room[id] = []
 		by_room[id].append(candidate)
+	var weights: Dictionary[String, float] = {}
 	var total: float = 0.0
 	for id: String in by_room:
-		total += _weight((by_room[id][0] as Candidate).oriented.room, parent)
+		var weight: float = _weight((by_room[id][0] as Candidate).oriented.room, parent)
+		if weight > 0.0:
+			weights[id] = weight
+			total += weight
+	if weights.is_empty():
+		return null
 	var roll: float = _rng.randf() * total
-	var chosen: Array = by_room.values()[by_room.size() - 1]
-	for id: String in by_room:
-		roll -= _weight((by_room[id][0] as Candidate).oriented.room, parent)
+	var chosen: Array = by_room[weights.keys()[weights.size() - 1]]
+	for id: String in weights:
+		roll -= weights[id]
 		if roll < 0.0:
 			chosen = by_room[id]
 			break
 	return chosen[_rng.randi_range(0, chosen.size() - 1)]
 
 
-static func _weight(room: RoomDef, parent: RoomDef) -> float:
-	return room.weight * (REPEAT_WEIGHT if room == parent else 1.0)
+func _weight(room: RoomDef, parent: RoomDef) -> float:
+	return room.weight * _modifiers.room_weight(room) * (REPEAT_WEIGHT if room == parent else 1.0)
 
 
 # ---------------------------------------------------------------- placing

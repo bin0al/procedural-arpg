@@ -9,7 +9,8 @@ const ROOT: String = "res://content/rooms"
 const FORMAT_VERSION: int = 1
 const FIELDS: Array[String] = ["format_version", "palette", "weight", "max_count", "exit", "tags", "markers"]
 const PALETTE_FIELDS: Array[String] = ["tile", "connector"]
-const TAGS: Array[String] = ["checkpoint", "no_rotate", "no_mirror_ew", "no_mirror_ns"]
+## `treasure` and `lair` describe content, for modifiers to weight (Q29).
+const TAGS: Array[String] = ["checkpoint", "no_rotate", "no_mirror_ew", "no_mirror_ns", "treasure", "lair"]
 const MARKER_FIELDS: Dictionary[String, Array] = {
 	"spawn_group": ["type", "at", "radius"],
 	"chest": ["type", "at", "facing"],

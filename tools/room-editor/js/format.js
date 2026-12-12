@@ -8,7 +8,7 @@ export const MARKER_TYPES = {
   chest: { label: 'Chest', fields: ['type', 'at', 'facing'] },
 };
 export const FACINGS = ['n', 'e', 's', 'w'];
-export const TAGS = ['checkpoint', 'no_rotate', 'no_mirror_ew', 'no_mirror_ns'];
+export const TAGS = ['checkpoint', 'no_rotate', 'no_mirror_ew', 'no_mirror_ns', 'treasure', 'lair'];
 export const DEFAULT_RADIUS = 6;
 const KNOWN_FIELDS = ['format_version', 'palette', 'weight', 'max_count', 'exit', 'tags', 'markers'];
 

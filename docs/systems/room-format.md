@@ -113,7 +113,7 @@ The room editor doesn't paint heights yet: it leaves the file alone, and its val
 | `weight` | no | Number above 0, default 1. Relative chance of picking this room among the rooms that fit. |
 | `max_count` | no | Integer, at least 1. The most copies of this room in one region. No limit by default. |
 | `exit` | no | Destination ID, such as `"town_a"`. Makes this an exit room: the region definition maps each destination to an exit zone, and the room is placed only there. |
-| `tags` | no | v1 knows four tags: `"checkpoint"` (a safe room for changing loadouts; see world.md); and `"no_rotate"`, `"no_mirror_ew"` and `"no_mirror_ns"`, which stop layout from turning the room, mirroring it east–west, or mirroring it north–south (Q23; all are allowed by default). |
+| `tags` | no | v1 knows six tags: `"checkpoint"` (a safe room for changing loadouts; see world.md); `"no_rotate"`, `"no_mirror_ew"` and `"no_mirror_ns"`, which stop layout from turning the room, mirroring it east–west, or mirroring it north–south (Q23; all are allowed by default); and `"treasure"` (a small reward room with little combat) and `"lair"` (guarantees rare enemies), which describe content for modifiers to weight (Q29). |
 | `markers` | no | List of markers, below. |
 
 ### Markers

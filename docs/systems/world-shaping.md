@@ -4,7 +4,7 @@ Players gain growing influence over how the world generates, from early ways to 
 
 ## Dependencies
 
-- Needs: E14 (modifier hook), D7 (generation influence v1).
+- Needs: E14 (modifier hook, done 2026-12-11), D7 (generation influence v1).
 - Unlocks: the world-shaping branch after M1.
 
 ## Design
@@ -30,9 +30,20 @@ Players gain growing influence over how the world generates, from early ways to 
 ## Technical
 
 - Every source of influence feeds the generator's single **modifier** system. No special-case generator parameters. *Settled.*
-- Whether modifiers and saved designs belong to the character or the world is Q4.
+- Modifiers belong to the world, and characters can carry some (Q29). Whether saved designs belong to the character or the world is Q4.
+
+### Modifiers (E14)
+
+- **Ownership (Q29):** most modifiers come from the world (town NPCs, world progress) and are saved with it. Characters can carry them through gear and skills (a Ranger exploration skill that makes lairs likelier). A carried modifier applies to every region generated while its character is in the session, whoever hosts. *Settled.*
+- **Records:** a modifier is a typed record, JSON-ready (`{"type": "room_tag_weight", "tag": "lair", "factor": 3}`), in `src/mapgen/modifiers/`. `GenModifier` is the base class; each hook it offers defaults to "no change". `GenModifiers` holds the set for one generation, parses records (`parse`, and `from_args` for `--modifier=type,key=value,...` on the command line) and answers each hook by combining its modifiers' answers. *Settled* (Q29).
+- **`room_tag_weight`**, the first kind: multiplies the weight of rooms with one tag (room-format.md's `tags`; `treasure` and `lair` exist for it). A factor below 1 makes them rarer, 0 rules them out. Layout applies it where it picks rooms by weight: side branches.
+- **Adding a kind:** subclass `GenModifier`, implement `_parse` and `to_data`, and add its type to `GenModifiers.make()`. A kind that needs a new hook (a weight by connector facing, which needs the room's orientation; a weight by spawn count; a spawn hook in `SpawnPlan`, which already takes the set) adds the hook to `GenModifier` with a neutral default and to `GenModifiers` with its combining rule, then calls it from the generator. Existing kinds and saves stay untouched.
+- **Combining:** `GenModifiers.combine` merges the world's set and each present character's into one, keeping duplicates; weights multiply. The set is kept in canonical order (by each record's data), so it, and its floating-point products, are the same whoever hosts and whoever joined first. Whether one modifier carried by several players should stack is an open detail of Q29; for now it does.
+- **Determinism and saves:** a `Layout` records the set it was generated with. With the seed it rebuilds the region exactly, so a world save keeps each region's seed and set (E12) rather than recomputing the set from whoever is in the session later, and joining machines receive both (E13).
+- **Until E12 and E13:** the main scene takes world modifiers from `-- --modifier=...` and no character carries any yet; every machine in a session must be started with the same ones, as with `--region-seed`. The layout contact sheet takes the same argument and counts the rooms each layout's modifiers touched.
 
 ## Open questions
 
-- Q4: ownership of modifiers and saved designs.
+- Q4: ownership of saved designs.
+- Q29's open details: stacking of one modifier carried by several players; whether tag weights also steer critical paths.
 - Q12: regeneration rhythm (steering mechanics depend on it).

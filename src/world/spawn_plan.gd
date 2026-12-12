@@ -18,8 +18,9 @@ class Member:
 	var group: int = 0
 
 
-## Every member of every group, group by group.
-static func plan(map: RegionMap, region: RegionDef, seed_value: int, _modifiers: Array = []) -> Array[Member]:
+## Every member of every group, group by group. `_modifiers` (Q29) is the hook point for
+## modifiers that steer spawns; no kind does yet (GenModifier gains a hook when one does).
+static func plan(map: RegionMap, region: RegionDef, seed_value: int, _modifiers: GenModifiers = null) -> Array[Member]:
 	var members: Array[Member] = []
 	if region.mob_pool.is_empty():
 		return members
