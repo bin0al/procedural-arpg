@@ -39,6 +39,13 @@ static func derive_named(base_seed: int, stream_name: String) -> int:
 	return _hash63(bytes)
 
 
+## A cheap seed for cell `salt` (a pixel, say) of `base_seed`, for loops over thousands
+## of cells where derive() would be too slow. 32 bits, well mixed, platform-independent;
+## use derive() for anything else. `salt` must be in [0, 2^32).
+static func mix(base_seed: int, salt: int) -> int:
+	return _fmix32((base_seed ^ (base_seed >> 32) ^ _mul32(salt, 0x9E3779B1)) & MASK32)
+
+
 static func make_rng(rng_seed: int) -> RandomNumberGenerator:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = rng_seed

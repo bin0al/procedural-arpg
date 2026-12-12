@@ -63,7 +63,7 @@ The file-level details (fields, markers, validator errors) are in [room-format.m
 - **Sidecar contents:** palette; room tags (exit destination, checkpoint, boss, …), weight and count limits; markers (spawn groups, chests); hand-placed props and NPCs; trigger areas; encounters that group them; scatter areas with rules (density, prop pool). Positions are room pixels. Prop footprints come from the prop's definition, and the validator checks them against terrain. Sidecars carry a `format_version`.
 - **Loader and validator:** the loader takes bytes (PNG + JSON), not `res://` paths, so repo rooms, the editor's preview and any later custom rooms (Q20) share one path. The GDScript validator is authoritative: CI runs it over `content/rooms/`, the game runs it before using a room, and the editor preview reports its results. Godot packs only imported textures into exports, not the source PNG, so room PNGs must be exported as raw files (a "Keep File" import, or an export include filter for `content/rooms/`).
 - **Authoring:** the room editor (Q18, E18). Until it exists, any paint program plus a hand-written sidecar works.
-- **Filling the void:** after layout, realization fills transparent space with the nearest wall tile (an exact integer distance transform, as in `PixelSdf`), so a forest region sits inside thick forest.
+- **Filling the void:** after layout, realization fills transparent space with the nearest wall tile (not walkable, blocks sight; never a low tile such as water) (an exact integer distance transform, as in `PixelSdf`), so a forest region sits inside thick forest.
 
 ### Layout
 

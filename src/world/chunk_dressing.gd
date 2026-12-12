@@ -10,6 +10,10 @@ extends RefCounted
 ## understory, and canopy trees on a sparser grid (CANOPY_SPREAD) rise through it, so
 ## the far forest reads as treetops at about a third of the trees a full fill would
 ## take. Its `edge` features (boulders) scatter within EDGE_BAND of the floor.
+##
+## A walkable tile's `scatter` features (grass, flowers, pebbles) stand at random points
+## of its pixels, on the floor's surface, at the kit's density. Each pixel draws from its
+## own seed (Seeds.mix), so changing one pixel never moves the plants on another.
 
 ## Fill features stand between NEAREST and TREE_BAND metres from walkable floor.
 const NEAREST: float = 0.8
@@ -41,6 +45,8 @@ class Placement:
 	var shade: float = 1.0
 	## A canopy tree, standing beyond TREE_BAND.
 	var canopy: bool = false
+	## Scattered over walkable floor.
+	var scatter: bool = false
 
 
 ## The chunk's first pixel and its size in pixels.
@@ -89,6 +95,7 @@ static func build(map: RegionMap, kit: FeatureKit, region_seed: int, chunk: Vect
 	# Its own stream, so canopy trees never shift the fill or edge features.
 	var canopy_rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive(Seeds.derive_named(region_seed, "world.canopy"), chunk.y * 65536 + chunk.x))
 	out._place_fill(map, kit, dresses, field, ox, oy, w, canopy_rng, true)
+	out._place_scatter(map, kit, dresses, Seeds.derive_named(region_seed, "world.scatter"))
 	return out
 
 
@@ -110,7 +117,7 @@ func metres(i: int, j: int) -> float:
 func to_bytes() -> PackedByteArray:
 	var out: PackedByteArray = distance.to_byte_array()
 	for p: Placement in placements:
-		out.append_array(("%s/%d%s" % [p.feature, p.variant, "c" if p.canopy else ""]).to_utf8_buffer())
+		out.append_array(("%s/%d%s%s" % [p.feature, p.variant, "c" if p.canopy else "", "s" if p.scatter else ""]).to_utf8_buffer())
 		out.append_array(PackedInt32Array([roundi(p.position.x * 1024.0), roundi(p.position.y * 1024.0), roundi(p.position.z * 1024.0), roundi(p.yaw * 1024.0), roundi(p.scale * 1024.0), roundi(p.shade * 1024.0)]).to_byte_array())
 	return out
 
@@ -211,6 +218,37 @@ func _place_edge(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.Tile
 				var at: Vector2 = Vector2(pixel) + Vector2(rng.randf(), rng.randf())
 				var variant: int = rng.randi() % kit.features[feature].variants
 				_add(feature, variant, Vector3(at.x, map.height_at(pixel) * RoomDef.HEIGHT_STEP, at.y), rng.randf() * TAU, rng.randf_range(0.7, 1.3), rng.randf_range(0.85, 1.12))
+
+
+## Scatter features over walkable pixels whose tile has them: per feature, the whole
+## part of its density per pixel, plus one more by chance for the fraction.
+func _place_scatter(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.TileDress], scatter_seed: int) -> void:
+	var names_by_code: Dictionary[int, Array] = {}
+	for code: int in range(1, dresses.size()):
+		var dress: FeatureKit.TileDress = dresses[code]
+		if dress != null and not dress.scatter.is_empty() and map.walkable_codes[code] == 1:
+			var names: Array[String] = dress.scatter.keys()
+			names.sort()
+			names_by_code[code] = names
+	if names_by_code.is_empty():
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	for j: int in size.y:
+		for i: int in size.x:
+			var pixel: Vector2i = origin + Vector2i(i, j)
+			var code: int = map.code_at(pixel)
+			if not names_by_code.has(code):
+				continue
+			var dress: FeatureKit.TileDress = dresses[code]
+			rng.seed = Seeds.mix(scatter_seed, pixel.y * 65536 + pixel.x)
+			for feature: String in names_by_code[code]:
+				var density: float = dress.scatter[feature]
+				var count: int = floori(density) + (1 if rng.randf() < density - floorf(density) else 0)
+				for k: int in count:
+					var at: Vector2 = Vector2(pixel) + Vector2(rng.randf(), rng.randf())
+					var variant: int = rng.randi() % kit.features[feature].variants
+					_add(feature, variant, Vector3(at.x, map.ground_height(at.x, at.y), at.y), rng.randf() * TAU, rng.randf_range(0.8, 1.2), rng.randf_range(0.85, 1.12))
+					placements[-1].scatter = true
 
 
 func _add(feature: String, variant: int, position: Vector3, yaw: float, scale: float, shade: float) -> void:

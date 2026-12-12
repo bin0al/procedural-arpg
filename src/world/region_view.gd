@@ -13,9 +13,20 @@ extends Node3D
 ## - Tiles the kit fills (a dense forest) are no blocks: features stand on a forest floor
 ##   near walkable ground (ChunkDressing), under a canopy roof farther in, and invisible
 ##   walls keep fighters out. Features are MultiMesh instances, one per chunk and variant.
+## - Ground details: with a kit, floor vertices carry how much of each `detail` (grass,
+##   pebbles) they have in UV, blended at corners like the colours; the floor material
+##   draws them. Kit `scatter` features stand on walkable floor (ChunkDressing).
+## - Low tiles (RegionMap.low_codes: water) sink RegionMap.LOW_DROP below their floor.
+##   Floor around them dips just under that surface (RegionMap.corner_heights) and the
+##   surface carries on under those shore pixels, so the waterline runs diagonally across
+##   them instead of in steps; where the ground can't dip (a ledge, a forest) a bank
+##   drops to the surface. Water tiles (registry material "water") get the water
+##   material, with UV.x marking the shore; other low tiles the floor's.
 ## - Collision (Fighter.LAYER_WORLD): one-sided faces. Wall sides block; a ledge blocks
 ##   from below only, so it can be dropped off but not climbed. Floor that ends at
-##   nothing (the region's edge) gets an invisible wall.
+##   nothing (the region's edge) gets an invisible wall. Low tiles are fenced by
+##   barriers on Fighter.LAYER_BARRIER instead, which stop fighters but not sight, aim
+##   or projectiles.
 
 const WALL_HEIGHT: float = 4.0
 ## Wall sides are darker than their tops.
@@ -27,6 +38,9 @@ var materials: WorldMaterials
 ## Null for plain blocks and editor colours.
 var kit: FeatureKit
 var region_seed: int = 0
+## Per tile code: its ground detail weights (x grass, y pebbles), and 1 for water.
+var _details: PackedVector2Array = PackedVector2Array([Vector2.ZERO])
+var _water_codes: PackedByteArray = PackedByteArray([0])
 ## Every walkable floor triangle (skirts included, the forest floor not), for baking
 ## navigation (RegionNavigation).
 var nav_source: NavigationMeshSourceGeometryData3D = NavigationMeshSourceGeometryData3D.new()
@@ -36,6 +50,7 @@ class Surface:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
+	var uvs: PackedVector2Array = PackedVector2Array()
 	var indices: PackedInt32Array = PackedInt32Array()
 
 
@@ -46,15 +61,30 @@ class Surface:
 		vertices.append_array(PackedVector3Array([a, b, c, d]))
 		normals.append_array(PackedVector3Array([normal, normal, normal, normal]))
 		colors.append_array(PackedColorArray([color, color, color, color]))
+		uvs.append_array(PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]))
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 
 
-	## Like quad, with a colour per corner.
-	func blended_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, corner_colors: PackedColorArray) -> void:
+	## Like quad, with a colour per corner, and optionally a UV per corner.
+	func blended_quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, corner_colors: PackedColorArray, corner_uvs: PackedVector2Array = PackedVector2Array()) -> void:
 		quad(a, b, c, d, Color.WHITE)
 		var base: int = colors.size() - 4
 		for k: int in 4:
 			colors[base + k] = corner_colors[k]
+		if not corner_uvs.is_empty():
+			for k: int in 4:
+				uvs[base + k] = corner_uvs[k]
+
+
+	## Appends another surface's triangles.
+	func append(other: Surface) -> void:
+		var base: int = vertices.size()
+		vertices.append_array(other.vertices)
+		normals.append_array(other.normals)
+		colors.append_array(other.colors)
+		uvs.append_array(other.uvs)
+		for index: int in other.indices:
+			indices.append(base + index)
 
 
 	## The triangles as a flat list of corners.
@@ -72,6 +102,7 @@ class Surface:
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		arrays[Mesh.ARRAY_INDEX] = indices
 		var out: ArrayMesh = ArrayMesh.new()
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -97,6 +128,9 @@ static func build(region_map: RegionMap, tiles: TileRegistry, world_materials: W
 	for code: int in range(1, dresses.size()):
 		var id: String = region_map.tile_ids[code - 1]
 		colors.append(dresses[code].ground if dresses[code] != null else (tiles.get_tile(id).color if tiles.has(id) else Color.MAGENTA))
+		var detail: String = dresses[code].detail if dresses[code] != null else ""
+		view._details.append(Vector2(1.0 if detail == "grass" else 0.0, 1.0 if detail == "pebbles" else 0.0))
+		view._water_codes.append(1 if region_map.is_low_code(code) and tiles.has(id) and tiles.get_tile(id).material == "water" else 0)
 	for cy: int in region_map.chunks.y:
 		for cx: int in region_map.chunks.x:
 			if region_map.is_active_chunk(Vector2i(cx, cy)):
@@ -113,13 +147,17 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 	var grid: ChunkGrid = ChunkGrid.new(map, chunk)
 	var ground: Surface = Surface.new()
 	var walls: Surface = Surface.new()
+	# Low tiles' surfaces and banks, kept off the navigation mesh.
+	var sunken: Surface = Surface.new()
+	var water: Surface = Surface.new()
 	var faces: PackedVector3Array = PackedVector3Array()
+	var barriers: PackedVector3Array = PackedVector3Array()
 	var merged: PackedByteArray = PackedByteArray()
 	merged.resize(grid.w * grid.h)
 	var w: int = grid.w
 	var dressing: ChunkDressing = ChunkDressing.build(map, kit, region_seed, chunk) if kit != null else null
 	if dressing != null:
-		grid.blend(colors)
+		grid.blend(colors, _details)
 	# Canopy roof and forest floor pixels, with their heights in steps; the rest count
 	# as merged.
 	var roof_merged: PackedByteArray = PackedByteArray()
@@ -139,6 +177,15 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 			if grid.walk[p] == 1:
 				_floor(grid, i, j, x, z, colors[code], ground, faces)
 				_edges(grid, p, x, z, faces)
+				var shore: Array = grid.shore_water(i, j)
+				if shore[0] != 0:
+					var level: float = shore[1]
+					var surface: Surface = water if _water_codes[shore[0]] == 1 else sunken
+					var tint: Color = colors[shore[0]]
+					surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), PackedColorArray([tint, tint, tint, tint]), PackedVector2Array([Vector2.RIGHT, Vector2.RIGHT, Vector2.RIGHT, Vector2.RIGHT]))
+				continue
+			if grid.low[p] == 1:
+				_low(grid, p, x, z, colors, dresses, water if _water_codes[code] == 1 else sunken, sunken, barriers)
 				continue
 			if dressing != null and dresses[code] != null and dresses[code].fills():
 				var away: float = dressing.metres(i - ChunkGrid.BORDER, j - ChunkGrid.BORDER)
@@ -157,7 +204,7 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 			for side: int in 4:
 				var n: int = p + [1, -1, -w, w][side]
 				var next_code: int = grid.codes[n]
-				if next_code == 0 or (grid.walk[n] == 0 and grid.tops[n] >= top):
+				if next_code == 0 or (grid.walk[n] == 0 and grid.low[n] == 0 and grid.tops[n] >= top):
 					continue
 				var left: Vector2 = [Vector2(x + 1, z + 1), Vector2(x, z), Vector2(x + 1, z), Vector2(x, z + 1)][side]
 				var right: Vector2 = [Vector2(x + 1, z), Vector2(x, z + 1), Vector2(x, z), Vector2(x + 1, z + 1)][side]
@@ -166,6 +213,9 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 					var under_left: int = [3, 1, 2, 0][side]
 					var under_right: int = [0, 2, 3, 1][side]
 					_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, c[under_right], c[under_left], shade, walls, faces, true)
+				elif grid.low[n] == 1:
+					var level: float = grid.heights[n] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
+					_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, level, level, shade, walls, faces, true)
 				else:
 					_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, grid.tops[n], grid.tops[n], shade, walls, faces, false)
 			if merged[p] == 0:
@@ -173,6 +223,7 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 	# Navigation gets the walkable floor only: the forest floor below joins the same mesh,
 	# but fighters can't stand on it.
 	var walkable: PackedVector3Array = ground.triangles()
+	ground.append(sunken)
 	var roofed: PackedByteArray = roof_merged.duplicate()
 	for j: int in range(ChunkGrid.BORDER, ChunkGrid.BORDER + grid.size.y):
 		for i: int in range(ChunkGrid.BORDER, ChunkGrid.BORDER + grid.size.x):
@@ -194,6 +245,12 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 		floor_mesh.mesh = ground.mesh()
 		floor_mesh.material_override = materials.floor
 		holder.add_child(floor_mesh)
+	if not water.vertices.is_empty():
+		var water_mesh: MeshInstance3D = MeshInstance3D.new()
+		water_mesh.name = "Water"
+		water_mesh.mesh = water.mesh()
+		water_mesh.material_override = materials.water
+		holder.add_child(water_mesh)
 	if not walls.vertices.is_empty():
 		var wall_mesh: MeshInstance3D = MeshInstance3D.new()
 		wall_mesh.name = "Walls"
@@ -214,6 +271,18 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 		collider.shape = shape
 		body.add_child(collider)
 		holder.add_child(body)
+	if not barriers.is_empty():
+		var fence: StaticBody3D = StaticBody3D.new()
+		fence.name = "Barriers"
+		fence.collision_layer = Fighter.LAYER_BARRIER
+		fence.collision_mask = 0
+		var fence_shape: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+		fence_shape.backface_collision = false
+		fence_shape.set_faces(barriers)
+		var fence_collider: CollisionShape3D = CollisionShape3D.new()
+		fence_collider.shape = fence_shape
+		fence.add_child(fence_collider)
+		holder.add_child(fence)
 
 
 ## A chunk's codes, heights and wall tops with a border around it, and its floor corner
@@ -231,6 +300,8 @@ class ChunkGrid:
 	var codes: PackedInt32Array = PackedInt32Array()
 	var heights: PackedInt32Array = PackedInt32Array()
 	var walk: PackedByteArray = PackedByteArray()
+	## 1 for low tiles (RegionMap.low_codes).
+	var low: PackedByteArray = PackedByteArray()
 	## Wall tops in whole metres.
 	var tops: PackedInt32Array = PackedInt32Array()
 	## Per corner point ((w + 1) per row; point (i, j) is pixel (i, j)'s top-left): the
@@ -250,6 +321,7 @@ class ChunkGrid:
 		codes.resize(w * h)
 		heights.resize(w * h)
 		walk.resize(w * h)
+		low.resize(w * h)
 		tops.resize(w * h)
 		for j: int in h:
 			var y: int = oy + j
@@ -264,6 +336,7 @@ class ChunkGrid:
 				codes[p] = map.codes[src]
 				heights[p] = map.heights[src]
 				walk[p] = map.walkable_codes[codes[p]]
+				low[p] = 1 if map.is_low_code(codes[p]) else 0
 				tops[p] = roundi(heights[p] * RoomDef.HEIGHT_STEP + WALL_HEIGHT)
 		average.resize((w + 1) * (h + 1))
 		even.resize((w + 1) * (h + 1))
@@ -289,26 +362,33 @@ class ChunkGrid:
 					even[c] = 1 if high - low <= RegionMap.STEP_LIMIT else 0
 
 
-	## Per corner point, the average colour of the realized pixels around it (blend).
+	## Per corner point, the average colour and ground detail weights of the realized
+	## pixels around it (blend). Low tiles don't count, so water never tints its banks.
 	var corner_colors: PackedColorArray = PackedColorArray()
+	var corner_details: PackedVector2Array = PackedVector2Array()
 
 
-	## Fills corner_colors from a colour per tile code.
-	func blend(colors: PackedColorArray) -> void:
+	## Fills corner_colors and corner_details from a colour and detail weights per tile
+	## code.
+	func blend(colors: PackedColorArray, details: PackedVector2Array) -> void:
 		corner_colors.resize((w + 1) * (h + 1))
+		corner_details.resize((w + 1) * (h + 1))
 		for j: int in range(1, h):
 			for i: int in range(1, w):
 				var total: Color = Color(0, 0, 0, 0)
+				var detail: Vector2 = Vector2.ZERO
 				var count: int = 0
 				var p: int = (j - 1) * w + i - 1
 				for k: int in 4:
 					var code: int = codes[p]
-					if code != 0:
+					if code != 0 and low[p] == 0:
 						total += colors[code]
+						detail += details[code]
 						count += 1
 					p += 1 if k != 1 else w - 1
 				if count > 0:
 					corner_colors[j * (w + 1) + i] = total / count
+					corner_details[j * (w + 1) + i] = detail / count
 
 
 	## Pixel (i, j)'s blended corner colours, in corners() order.
@@ -317,25 +397,66 @@ class ChunkGrid:
 		return PackedColorArray([corner_colors[c], corner_colors[c + 1], corner_colors[c + w + 2], corner_colors[c + w + 1]])
 
 
-	## Pixel (i, j)'s corner heights: [top-left, top-right, bottom-right, bottom-left].
+	## Pixel (i, j)'s blended corner detail weights, in corners() order.
+	func details_at(i: int, j: int) -> PackedVector2Array:
+		var c: int = j * (w + 1) + i
+		return PackedVector2Array([corner_details[c], corner_details[c + 1], corner_details[c + w + 2], corner_details[c + w + 1]])
+
+
+	## 1 in x for each corner of pixel (i, j), in corners() order, that touches a
+	## realized pixel that isn't low: the shore of a pond.
+	func shore_at(i: int, j: int) -> PackedVector2Array:
+		var out: PackedVector2Array = PackedVector2Array()
+		for corner: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
+			var touches: float = 0.0
+			for p: int in [(corner.y - 1) * w + corner.x - 1, (corner.y - 1) * w + corner.x, corner.y * w + corner.x - 1, corner.y * w + corner.x]:
+				if codes[p] != 0 and low[p] == 0:
+					touches = 1.0
+			out.append(Vector2(touches, 0.0))
+		return out
+
+
+	## Pixel (i, j)'s corner heights: [top-left, top-right, bottom-right, bottom-left],
+	## dipped at the shore like RegionMap.corner_heights.
 	func corners(i: int, j: int) -> PackedFloat32Array:
 		var out: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 		var own: int = heights[j * w + i]
+		var walkable: bool = walk[j * w + i] == 1
 		var k: int = 0
 		for corner: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
 			var c: int = corner.y * (w + 1) + corner.x
+			var around: Array[int] = [(corner.y - 1) * w + corner.x - 1, (corner.y - 1) * w + corner.x, corner.y * w + corner.x - 1, corner.y * w + corner.x]
 			if even[c] == 1:
 				out[k] = average[c]
 			else:
 				var total: int = 0
 				var count: int = 0
-				for p: int in [(corner.y - 1) * w + corner.x - 1, (corner.y - 1) * w + corner.x, corner.y * w + corner.x - 1, corner.y * w + corner.x]:
+				for p: int in around:
 					if codes[p] != 0 and absi(heights[p] - own) <= RegionMap.STEP_LIMIT:
 						total += heights[p]
 						count += 1
 				out[k] = float(total) / maxi(1, count) * RoomDef.HEIGHT_STEP
+			if walkable:
+				for p: int in around:
+					if low[p] == 1 and absi(heights[p] - own) <= RegionMap.STEP_LIMIT:
+						out[k] = minf(out[k], heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP - RegionMap.SHORE_DIP)
 			k += 1
 		return out
+
+
+	## For a walkable pixel whose floor dips into a low tile, that tile's code and surface
+	## height: the water running on under the shore. [0, 0.0] if none.
+	func shore_water(i: int, j: int) -> Array:
+		var own: int = heights[j * w + i]
+		var best: Array = [0, INF]
+		for dj: int in range(-1, 2):
+			for di: int in range(-1, 2):
+				var p: int = (j + dj) * w + i + di
+				if low[p] == 1 and absi(heights[p] - own) <= RegionMap.STEP_LIMIT:
+					var level: float = heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
+					if level < best[1]:
+						best = [codes[p], level]
+		return best if best[0] != 0 else [0, 0.0]
 
 
 ## A walkable pixel's quad, and skirts (with ledge collision) toward its east and south
@@ -345,7 +466,7 @@ func _floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, s
 	if grid.corner_colors.is_empty():
 		surface.quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), color)
 	else:
-		surface.blended_quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), grid.colors_at(i, j))
+		surface.blended_quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), grid.colors_at(i, j), grid.details_at(i, j))
 	var p: int = j * grid.w + i
 	var own: int = grid.heights[p]
 	var shade: Color = color * SIDE_SHADE
@@ -366,6 +487,42 @@ func _floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, s
 			_skirt(Vector3(x, 0, z + 1), Vector3(x + 1, 0, z + 1), c[3], c[2], s[1], s[0], shade, surface, faces, ledge)
 		elif s[0] > c[3] + 0.001 or s[1] > c[2] + 0.001:
 			_skirt(Vector3(x + 1, 0, z + 1), Vector3(x, 0, z + 1), s[1], s[0], c[3], c[2], shade, surface, faces, ledge)
+
+
+## A low pixel (water): its surface LOW_DROP below its floor on `surface`, a step down to
+## lower low neighbours, banks (on `banks`) down from the floor around it, and barriers
+## toward walkable neighbours. Walls draw their own sides down to it.
+func _low(grid: ChunkGrid, p: int, x: float, z: float, colors: PackedColorArray, dresses: Array[FeatureKit.TileDress], surface: Surface, banks: Surface, barriers: PackedVector3Array) -> void:
+	var w: int = grid.w
+	var code: int = grid.codes[p]
+	var level: float = grid.heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
+	var flat: PackedColorArray = PackedColorArray([colors[code], colors[code], colors[code], colors[code]])
+	surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), flat, grid.shore_at(p % w, p / w))
+	for side: int in 4:
+		var n: int = p + [1, -1, -w, w][side]
+		var next_code: int = grid.codes[n]
+		if next_code == 0:
+			continue
+		# Faces from `left` to `right` look from this pixel toward the neighbour; banks are
+		# drawn the other way round, looking into the water.
+		var left: Vector2 = [Vector2(x + 1, z + 1), Vector2(x, z), Vector2(x + 1, z), Vector2(x, z + 1)][side]
+		var right: Vector2 = [Vector2(x + 1, z), Vector2(x, z + 1), Vector2(x, z), Vector2(x + 1, z + 1)][side]
+		if grid.low[n] == 1:
+			var next_level: float = grid.heights[n] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
+			if next_level < level - 0.001:
+				_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), level, level, next_level, next_level, colors[code] * SIDE_SHADE, surface, barriers, false)
+			continue
+		if grid.walk[n] == 1:
+			var c: PackedFloat32Array = grid.corners(n % w, n / w)
+			var under_left: int = [3, 1, 2, 0][side]
+			var under_right: int = [0, 2, 3, 1][side]
+			if c[under_left] > level + 0.001 or c[under_right] > level + 0.001:
+				_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), maxf(c[under_right], level), maxf(c[under_left], level), level, level, colors[next_code] * SIDE_SHADE, banks, barriers, false)
+			var top: float = maxf(c[under_left], c[under_right]) + WALL_HEIGHT
+			_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, level - 1.0, level - 1.0, Color.WHITE, null, barriers, true)
+		elif dresses[next_code] != null and dresses[next_code].fills():
+			var floor_at: float = grid.heights[n] * RoomDef.HEIGHT_STEP
+			_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), floor_at, floor_at, level, level, dresses[next_code].ground * SIDE_SHADE, banks, barriers, false)
 
 
 ## A pixel of a tile the kit fills: invisible walls toward walkable neighbours, as tall
@@ -410,7 +567,7 @@ func _roof_edges(grid: ChunkGrid, p: int, roofed: PackedByteArray, roof_tops: Pa
 func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 	var groups: Dictionary[String, Array] = {}
 	for placement: ChunkDressing.Placement in dressing.placements:
-		var key: String = "%s/%d" % [placement.feature, placement.variant]
+		var key: String = "%s/%d%s" % [placement.feature, placement.variant, "/s" if placement.scatter else ""]
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(placement)
@@ -419,6 +576,7 @@ func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 	for key: String in keys:
 		var group: Array = groups[key]
 		var first: ChunkDressing.Placement = group[0]
+		var plant: bool = kit.features[first.feature].is_plant()
 		var multimesh: MultiMesh = MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.use_colors = true
@@ -432,7 +590,14 @@ func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 		var instance: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		instance.name = key.replace("/", "_")
 		instance.multimesh = multimesh
-		instance.material_override = materials.features
+		instance.material_override = materials.plants if plant else materials.features
+		if plant or first.scatter:
+			# Small things: their shadows would cost more than they show.
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if plant:
+			# The plants material moves vertices sideways: keep swaying plants at the
+			# chunk's edge from being culled.
+			instance.extra_cull_margin = 1.0
 		holder.add_child(instance)
 
 

@@ -1,8 +1,8 @@
 class_name WallFade
 extends Node
 ## Feeds the fading world materials (WorldMaterials, world_surface.gdshader) the players'
-## positions each frame, so walls and trees between them and the camera dither away.
-## Presentation only.
+## positions each frame, so walls and trees between them and the camera dither away,
+## and the plants material, so grass parts around them. Presentation only.
 
 const MAX_PLAYERS: int = 8
 ## Where on a player the line to the camera starts, above their feet.
@@ -30,6 +30,6 @@ func _process(_delta: float) -> void:
 		if fighter is PlayerFighter and not fighter.dead and count < MAX_PLAYERS:
 			_positions[count] = fighter.global_position + Vector3(0.0, CHEST_HEIGHT, 0.0)
 			count += 1
-	for material: ShaderMaterial in materials.fading():
+	for material: ShaderMaterial in materials.following_players():
 		material.set_shader_parameter("players", _positions)
 		material.set_shader_parameter("player_count", count)

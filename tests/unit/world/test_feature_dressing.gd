@@ -20,6 +20,9 @@ const KIT: String = """{
   }
 }"""
 const GOLDEN: String = "bcc45c5a4945f70fb385fc89fcf67a94911d8fa27b470ffe48ad8860ca5322eb"
+## The floor with scattered stones and a ground detail.
+const SCATTER_FLOOR: String = "\"floor\": { \"ground\": \"#4a6339\", \"detail\": \"pebbles\", \"scatter\": { \"stone\": 0.5 } }"
+const GOLDEN_SCATTER: String = "8022f3a2c7193f7f7c40131da2e33cf295308327912660f7c3bfadbda11cd122"
 
 
 func _map() -> RegionMap:
@@ -64,11 +67,66 @@ func test_kit_errors() -> void:
 		"form": KIT.replace("conifer", "palm"),
 		"[min, max]": KIT.replace("[7, 10]", "[10, 7]"),
 		"unknown field": KIT.replace("\"spacing\"", "\"spacin\""),
+		"scatter densities": KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", "\"floor\": { \"ground\": \"#4a6339\", \"scatter\": { \"stone\": 9 } }"),
+		"no walkable floor": KIT.replace("\"spacing\": 2.5,", "\"spacing\": 2.5, \"scatter\": { \"stone\": 1 },"),
+		"\"detail\" must be one of": KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", "\"floor\": { \"ground\": \"#4a6339\", \"detail\": \"moss\" }"),
+		"\"blades\" must be": KIT.replace("\"generator\": \"rock\", \"variants\": 2, \"size\": [0.4, 1.0], \"color\": \"#6b675e\"", "\"generator\": \"grass\", \"height\": [0.4, 1.0], \"color\": \"#6b675e\", \"blades\": 0"),
 	}
 	for expected: String in cases:
 		var result: FeatureKit.Result = FeatureKit.parse("test", cases[expected])
 		assert_null(result.kit, expected)
 		assert_true(" ".join(result.errors).contains(expected), "%s: %s" % [expected, result.errors])
+
+
+func test_scatter_stands_on_its_tile() -> void:
+	var map: RegionMap = _map()
+	var plain: ChunkDressing = ChunkDressing.build(map, _kit(), 5, Vector2i.ZERO)
+	var dressing: ChunkDressing = ChunkDressing.build(map, _scatter_kit(), 5, Vector2i.ZERO)
+	var scattered: int = 0
+	var others: Array[ChunkDressing.Placement] = []
+	for p: ChunkDressing.Placement in dressing.placements:
+		if not p.scatter:
+			others.append(p)
+			continue
+		scattered += 1
+		var pixel: Vector2i = Vector2i(floori(p.position.x), floori(p.position.z))
+		assert_eq(map.tile_at(pixel), "floor", "on the floor, not the forest")
+		assert_almost_eq(p.position.y, map.ground_height(p.position.x, p.position.z), 0.0001, "on the floor's surface, slopes included")
+	var area: int = FLOOR.size.x * FLOOR.size.y
+	assert_between(scattered, roundi(area * 0.5 * 0.75), roundi(area * 0.5 * 1.25), "about the density")
+	assert_eq(others.size(), plain.placements.size(), "scatter never moves the forest")
+	for k: int in others.size():
+		assert_eq(others[k].position, plain.placements[k].position)
+
+
+func test_scatter_is_per_pixel() -> void:
+	var map: RegionMap = _map()
+	var changed: RegionMap = _map()
+	var gone: Vector2i = FLOOR.position + Vector2i(3, 3)
+	changed.codes[gone.y * WIDTH + gone.x] = 2
+	var before: Array[Vector3] = _scatter_positions(ChunkDressing.build(map, _scatter_kit(), 5, Vector2i.ZERO), gone)
+	var after: Array[Vector3] = _scatter_positions(ChunkDressing.build(changed, _scatter_kit(), 5, Vector2i.ZERO), gone)
+	assert_eq(after, before, "one pixel's change leaves the others' scatter where it was")
+
+
+func test_golden_scatter() -> void:
+	assert_eq(Golden.sha256_hex(ChunkDressing.build(_map(), _scatter_kit(), 20261211, Vector2i.ZERO).to_bytes()), GOLDEN_SCATTER)
+
+
+func _scatter_kit() -> FeatureKit:
+	var result: FeatureKit.Result = FeatureKit.parse("test", KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", SCATTER_FLOOR))
+	assert_eq(result.errors, PackedStringArray())
+	assert_eq(result.kit.tiles["floor"].detail, "pebbles")
+	return result.kit
+
+
+## Scatter positions, leaving out pixel `skip`.
+static func _scatter_positions(dressing: ChunkDressing, skip: Vector2i) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for p: ChunkDressing.Placement in dressing.placements:
+		if p.scatter and Vector2i(floori(p.position.x), floori(p.position.z)) != skip:
+			out.append(p.position)
+	return out
 
 
 func test_unknown_tiles_are_errors_with_a_registry() -> void:

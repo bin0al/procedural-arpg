@@ -13,6 +13,9 @@ enum Team { PLAYERS, ENEMIES }
 const LAYER_WORLD: int = 1
 const LAYER_PLAYERS: int = 2
 const LAYER_ENEMIES: int = 4
+## Keeps fighters out of low tiles (water) without blocking sight, aim or projectiles,
+## which only test LAYER_WORLD.
+const LAYER_BARRIER: int = 8
 ## Metres per second per second toward the wanted velocity.
 const ACCELERATION: float = 45.0
 const POISON_TICK: float = 0.5

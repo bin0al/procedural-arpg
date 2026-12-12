@@ -1,26 +1,39 @@
 class_name FeatureKit
 extends RefCounted
 ## A tile set's feature kit (Q27, world.md): what each tile becomes in 3D. Plain tiles
-## get a ground colour; tiles that fill space (a dense forest) become generated
-## features, such as trees, under a canopy roof, with optional features along their edge
-## (boulders). JSON in data/kits/<tile set>.json (Q19).
+## get a ground colour, an optional ground `detail` the floor shader draws (grass
+## patches, pebbles) and optional `scatter` features over their floor (grass, flowers,
+## stones); tiles that fill space (a dense forest) become generated features, such as
+## trees, under a canopy roof, with optional features along their edge (boulders). JSON
+## in data/kits/<tile set>.json (Q19).
 ##
-## Features name a parametric generator (TreeGen, RockGen) and its params; a region
-## makes `variants` meshes of each from its seed (variant_mesh). Colours are written as
-## sRGB "#rrggbb" and held linear.
+## Features name a parametric generator (TreeGen, RockGen, PlantGen) and its params; a
+## region makes `variants` meshes of each from its seed (variant_mesh). Colours are
+## written as sRGB "#rrggbb" and held linear.
 
 const ROOT: String = "res://data/kits"
 const FORMAT_VERSION: int = 1
 const FIELDS: Array[String] = ["format_version", "tile_set", "features", "tiles"]
-const TILE_FIELDS: Array[String] = ["ground", "canopy", "fill", "spacing", "edge", "canopy_height"]
+const TILE_FIELDS: Array[String] = ["ground", "canopy", "fill", "spacing", "edge", "canopy_height", "scatter", "detail"]
 ## Per generator: [required params, optional params]. Ranges are [min, max] in metres.
 const GENERATORS: Dictionary[String, Array] = {
 	"tree": [["form", "height", "trunk", "foliage"], []],
 	"rock": [["size", "color"], ["moss"]],
+	"grass": [["height", "color"], ["tip", "blades", "width"]],
+	"flower": [["height", "stem", "color"], ["center"]],
 }
+## Generators whose features sway in the wind and bend away from players (the plants
+## material), cast no shadow, and never fade.
+const PLANTS: Array[String] = ["grass", "flower"]
 const RANGE_PARAMS: Array[String] = ["height", "size"]
-const COLOR_PARAMS: Array[String] = ["trunk", "foliage", "color", "moss"]
+const COLOR_PARAMS: Array[String] = ["trunk", "foliage", "color", "moss", "tip", "stem", "center"]
+## Ground details world_surface.gdshader draws on a tile's floor.
+const DETAILS: Array[String] = ["grass", "pebbles"]
 const MAX_VARIANTS: int = 16
+const MAX_BLADES: int = 32
+const MAX_BLADE_WIDTH: float = 0.5
+## Scatter features per square metre, at most.
+const MAX_SCATTER: float = 8.0
 const DEFAULT_CANOPY_HEIGHT: float = 3.0
 
 
@@ -30,6 +43,10 @@ class Feature:
 	var variants: int = 1
 	## Typed: ranges are Vector2, colours linear Color.
 	var params: Dictionary = {}
+
+
+	func is_plant() -> bool:
+		return generator in PLANTS
 
 
 class TileDress:
@@ -44,6 +61,10 @@ class TileDress:
 	var edge: Dictionary[String, float] = {}
 	## The canopy roof's height above the floor, in metres.
 	var canopy_height: float = DEFAULT_CANOPY_HEIGHT
+	## Feature name -> instances per square metre over the tile's walkable floor.
+	var scatter: Dictionary[String, float] = {}
+	## A ground detail from DETAILS, or "".
+	var detail: String = ""
 
 
 	func fills() -> bool:
@@ -171,6 +192,18 @@ static func _read_feature(feature_name: String, data: Variant, fail: Callable) -
 			else:
 				fail.call("%s: \"%s\" must be a colour \"#rrggbb\"" % [where, key])
 				ok = false
+		elif key == "blades":
+			if JsonCheck.is_int(value) and int(value) >= 1 and int(value) <= MAX_BLADES:
+				feature.params[key] = int(value)
+			else:
+				fail.call("%s: \"blades\" must be an integer from 1 to %d" % [where, MAX_BLADES])
+				ok = false
+		elif key == "width":
+			if JsonCheck.is_number(value) and float(value) > 0.0 and float(value) <= MAX_BLADE_WIDTH:
+				feature.params[key] = float(value)
+			else:
+				fail.call("%s: \"width\" must be above 0 and at most %s metres" % [where, MAX_BLADE_WIDTH])
+				ok = false
 		elif key == "form":
 			if value is String and value in TreeGen.FORMS:
 				feature.params[key] = value
@@ -201,7 +234,7 @@ static func _read_tile(id: String, data: Variant, kit: FeatureKit, fail: Callabl
 		elif key == "ground":
 			fail.call("%s: missing \"ground\"" % where)
 			ok = false
-	for key: String in ["fill", "edge"]:
+	for key: String in ["fill", "edge", "scatter"]:
 		if not entry.has(key):
 			continue
 		if not entry[key] is Dictionary:
@@ -218,8 +251,15 @@ static func _read_tile(id: String, data: Variant, kit: FeatureKit, fail: Callabl
 				dress.fill[str(feature_name)] = int(amount)
 			elif key == "edge" and JsonCheck.is_number(amount) and float(amount) > 0.0 and float(amount) <= 1.0:
 				dress.edge[str(feature_name)] = float(amount)
+			elif key == "scatter" and JsonCheck.is_number(amount) and float(amount) > 0.0 and float(amount) <= MAX_SCATTER:
+				dress.scatter[str(feature_name)] = float(amount)
 			else:
-				fail.call("%s: %s" % [where, "fill weights are whole numbers, at least 1" if key == "fill" else "edge densities are per square metre, above 0 and at most 1"])
+				var rule: String = "fill weights are whole numbers, at least 1"
+				if key == "edge":
+					rule = "edge densities are per square metre, above 0 and at most 1"
+				elif key == "scatter":
+					rule = "scatter densities are per square metre, above 0 and at most %s" % MAX_SCATTER
+				fail.call("%s: %s" % [where, rule])
 				ok = false
 	if entry.has("spacing"):
 		if JsonCheck.is_number(entry.spacing) and float(entry.spacing) >= 1.0:
@@ -233,6 +273,15 @@ static func _read_tile(id: String, data: Variant, kit: FeatureKit, fail: Callabl
 		else:
 			fail.call("%s: \"canopy_height\" must be at least 1 metre" % where)
 			ok = false
+	if entry.has("detail"):
+		if entry.detail is String and entry.detail in DETAILS:
+			dress.detail = entry.detail
+		else:
+			fail.call("%s: \"detail\" must be one of %s" % [where, DETAILS])
+			ok = false
+	if dress.fills() and not dress.scatter.is_empty():
+		fail.call("%s: a tile with \"fill\" has no walkable floor to \"scatter\" over" % where)
+		ok = false
 	if dress.fills() and not entry.has("canopy"):
 		fail.call("%s: a tile with \"fill\" needs a \"canopy\" colour" % where)
 		ok = false
@@ -254,5 +303,9 @@ func generate(feature_name: String, variant: int, region_seed: int, detail: Flat
 	match feature.generator:
 		"rock":
 			return RockGen.generate(feature.params, seed_value, detail)
+		"grass":
+			return PlantGen.grass(feature.params, seed_value, detail)
+		"flower":
+			return PlantGen.flower(feature.params, seed_value, detail)
 		_:
 			return TreeGen.generate(feature.params, seed_value, detail)

@@ -22,6 +22,20 @@
       "walkable": "all",
       "blocks_sight": false,
       "material": "earth"
+    },
+    "forest.long_grass": {
+      "name": "Long grass",
+      "color": "#1f8f3f",
+      "walkable": "all",
+      "blocks_sight": false,
+      "material": "grass"
+    },
+    "forest.water": {
+      "name": "Water",
+      "color": "#2f7fbf",
+      "walkable": "none",
+      "blocks_sight": false,
+      "material": "water"
     }
   }
 }

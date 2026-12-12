@@ -6,8 +6,9 @@ extends RefCounted
 ##
 ## - Only chunks within MARGIN metres of a room or corridor are filled ("active");
 ##   players never see farther than that from where they can walk.
-## - Empty space takes the nearest wall tile (one whose `walkable` is false) and that
+## - Empty space takes the nearest wall tile (not walkable, blocks sight) and that
 ##   tile's floor height (mapgen.md), by an exact Euclidean nearest-feature transform.
+##   Low tiles (not walkable, but see-through: water) never fill space.
 ##   Open connectors end in that wall, so they're sealed.
 ## - Heights are in RoomDef.HEIGHT_STEP steps. Neighbouring pixels up to STEP_LIMIT
 ##   apart form a slope; more is a ledge, which can be dropped off but not climbed.
@@ -21,6 +22,13 @@ const MARGIN: int = 48
 const STEP_LIMIT: int = 2
 ## Pixels of walkable, ledge-free floor around an arrival point.
 const ARRIVAL_CLEARANCE: int = 3
+## A low tile's surface (water) sits this far below its floor height, in metres.
+const LOW_DROP: float = 0.3
+## Floor corners touching a low tile within STEP_LIMIT dip this far below its surface,
+## so the floor slopes into the water and the waterline crosses shore pixels about
+## halfway (LOW_DROP above, SHORE_DIP below), turning the steps of a pixel outline into
+## diagonals.
+const SHORE_DIP: float = 0.3
 
 
 class Spawn:
@@ -39,6 +47,10 @@ var size: Vector2i = Vector2i.ZERO
 var tile_ids: PackedStringArray = PackedStringArray()
 ## Per tile code (0 is "nothing"): 1 if walkable.
 var walkable_codes: PackedByteArray = PackedByteArray([0])
+## Per tile code: 1 for a low tile, one that isn't walkable but doesn't block sight
+## (water). Realized sunken, behind barriers that stop fighters but not sight. May be
+## shorter than walkable_codes (maps built by hand): missing codes aren't low.
+var low_codes: PackedByteArray = PackedByteArray([0])
 ## Per pixel (y * width + x): a tile code, or 0 outside the active chunks.
 var codes: PackedByteArray = PackedByteArray()
 ## Per pixel: floor height in steps.
@@ -76,6 +88,16 @@ func tile_at(at: Vector2i) -> String:
 	return tile_ids[code - 1] if code > 0 else ""
 
 
+## Whether tile `code` is low (see low_codes).
+func is_low_code(code: int) -> bool:
+	return code < low_codes.size() and low_codes[code] == 1
+
+
+## Whether tile `code` is a wall: not walkable and not low.
+func is_wall_code(code: int) -> bool:
+	return code != 0 and walkable_codes[code] == 0 and not is_low_code(code)
+
+
 func is_walkable(at: Vector2i) -> bool:
 	return walkable_codes[code_at(at)] == 1
 
@@ -87,22 +109,29 @@ func height_at(at: Vector2i) -> int:
 
 ## The floor's height in metres at the corners of pixel `at`: [top-left, top-right,
 ## bottom-right, bottom-left]. Each corner averages the pixels around it whose floor is
-## within STEP_LIMIT of this one's, so slopes are smooth and ledges stay sheer.
+## within STEP_LIMIT of this one's, so slopes are smooth and ledges stay sheer. A
+## walkable pixel's corner that touches a low tile within STEP_LIMIT dips SHORE_DIP
+## below that tile's surface instead.
 func corner_heights(at: Vector2i) -> PackedFloat32Array:
 	var own: int = height_at(at)
+	var walkable: bool = is_walkable(at)
 	var out: PackedFloat32Array = PackedFloat32Array()
 	for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
 		var total: int = 0
 		var count: int = 0
+		var shore: float = INF
 		for d: Vector2i in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
 			var p: Vector2i = at + corner + d
-			if code_at(p) == 0:
+			var code: int = code_at(p)
+			if code == 0:
 				continue
 			var h: int = height_at(p)
 			if absi(h - own) <= STEP_LIMIT:
 				total += h
 				count += 1
-		out.append(float(total) / count * RoomDef.HEIGHT_STEP)
+				if walkable and is_low_code(code):
+					shore = minf(shore, h * RoomDef.HEIGHT_STEP - LOW_DROP - SHORE_DIP)
+		out.append(minf(float(total) / count * RoomDef.HEIGHT_STEP, shore))
 	return out
 
 
@@ -188,6 +217,7 @@ func _build(layout: Layout, tiles: TileRegistry) -> void:
 			tile_ids.append(tile)
 			code_of[tile] = tile_ids.size()
 			walkable_codes.append(1 if tiles.has(tile) and tiles.get_tile(tile).walkable else 0)
+			low_codes.append(1 if tiles.has(tile) and not tiles.get_tile(tile).walkable and not tiles.get_tile(tile).blocks_sight else 0)
 		return code_of[tile]
 	for placed: Layout.Placement in layout.placements:
 		var oriented: OrientedRoom = placed.oriented
@@ -235,14 +265,14 @@ func _fill_void() -> void:
 		var last: int = -1
 		for y: int in h:
 			var i: int = (y + low.y) * size.x + x + low.x
-			if codes[i] != 0 and walkable_codes[codes[i]] == 0:
+			if is_wall_code(codes[i]):
 				last = y
 			g[y * w + x] = y - last if last >= 0 else far
 			row_of[y * w + x] = last
 		last = -1
 		for y: int in range(h - 1, -1, -1):
 			var i: int = (y + low.y) * size.x + x + low.x
-			if codes[i] != 0 and walkable_codes[codes[i]] == 0:
+			if is_wall_code(codes[i]):
 				last = y
 			if last >= 0 and last - y < g[y * w + x]:
 				g[y * w + x] = last - y

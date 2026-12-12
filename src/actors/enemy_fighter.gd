@@ -69,7 +69,7 @@ func setup(enemy: EnemyDef, rng: RandomNumberGenerator) -> void:
 	move_speed = enemy.move_speed
 	turn_rate = TURN_RATE
 	setup_body(enemy.body_radius, enemy.body_height, Fighter.LAYER_ENEMIES,
-		Fighter.LAYER_WORLD | Fighter.LAYER_PLAYERS | Fighter.LAYER_ENEMIES)
+		Fighter.LAYER_WORLD | Fighter.LAYER_BARRIER | Fighter.LAYER_PLAYERS | Fighter.LAYER_ENEMIES)
 
 
 func action_specs() -> Array[ActionSpec]:

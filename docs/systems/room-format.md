@@ -31,7 +31,9 @@ All JSON files carry `"format_version": 1`. Coordinates are `[x, y]` in PNG pixe
   "tiles": {
     "forest.dense_forest": { "name": "Dense forest", "color": "#043213", "walkable": "none", "blocks_sight": true,  "material": "foliage" },
     "forest.grass":        { "name": "Grass",        "color": "#3bd46d", "walkable": "all",  "blocks_sight": false, "material": "grass" },
-    "forest.dirt_path":    { "name": "Dirt path",    "color": "#a59571", "walkable": "all",  "blocks_sight": false, "material": "earth" }
+    "forest.dirt_path":    { "name": "Dirt path",    "color": "#a59571", "walkable": "all",  "blocks_sight": false, "material": "earth" },
+    "forest.long_grass":   { "name": "Long grass",   "color": "#1f8f3f", "walkable": "all",  "blocks_sight": false, "material": "grass" },
+    "forest.water":        { "name": "Water",        "color": "#2f7fbf", "walkable": "none", "blocks_sight": false, "material": "water" }
   }
 }
 ```
@@ -46,7 +48,15 @@ Tile IDs are `<set>.<name>` in lowercase `snake_case`, and the prefix must match
 | `material` | yes | `earth`, `grass`, `foliage`, `stone`, `wood` or `water`. Drives footsteps, impacts and decals. Add to the list when a set needs it. |
 | `color` | no | `"#rrggbb"`: the colour the editor suggests when a room first uses the tile. It has no meaning in rooms. |
 
-After layout, realization fills the space outside every room with the nearest tile whose `walkable` is `"none"` (see mapgen.md).
+`walkable` and `blocks_sight` together say what a tile is:
+
+| `walkable` | `blocks_sight` | Tile | Realized as (world.md) |
+|---|---|---|---|
+| `"all"` | `false` | Floor (grass, path, long grass) | Ground fighters walk on. |
+| `"none"` | `true` | Wall (dense forest) | A wall block, or the kit's fill features. |
+| `"none"` | `false` | Low (water) | A surface below the floor that fighters can't enter but sight, aim and projectiles cross. `material: "water"` makes it water. |
+
+After layout, realization fills the space outside every room with the nearest wall tile (see mapgen.md); low tiles never fill it.
 
 ## Room PNG
 

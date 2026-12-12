@@ -3,6 +3,11 @@ shader_type spatial;
 // generated features. Albedo is the vertex colour (times a MultiMesh instance's colour),
 // varied by world-space noise so large flat areas don't read as plastic.
 //
+// With `details` on (floors), UV carries how much of each ground detail a vertex has,
+// blended between tiles like the colours (RegionView): UV.x grass (drier patches, darker
+// clumps, blade streaks), UV.y pebbles (scattered stones with a contact shadow, and
+// grit). Both are drawn here from world position, so they cost no geometry.
+//
 // Surfaces with `fade` on fade where they hide a player (Q26, combat.md): fragments near
 // the line from each player to the camera are discarded in an ordered-dither pattern,
 // so the fade needs no transparency sorting and works on the Compatibility renderer.
@@ -18,6 +23,7 @@ const int MAX_PLAYERS = 8;
 uniform bool fade = true;
 // How much the noise brightens or darkens the albedo, either way.
 uniform float variation : hint_range(0.0, 0.5) = 0.12;
+uniform bool details = false;
 uniform vec3 players[MAX_PLAYERS];
 uniform int player_count = 0;
 // Unit vector from a player toward the camera, and how far along it walls can hide them.
@@ -30,9 +36,11 @@ uniform float outer_radius = 4.0;
 uniform float strength : hint_range(0.0, 1.0) = 0.9;
 
 varying vec3 world_position;
+varying vec2 detail;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	detail = UV;
 }
 
 // The 4x4 Bayer threshold at a pixel, in [0, 1).
@@ -57,10 +65,56 @@ float noise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// Grass: drier, yellower blotches a metre or two across, darker clumps a hand wide, and
+// fine streaks of blades.
+vec3 grass_detail(vec3 base, vec2 p, float amount) {
+	float blotch = noise(p * 0.45 + 17.0) * 0.65 + noise(p * 1.7 + 3.0) * 0.35;
+	vec3 c = mix(base, base * vec3(1.22, 1.1, 0.68), smoothstep(0.6, 0.78, blotch) * 0.8);
+	c *= 1.0 - smoothstep(0.62, 0.9, noise(p * 3.1 + 41.0)) * 0.12;
+	c *= 0.94 + noise(vec2(p.x * 13.0, p.y * 7.0)) * 0.12;
+	return mix(base, c, amount);
+}
+
+// Pebbles: at most one stone per cell of about 40 cm, lit from the north, with a soft
+// shadow round it, over fine grit.
+vec3 pebble_detail(vec3 base, vec2 p, float amount) {
+	vec2 q = p * 2.6;
+	vec2 cell = floor(q);
+	vec2 f = fract(q);
+	vec3 c = base * (0.93 + noise(p * 9.0) * 0.14);
+	if (hash(cell) < 0.45) {
+		float r = mix(0.13, 0.26, hash(cell + 11.3));
+		vec2 centre = vec2(r) + (1.0 - 2.0 * r) * vec2(hash(cell + 5.1), hash(cell + 9.7));
+		vec2 d = f - centre;
+		float a = hash(cell + 2.9) * 6.283;
+		vec2 e = vec2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
+		e.x *= mix(1.0, 1.6, hash(cell + 4.4));
+		float dist = length(e) / r;
+		if (dist < 1.0) {
+			float grey = dot(base, vec3(0.33));
+			vec3 stone = mix(base, vec3(grey) * 1.4, 0.6) * mix(0.75, 1.3, hash(cell + 7.7));
+			float lit = 1.0 - 0.3 * (d.y / r);
+			c = stone * lit * (1.0 - 0.3 * smoothstep(0.65, 1.0, dist));
+		} else {
+			c *= 1.0 - 0.28 * (1.0 - smoothstep(1.0, 1.4, length(d - vec2(0.0, r * 0.25)) / r));
+		}
+	}
+	return mix(base, c, amount);
+}
+
 void fragment() {
 	vec2 p = world_position.xz + world_position.y * 0.37;
 	float n = noise(p * 0.23) * 0.6 + noise(p * 1.3) * 0.4;
-	ALBEDO = COLOR.rgb * (1.0 + (n - 0.5) * 2.0 * variation);
+	vec3 albedo = COLOR.rgb * (1.0 + (n - 0.5) * 2.0 * variation);
+	if (details) {
+		if (detail.x > 0.01) {
+			albedo = grass_detail(albedo, world_position.xz, detail.x);
+		}
+		if (detail.y > 0.01) {
+			albedo = pebble_detail(albedo, world_position.xz, detail.y);
+		}
+	}
+	ALBEDO = albedo;
 	ROUGHNESS = 1.0;
 	if (fade) {
 		float amount = 0.0;

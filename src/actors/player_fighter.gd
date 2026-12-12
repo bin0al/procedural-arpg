@@ -62,7 +62,7 @@ func setup(def: PlayerClassDef, slot: int) -> void:
 	player_slot = slot
 	team = Fighter.Team.PLAYERS
 	if get_child_count() == 0:
-		setup_body(0.4, 1.8, Fighter.LAYER_PLAYERS, Fighter.LAYER_WORLD | Fighter.LAYER_ENEMIES)
+		setup_body(0.4, 1.8, Fighter.LAYER_PLAYERS, Fighter.LAYER_WORLD | Fighter.LAYER_BARRIER | Fighter.LAYER_ENEMIES)
 	apply_class(def)
 
 
@@ -98,7 +98,7 @@ func revive(at: Vector3) -> void:
 func make_predicted() -> void:
 	make_replica()
 	predicted = true
-	_alive_mask = Fighter.LAYER_WORLD | Fighter.LAYER_ENEMIES
+	_alive_mask = Fighter.LAYER_WORLD | Fighter.LAYER_BARRIER | Fighter.LAYER_ENEMIES
 	collision_mask = _alive_mask
 
 
