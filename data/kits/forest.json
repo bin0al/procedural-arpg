@@ -12,13 +12,15 @@
     "weed": { "generator": "grass", "variants": 2, "height": [0.3, 0.5], "color": "#2c4a26", "tip": "#46693a", "blades": 4, "width": 0.09 },
     "daisy": { "generator": "flower", "variants": 2, "height": [0.3, 0.5], "stem": "#3d5a2a", "color": "#e8e4d6", "center": "#d9a92b" },
     "buttercup": { "generator": "flower", "variants": 2, "height": [0.25, 0.45], "stem": "#3d5a2a", "color": "#e0b92c" },
-    "bellflower": { "generator": "flower", "variants": 2, "height": [0.35, 0.6], "stem": "#36502a", "color": "#7b5fb4", "center": "#e8dcc0" }
+    "bellflower": { "generator": "flower", "variants": 2, "height": [0.35, 0.6], "stem": "#36502a", "color": "#7b5fb4", "center": "#e8dcc0" },
+    "reeds": { "generator": "reed", "variants": 4, "height": [0.7, 1.15], "color": "#4b6a2c", "tip": "#9aa257", "stems": 11 },
+    "cattails": { "generator": "reed", "variants": 3, "height": [0.95, 1.4], "color": "#41602a", "tip": "#7f8a45", "head": "#5b3b22", "stems": 8 }
   },
   "tiles": {
     "forest.dense_forest": { "ground": "#2b3523", "canopy": "#18261a", "fill": { "pine": 2, "oak": 1 }, "spacing": 2.8, "edge": { "boulder": 0.04 } },
     "forest.grass": { "ground": "#4a6339", "detail": "grass", "scatter": { "tuft": 0.08 } },
     "forest.dirt_path": { "ground": "#6e5d45", "detail": "pebbles", "scatter": { "pebble": 0.06 } },
     "forest.long_grass": { "ground": "#3b5530", "detail": "grass", "scatter": { "long_grass": 2.2, "weed": 0.12, "daisy": 0.06, "buttercup": 0.05, "bellflower": 0.03 } },
-    "forest.water": { "ground": "#2c5560", "palette": "water" }
+    "forest.water": { "ground": "#2c5560", "palette": "water", "shore": { "features": { "reeds": 3, "cattails": 1 }, "density": 14, "clump_size": 2.6, "cover": 0.5 } }
   }
 }

@@ -82,7 +82,7 @@ func test_fighters_cant_walk_into_water() -> void:
 		input.move = Vector2.RIGHT
 		player.apply_input(input)
 		world.step(STEP)
-	assert_between(player.position.x, POND.position.x - 1.0, float(POND.position.x), "stopped at the water's edge")
+	assert_between(player.position.x, POND.position.x - 1.0, POND.position.x + ShoreField.IN, "stopped at the water's edge")
 
 
 func test_sight_and_aim_cross_water() -> void:
@@ -104,17 +104,75 @@ func test_navigation_leaves_the_water_out() -> void:
 		assert_false(Rect2(POND).grow(-0.01).has_point(Vector2(middle.x, middle.z)), "no navigable triangle over the pond at %s" % middle)
 
 
-func test_the_shore_dips_under_the_water_alike_in_map_and_mesh() -> void:
+func test_the_waterline_stays_near_the_pixel_edges_and_off_their_centres() -> void:
 	var map: RegionMap = world.terrain
 	var level: float = 40 * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
+	var pond: Rect2 = Rect2(POND)
+	var wet_land: int = 0
+	var dry_water: int = 0
+	for y: int in HEIGHT:
+		for x: int in WIDTH:
+			var at: Vector2i = Vector2i(x, y)
+			var centre: Vector2 = Vector2(at) + Vector2(0.5, 0.5)
+			if map.is_walkable(at):
+				assert_gt(map.ground_height(centre.x, centre.y), level, "walkable centre %s is dry" % at)
+			var cell: ShoreField.Cell = map.shore_cell(at)
+			if cell == null:
+				continue
+			if pond.has_point(centre):
+				assert_lt(cell.g_at(0.5, 0.5), 0.0, "pond centre %s is water" % at)
+			for b: int in ShoreField.SUB + 1:
+				for a: int in ShoreField.SUB + 1:
+					var point: Vector2 = Vector2(at) + Vector2(a, b) / ShoreField.SUB
+					var g: float = cell.g[cell.at(a, b)]
+					var inside: bool = pond.grow(-0.001).has_point(point)
+					if not inside and g <= 0.0:
+						wet_land += 1
+						assert_lt(_outside(pond, point), ShoreField.FAR + 0.001, "water reaches at most FAR onto land at %s" % point)
+					elif inside and g > 0.0:
+						dry_water += 1
+						assert_lt(-_outside(pond, point), ShoreField.IN + 0.001, "land reaches at most IN into water at %s" % point)
+					if g > 0.0:
+						assert_gt(cell.heights[cell.at(a, b)], level - 0.0001, "land is above the water at %s" % point)
+					else:
+						assert_lt(cell.heights[cell.at(a, b)], level + 0.0001, "and water above the floor at %s" % point)
+	assert_gt(wet_land, 0, "water reaches onto the land in places")
+	assert_gt(dry_water, 0, "and land rounds into the water in places")
 	var west: PackedFloat32Array = map.corner_heights(POND.position + Vector2i(-1, 1))
-	assert_almost_eq(west[1], level - RegionMap.SHORE_DIP, 0.0001, "the corner on the water dips")
-	assert_almost_eq(west[0], 40 * RoomDef.HEIGHT_STEP, 0.0001, "the far corner doesn't")
+	assert_almost_eq(west[0], 40 * RoomDef.HEIGHT_STEP, 0.0001, "a corner a pixel from the water stays dry")
+
+
+## Signed distance from `point` to the rectangle's edge: positive outside.
+static func _outside(rect: Rect2, point: Vector2) -> float:
+	var dx: float = maxf(rect.position.x - point.x, point.x - rect.end.x)
+	var dy: float = maxf(rect.position.y - point.y, point.y - rect.end.y)
+	if dx <= 0.0 and dy <= 0.0:
+		return maxf(dx, dy)
+	return Vector2(maxf(dx, 0.0), maxf(dy, 0.0)).length()
+
+
+func test_the_shore_matches_in_map_and_mesh() -> void:
+	var map: RegionMap = world.terrain
 	var grid: RegionView.ChunkGrid = RegionView.ChunkGrid.new(map, Vector2i.ZERO)
 	for y: int in HEIGHT:
 		for x: int in WIDTH:
 			if map.is_walkable(Vector2i(x, y)):
 				assert_eq(grid.corners(x + RegionView.ChunkGrid.BORDER, y + RegionView.ChunkGrid.BORDER), map.corner_heights(Vector2i(x, y)), "pixel %d, %d" % [x, y])
+
+
+func test_barriers_follow_the_waterline() -> void:
+	var fence: StaticBody3D = view.find_child("Barriers", true, false)
+	assert_not_null(fence)
+	var faces: PackedVector3Array = ((fence.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D).get_faces()
+	var off_grid: int = 0
+	for k: int in range(0, faces.size(), 3):
+		for corner: Vector3 in [faces[k], faces[k + 1], faces[k + 2]]:
+			if not is_equal_approx(corner.x, roundf(corner.x)) and not is_equal_approx(corner.z, roundf(corner.z)):
+				off_grid += 1
+			var cell: ShoreField.Cell = world.terrain.shore_cell(Vector2i(floori(corner.x), floori(corner.z)))
+			if cell != null and absf(corner.x - roundf(corner.x)) > 0.01 and absf(corner.z - roundf(corner.z)) > 0.01:
+				assert_almost_eq(cell.g_at(corner.x - floorf(corner.x), corner.z - floorf(corner.z)), 0.0, 0.02, "barrier corners lie on the line")
+	assert_gt(off_grid, 0, "the fence follows the line, not the pixel edges")
 
 
 func test_water_gets_a_water_mesh() -> void:

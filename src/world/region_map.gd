@@ -10,6 +10,8 @@ extends RefCounted
 ##   tile's floor height (mapgen.md), by an exact Euclidean nearest-feature transform.
 ##   Low tiles (not walkable, but see-through: water) never fill space.
 ##   Open connectors end in that wall, so they're sealed.
+## - Shore pixels (ShoreField) dip into the water along a smooth, seeded waterline;
+##   their corner and ground heights come from ShoreField's grid.
 ## - Heights are in RoomDef.HEIGHT_STEP steps. Neighbouring pixels up to STEP_LIMIT
 ##   apart form a slope; more is a ledge, which can be dropped off but not climbed.
 ##
@@ -24,10 +26,7 @@ const STEP_LIMIT: int = 2
 const ARRIVAL_CLEARANCE: int = 3
 ## A low tile's surface (water) sits this far below its floor height, in metres.
 const LOW_DROP: float = 0.3
-## Floor corners touching a low tile within STEP_LIMIT dip this far below its surface,
-## so the floor slopes into the water and the waterline crosses shore pixels about
-## halfway (LOW_DROP above, SHORE_DIP below), turning the steps of a pixel outline into
-## diagonals.
+## Shore floor (ShoreField) dips at most this far below the water's surface.
 const SHORE_DIP: float = 0.3
 
 
@@ -62,6 +61,11 @@ var spawns: Array[Spawn] = []
 var chests: Array[Chest] = []
 ## Destination -> where the party arrives, in the far end of that exit's room.
 var arrivals: Dictionary[String, Vector3] = {}
+## The layout's seed, for realization details drawn from the map (the shore's line).
+var seed_value: int = 0
+
+## Shore pixels' grids by pixel index, made on first use.
+var _shore_cells: Dictionary[int, ShoreField.Cell] = {}
 
 
 static func build(layout: Layout, tiles: TileRegistry) -> RegionMap:
@@ -109,30 +113,40 @@ func height_at(at: Vector2i) -> int:
 
 ## The floor's height in metres at the corners of pixel `at`: [top-left, top-right,
 ## bottom-right, bottom-left]. Each corner averages the pixels around it whose floor is
-## within STEP_LIMIT of this one's, so slopes are smooth and ledges stay sheer. A
-## walkable pixel's corner that touches a low tile within STEP_LIMIT dips SHORE_DIP
-## below that tile's surface instead.
+## within STEP_LIMIT of this one's, so slopes are smooth and ledges stay sheer. A shore
+## pixel's corners come from its ShoreField grid.
 func corner_heights(at: Vector2i) -> PackedFloat32Array:
+	var cell: ShoreField.Cell = shore_cell(at)
+	if cell != null:
+		var last: int = ShoreField.SUB
+		return PackedFloat32Array([cell.heights[cell.at(0, 0)], cell.heights[cell.at(last, 0)], cell.heights[cell.at(last, last)], cell.heights[cell.at(0, last)]])
+	return plain_corner_heights(at)
+
+
+## corner_heights without the shore.
+func plain_corner_heights(at: Vector2i) -> PackedFloat32Array:
 	var own: int = height_at(at)
-	var walkable: bool = is_walkable(at)
 	var out: PackedFloat32Array = PackedFloat32Array()
 	for corner: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
 		var total: int = 0
 		var count: int = 0
-		var shore: float = INF
 		for d: Vector2i in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
 			var p: Vector2i = at + corner + d
-			var code: int = code_at(p)
-			if code == 0:
-				continue
-			var h: int = height_at(p)
-			if absi(h - own) <= STEP_LIMIT:
-				total += h
+			if code_at(p) != 0 and absi(height_at(p) - own) <= STEP_LIMIT:
+				total += height_at(p)
 				count += 1
-				if walkable and is_low_code(code):
-					shore = minf(shore, h * RoomDef.HEIGHT_STEP - LOW_DROP - SHORE_DIP)
-		out.append(minf(float(total) / count * RoomDef.HEIGHT_STEP, shore))
+		out.append(float(total) / maxi(1, count) * RoomDef.HEIGHT_STEP)
 	return out
+
+
+## Shore pixel `at`'s grid (ShoreField), or null if it isn't one.
+func shore_cell(at: Vector2i) -> ShoreField.Cell:
+	if not has_pixel(at):
+		return null
+	var index: int = at.y * size.x + at.x
+	if not _shore_cells.has(index):
+		_shore_cells[index] = ShoreField.build_cell(self, at, plain_corner_heights(at)) if ShoreField.is_shore(self, at) else null
+	return _shore_cells[index]
 
 
 ## The floor's height in metres under world position (x, z), on the same surface the
@@ -141,9 +155,12 @@ func ground_height(x: float, z: float) -> float:
 	var at: Vector2i = Vector2i(floori(x), floori(z))
 	if code_at(at) == 0:
 		return height_at(at) * RoomDef.HEIGHT_STEP
-	var c: PackedFloat32Array = corner_heights(at)
 	var u: float = x - at.x
 	var v: float = z - at.y
+	var cell: ShoreField.Cell = shore_cell(at)
+	if cell != null:
+		return cell.height_at(u, v)
+	var c: PackedFloat32Array = plain_corner_heights(at)
 	return lerpf(lerpf(c[0], c[1], u), lerpf(c[3], c[2], u), v)
 
 
@@ -193,6 +210,7 @@ func to_bytes() -> PackedByteArray:
 
 func _build(layout: Layout, tiles: TileRegistry) -> void:
 	size = layout.region.size
+	seed_value = layout.seed_value
 	chunks = Vector2i(ceili(float(size.x) / CHUNK), ceili(float(size.y) / CHUNK))
 	active.resize(chunks.x * chunks.y)
 	codes.resize(size.x * size.y)

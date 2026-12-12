@@ -10,6 +10,10 @@ extends RefCounted
 ##   Few wide blades make a leafy weed.
 ## - flower: one to three stems, each with a few leaves and a five-petal head. Params:
 ##   "height", "stem" and "color" (the petals), optional "center".
+## - reed: a tuft of tall, nearly upright stems with a few arching strap leaves, for
+##   shores. Params: "height", "color", optional "tip", "stems" (how many, at gameplay
+##   detail), "width" (a stem's width) and "head" (a cattail's seed-head colour: some
+##   stems carry one).
 ##
 ## Plants stand on y = 0, their bases sunk a little so slopes never show their foot.
 ## Normals lean toward straight up, so thin blades light like the ground they grow
@@ -20,6 +24,8 @@ const SINK: float = 0.05
 const UPRIGHT: float = 0.75
 const DEFAULT_BLADES: int = 7
 const DEFAULT_WIDTH: float = 0.035
+const DEFAULT_STEMS: int = 7
+const DEFAULT_REED_WIDTH: float = 0.022
 
 
 static func grass(params: Dictionary, seed_value: int, detail: FlatMesh.Detail) -> FlatMesh:
@@ -86,6 +92,63 @@ static func flower(params: Dictionary, seed_value: int, detail: FlatMesh.Detail)
 			out.tri(middle, left, right, center, face)
 	_stand_up(out)
 	return out
+
+
+static func reed(params: Dictionary, seed_value: int, detail: FlatMesh.Detail) -> FlatMesh:
+	var rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive_named(seed_value, "gen.reed"))
+	var height_range: Vector2 = params.get("height", Vector2(0.8, 1.2))
+	var color: Color = params.get("color", Color(0.08, 0.16, 0.04))
+	var tip: Color = params.get("tip", color.lightened(0.2))
+	var width: float = params.get("width", DEFAULT_REED_WIDTH)
+	var stems: int = params.get("stems", DEFAULT_STEMS)
+	var has_head: bool = params.has("head")
+	var head: Color = params.get("head", color)
+	var sides: int = 4 if detail == FlatMesh.Detail.GAMEPLAY else 6
+	if detail == FlatMesh.Detail.INSPECTION:
+		stems *= 2
+	var out: FlatMesh = FlatMesh.new()
+	var spread: float = height_range.y * 0.12
+	for i: int in stems:
+		var angle: float = TAU * (float(i) + rng.randf_range(-0.35, 0.35)) / stems
+		var outward: Vector3 = Vector3(cos(angle), 0.0, sin(angle))
+		var base: Vector3 = outward * spread * sqrt(rng.randf()) - Vector3(0.0, SINK, 0.0)
+		var height: float = rng.randf_range(height_range.x, height_range.y)
+		var shade: float = rng.randf_range(0.85, 1.1)
+		if i % 3 == 2:
+			# A strap leaf, shorter and arching out.
+			_blade(out, base, outward, height * rng.randf_range(0.55, 0.8) + SINK, rng.randf_range(0.35, 0.6), width * 2.2, color * shade * 0.9, tip * shade, rng)
+			continue
+		var lean: float = rng.randf_range(0.02, 0.14)
+		_blade(out, base, outward, height + SINK, lean, width, color * shade, tip * shade, rng)
+		if has_head and i % 3 == 0:
+			# A cattail: a short, thick spike most of the way up the stem.
+			var top: Vector3 = base + Vector3(0.0, (height + SINK) * (1.0 - lean * 0.45), 0.0) + outward * (height + SINK) * lean * 0.8
+			var from: Vector3 = base.lerp(top, rng.randf_range(0.68, 0.74))
+			var to: Vector3 = base.lerp(top, rng.randf_range(0.84, 0.88))
+			_spike(out, from, to, width * 1.4, sides, head * rng.randf_range(0.9, 1.1))
+	_stand_up(out)
+	return out
+
+
+## A closed-sided prism from `from` to `to`, `radius` thick, with `sides` faces.
+static func _spike(out: FlatMesh, from: Vector3, to: Vector3, radius: float, sides: int, color: Color) -> void:
+	var axis: Vector3 = (to - from).normalized()
+	var u: Vector3 = axis.cross(Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.FORWARD).normalized()
+	var v: Vector3 = axis.cross(u)
+	for k: int in sides:
+		var a0: float = TAU * k / sides
+		var a1: float = TAU * (k + 1) / sides
+		var side0: Vector3 = (u * cos(a0) + v * sin(a0)) * radius
+		var side1: Vector3 = (u * cos(a1) + v * sin(a1)) * radius
+		var facing: Vector3 = (side0 + side1).normalized()
+		out.tri(from + side0, to + side0, to + side1, color, facing)
+		out.tri(from + side0, to + side1, from + side1, color * 0.92, facing)
+	# Rounded off at the top.
+	var cap: Vector3 = to + axis * radius * 1.5
+	for k: int in sides:
+		var a0: float = TAU * k / sides
+		var a1: float = TAU * (k + 1) / sides
+		out.tri(to + (u * cos(a0) + v * sin(a0)) * radius, cap, to + (u * cos(a1) + v * sin(a1)) * radius, color * 1.05, axis)
 
 
 ## A blade from `base`, `length` long, leaning `lean` (0 upright, 1 flat) toward

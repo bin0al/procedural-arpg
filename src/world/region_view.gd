@@ -17,11 +17,11 @@ extends Node3D
 ##   pebbles) they have in UV, blended at corners like the colours; the floor material
 ##   draws them. Kit `scatter` features stand on walkable floor (ChunkDressing).
 ## - Low tiles (RegionMap.low_codes: water) sink RegionMap.LOW_DROP below their floor.
-##   Floor around them dips just under that surface (RegionMap.corner_heights) and the
-##   surface carries on under those shore pixels, so the waterline runs diagonally across
-##   them instead of in steps; where the ground can't dip (a ledge, a forest) a bank
-##   drops to the surface. Water tiles (registry material "water") get the water
-##   material, with UV.x marking the shore; other low tiles the floor's.
+##   Shore pixels around them are drawn on ShoreField's finer grid, their floor dipping
+##   under the surface along a smooth, seeded waterline, and the surface carries on under
+##   them; where the ground can't dip (a ledge, a forest) a bank drops to the surface.
+##   Water tiles (registry material "water") get the water material, with UV.x marking a
+##   pale rim along the line; other low tiles the floor's.
 ## - Palettes (Q5): every mesh and feature is split by its tile's dither palette
 ##   (RegionPalettes), each part drawn with that palette's materials, which mark its
 ##   pixels for WorldStyle.
@@ -29,7 +29,8 @@ extends Node3D
 ##   from below only, so it can be dropped off but not climbed. Floor that ends at
 ##   nothing (the region's edge) gets an invisible wall. Low tiles are fenced by
 ##   barriers on Fighter.LAYER_BARRIER instead, which stop fighters but not sight, aim
-##   or projectiles.
+##   or projectiles: along the waterline across shore pixels, on the pixel edge at a
+##   ledge.
 
 const WALL_HEIGHT: float = 4.0
 ## Wall sides are darker than their tops.
@@ -86,6 +87,13 @@ class Surface:
 		if not corner_uvs.is_empty():
 			for k: int in 4:
 				uvs[base + k] = corner_uvs[k]
+
+
+	## Replaces the last quad's normals, one per corner.
+	func set_last_normals(corner_normals: PackedVector3Array) -> void:
+		var base: int = normals.size() - 4
+		for k: int in 4:
+			normals[base + k] = corner_normals[k]
 
 
 	## Appends another surface's triangles.
@@ -195,14 +203,13 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 			var x: float = grid.ox + i
 			var z: float = grid.oy + j
 			if grid.walk[p] == 1:
-				_floor(grid, i, j, x, z, colors[code], _part(_ground, by_code[code]), faces)
+				var cell: ShoreField.Cell = map.shore_cell(Vector2i(grid.ox + i, grid.oy + j))
+				if cell != null:
+					_shore_floor(grid, i, j, x, z, colors[code], cell, by_code[code])
+					_shore_water(cell, x, z, colors[cell.code], _part(_water if _water_codes[cell.code] == 1 else _sunken, by_code[cell.code]))
+					_waterline(cell, x, z, barriers)
+				_floor(grid, i, j, x, z, colors[code], cell == null, faces)
 				_edges(grid, p, x, z, faces)
-				var shore: Array = grid.shore_water(i, j)
-				if shore[0] != 0:
-					var level: float = shore[1]
-					var surface: Surface = _part(_water if _water_codes[shore[0]] == 1 else _sunken, by_code[shore[0]])
-					var tint: Color = colors[shore[0]]
-					surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), PackedColorArray([tint, tint, tint, tint]), PackedVector2Array([Vector2.RIGHT, Vector2.RIGHT, Vector2.RIGHT, Vector2.RIGHT]))
 				continue
 			if grid.low[p] == 1:
 				_low(grid, p, x, z, colors, dresses, barriers)
@@ -316,6 +323,7 @@ class ChunkGrid:
 	const BORDER: int = 2
 
 	var size: Vector2i
+	var map: RegionMap
 	var ox: int = 0
 	var oy: int = 0
 	var w: int = 0
@@ -334,7 +342,8 @@ class ChunkGrid:
 	var even: PackedByteArray = PackedByteArray()
 
 
-	func _init(map: RegionMap, chunk: Vector2i) -> void:
+	func _init(region_map: RegionMap, chunk: Vector2i) -> void:
+		map = region_map
 		var origin: Vector2i = chunk * RegionMap.CHUNK
 		size = Vector2i(mini(map.size.x, origin.x + RegionMap.CHUNK), mini(map.size.y, origin.y + RegionMap.CHUNK)) - origin
 		ox = origin.x - BORDER
@@ -426,25 +435,13 @@ class ChunkGrid:
 		return PackedVector2Array([corner_details[c], corner_details[c + 1], corner_details[c + w + 2], corner_details[c + w + 1]])
 
 
-	## 1 in x for each corner of pixel (i, j), in corners() order, that touches a
-	## realized pixel that isn't low: the shore of a pond.
-	func shore_at(i: int, j: int) -> PackedVector2Array:
-		var out: PackedVector2Array = PackedVector2Array()
-		for corner: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
-			var touches: float = 0.0
-			for p: int in [(corner.y - 1) * w + corner.x - 1, (corner.y - 1) * w + corner.x, corner.y * w + corner.x - 1, corner.y * w + corner.x]:
-				if codes[p] != 0 and low[p] == 0:
-					touches = 1.0
-			out.append(Vector2(touches, 0.0))
-		return out
-
-
 	## Pixel (i, j)'s corner heights: [top-left, top-right, bottom-right, bottom-left],
-	## dipped at the shore like RegionMap.corner_heights.
+	## like RegionMap.corner_heights (shore pixels from their ShoreField grid).
 	func corners(i: int, j: int) -> PackedFloat32Array:
+		if walk[j * w + i] == 1 and map.shore_cell(Vector2i(ox + i, oy + j)) != null:
+			return map.corner_heights(Vector2i(ox + i, oy + j))
 		var out: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 		var own: int = heights[j * w + i]
-		var walkable: bool = walk[j * w + i] == 1
 		var k: int = 0
 		for corner: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
 			var c: int = corner.y * (w + 1) + corner.x
@@ -459,38 +456,20 @@ class ChunkGrid:
 						total += heights[p]
 						count += 1
 				out[k] = float(total) / maxi(1, count) * RoomDef.HEIGHT_STEP
-			if walkable:
-				for p: int in around:
-					if low[p] == 1 and absi(heights[p] - own) <= RegionMap.STEP_LIMIT:
-						out[k] = minf(out[k], heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP - RegionMap.SHORE_DIP)
 			k += 1
 		return out
 
 
-	## For a walkable pixel whose floor dips into a low tile, that tile's code and surface
-	## height: the water running on under the shore. [0, 0.0] if none.
-	func shore_water(i: int, j: int) -> Array:
-		var own: int = heights[j * w + i]
-		var best: Array = [0, INF]
-		for dj: int in range(-1, 2):
-			for di: int in range(-1, 2):
-				var p: int = (j + dj) * w + i + di
-				if low[p] == 1 and absi(heights[p] - own) <= RegionMap.STEP_LIMIT:
-					var level: float = heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
-					if level < best[1]:
-						best = [codes[p], level]
-		return best if best[0] != 0 else [0, 0.0]
-
-
-## A walkable pixel's quad, and skirts (with ledge collision) toward its east and south
-## neighbours where their floors don't meet.
-func _floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, surface: Surface, faces: PackedVector3Array) -> void:
+## A walkable pixel's quad (if `quad`: shore pixels draw their own), and skirts (with
+## ledge collision) toward its east and south neighbours where their floors don't meet.
+func _floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, quad: bool, faces: PackedVector3Array) -> void:
 	var c: PackedFloat32Array = grid.corners(i, j)
-	if grid.corner_colors.is_empty():
-		surface.quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), color)
-	else:
-		surface.blended_quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), grid.colors_at(i, j), grid.details_at(i, j))
 	var p: int = j * grid.w + i
+	var surface: Surface = _part(_ground, palettes.by_code[grid.codes[p]])
+	if quad and grid.corner_colors.is_empty():
+		surface.quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), color)
+	elif quad:
+		surface.blended_quad(Vector3(x, c[0], z), Vector3(x + 1, c[1], z), Vector3(x + 1, c[2], z + 1), Vector3(x, c[3], z + 1), grid.colors_at(i, j), grid.details_at(i, j))
 	var own: int = grid.heights[p]
 	var shade: Color = color * SIDE_SHADE
 	# East: our right edge (top-right, bottom-right) against their left (top-left, bottom-left).
@@ -512,6 +491,151 @@ func _floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, s
 			_skirt(Vector3(x + 1, 0, z + 1), Vector3(x, 0, z + 1), s[1], s[0], c[3], c[2], shade, surface, faces, ledge)
 
 
+## A shore pixel's floor on ShoreField's grid, colours and details blended across it.
+## Sub-quads that reach under the water go with the sunken floor, off the navigation mesh.
+func _shore_floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, cell: ShoreField.Cell, palette: int) -> void:
+	var blended: bool = not grid.corner_colors.is_empty()
+	var corner_colors: PackedColorArray = grid.colors_at(i, j) if blended else PackedColorArray([color, color, color, color])
+	var corner_details: PackedVector2Array = grid.details_at(i, j) if blended else PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	var sub: int = ShoreField.SUB
+	for b: int in sub:
+		for a: int in sub:
+			var points: Array[Vector2i] = [Vector2i(a, b), Vector2i(a + 1, b), Vector2i(a + 1, b + 1), Vector2i(a, b + 1)]
+			var vertices: PackedVector3Array = PackedVector3Array()
+			var quad_colors: PackedColorArray = PackedColorArray()
+			var quad_details: PackedVector2Array = PackedVector2Array()
+			var wet: bool = false
+			for point: Vector2i in points:
+				var u: float = float(point.x) / sub
+				var v: float = float(point.y) / sub
+				vertices.append(Vector3(x + u, cell.heights[cell.at(point.x, point.y)], z + v))
+				quad_colors.append(corner_colors[0].lerp(corner_colors[1], u).lerp(corner_colors[3].lerp(corner_colors[2], u), v))
+				quad_details.append(corner_details[0].lerp(corner_details[1], u).lerp(corner_details[3].lerp(corner_details[2], u), v))
+				wet = wet or cell.g[cell.at(point.x, point.y)] <= 0.0
+			var target: Surface = _part(_sunken if wet else _ground, palette)
+			target.blended_quad(vertices[0], vertices[1], vertices[2], vertices[3], quad_colors, quad_details)
+			target.set_last_normals(_cell_normals(cell, points))
+
+
+## The water under a shore pixel, on its grid, wherever it reaches the line, with the
+## pale rim (UV.x) along it.
+static func _shore_water(cell: ShoreField.Cell, x: float, z: float, tint: Color, surface: Surface) -> void:
+	var sub: int = ShoreField.SUB
+	var tints: PackedColorArray = PackedColorArray([tint, tint, tint, tint])
+	for b: int in sub:
+		for a: int in sub:
+			var points: Array[Vector2i] = [Vector2i(a, b), Vector2i(a + 1, b), Vector2i(a + 1, b + 1), Vector2i(a, b + 1)]
+			var lowest: float = INF
+			var rims: PackedVector2Array = PackedVector2Array()
+			var vertices: PackedVector3Array = PackedVector3Array()
+			for point: Vector2i in points:
+				var g: float = cell.g[cell.at(point.x, point.y)]
+				lowest = minf(lowest, g)
+				rims.append(Vector2(ShoreField.rim(g), 0.0))
+				vertices.append(Vector3(x + float(point.x) / sub, cell.level, z + float(point.y) / sub))
+			if lowest < 0.05:
+				surface.blended_quad(vertices[0], vertices[1], vertices[2], vertices[3], tints, rims)
+
+
+## The land the line rounds into a low shore pixel (and the floor just under the water
+## beside it), coloured and dithered like the land next to it. Off the navigation mesh.
+func _wet_floor(grid: ChunkGrid, p: int, x: float, z: float, cell: ShoreField.Cell, colors: PackedColorArray) -> void:
+	var w: int = grid.w
+	var land_code: int = 0
+	for n: int in [p - w, p + 1, p + w, p - 1, p - w - 1, p - w + 1, p + w - 1, p + w + 1]:
+		if grid.walk[n] == 1:
+			land_code = grid.codes[n]
+			break
+	if land_code == 0:
+		return
+	# Corners touching no land have no blended colour: take the others'.
+	var corner_colors: PackedColorArray = PackedColorArray([colors[land_code], colors[land_code], colors[land_code], colors[land_code]])
+	if not grid.corner_colors.is_empty():
+		var blended: PackedColorArray = grid.colors_at(p % w, p / w)
+		var total: Color = Color(0, 0, 0, 0)
+		var count: int = 0
+		for color: Color in blended:
+			if color.a > 0.0:
+				total += color
+				count += 1
+		if count > 0:
+			for k: int in 4:
+				corner_colors[k] = blended[k] if blended[k].a > 0.0 else total / count
+	var surface: Surface = _part(_sunken, palettes.by_code[land_code])
+	var sub: int = ShoreField.SUB
+	for b: int in sub:
+		for a: int in sub:
+			var points: Array[Vector2i] = [Vector2i(a, b), Vector2i(a + 1, b), Vector2i(a + 1, b + 1), Vector2i(a, b + 1)]
+			var highest: float = -INF
+			var vertices: PackedVector3Array = PackedVector3Array()
+			var quad_colors: PackedColorArray = PackedColorArray()
+			for point: Vector2i in points:
+				var u: float = float(point.x) / sub
+				var v: float = float(point.y) / sub
+				highest = maxf(highest, cell.g[cell.at(point.x, point.y)])
+				vertices.append(Vector3(x + u, cell.heights[cell.at(point.x, point.y)], z + v))
+				quad_colors.append(corner_colors[0].lerp(corner_colors[1], u).lerp(corner_colors[3].lerp(corner_colors[2], u), v))
+			if highest > -0.3:
+				surface.blended_quad(vertices[0], vertices[1], vertices[2], vertices[3], quad_colors)
+				surface.set_last_normals(_cell_normals(cell, points))
+
+
+## Smooth normals at grid points of a shore cell, from its heights (one-sided at its
+## edges), so banks shade smoothly instead of facet by facet.
+static func _cell_normals(cell: ShoreField.Cell, points: Array[Vector2i]) -> PackedVector3Array:
+	var sub: int = ShoreField.SUB
+	var out: PackedVector3Array = PackedVector3Array()
+	for point: Vector2i in points:
+		var left: int = maxi(point.x - 1, 0)
+		var right: int = mini(point.x + 1, sub)
+		var up: int = maxi(point.y - 1, 0)
+		var down: int = mini(point.y + 1, sub)
+		var slope_x: float = (cell.heights[cell.at(right, point.y)] - cell.heights[cell.at(left, point.y)]) * sub / (right - left)
+		var slope_z: float = (cell.heights[cell.at(point.x, down)] - cell.heights[cell.at(point.x, up)]) * sub / (down - up)
+		out.append(Vector3(-slope_x, 1.0, -slope_z).normalized())
+	return out
+
+
+## Barriers along the waterline across a shore pixel (marching squares on its grid),
+## facing the land.
+static func _waterline(cell: ShoreField.Cell, x: float, z: float, barriers: PackedVector3Array) -> void:
+	var sub: int = ShoreField.SUB
+	var bottom: float = cell.level - 1.0
+	var top: float = cell.level + WALL_HEIGHT + 1.0
+	for b: int in sub:
+		for a: int in sub:
+			var points: Array[Vector2i] = [Vector2i(a, b), Vector2i(a + 1, b), Vector2i(a + 1, b + 1), Vector2i(a, b + 1)]
+			var g: PackedFloat32Array = PackedFloat32Array()
+			for point: Vector2i in points:
+				g.append(cell.g[cell.at(point.x, point.y)])
+			# Where each side (top, right, bottom, left) crosses the line, in the pixel.
+			var crossings: PackedVector2Array = PackedVector2Array()
+			for side: int in 4:
+				var next: int = (side + 1) % 4
+				if (g[side] > 0.0) != (g[next] > 0.0):
+					var t: float = g[side] / (g[side] - g[next])
+					crossings.append(Vector2(points[side]).lerp(Vector2(points[next]), t) / sub)
+			var segments: Array[PackedVector2Array] = []
+			if crossings.size() == 2:
+				segments.append(PackedVector2Array([crossings[0], crossings[1]]))
+			elif crossings.size() == 4:
+				# A saddle: the middle decides which corners the line cuts off.
+				if ((g[0] + g[1] + g[2] + g[3]) > 0.0) == (g[0] > 0.0):
+					segments.append_array([PackedVector2Array([crossings[0], crossings[1]]), PackedVector2Array([crossings[2], crossings[3]])])
+				else:
+					segments.append_array([PackedVector2Array([crossings[3], crossings[0]]), PackedVector2Array([crossings[1], crossings[2]])])
+			for segment: PackedVector2Array in segments:
+				var from: Vector2 = segment[0]
+				var to: Vector2 = segment[1]
+				var across: Vector2 = Vector2(from.y - to.y, to.x - from.x).normalized() * 0.01
+				var middle: Vector2 = (from + to) * 0.5
+				if cell.g_at(middle.x + across.x, middle.y + across.y) < cell.g_at(middle.x - across.x, middle.y - across.y):
+					var swap: Vector2 = from
+					from = to
+					to = swap
+				_face(barriers, Vector3(x + from.x, top, z + from.y), Vector3(x + to.x, top, z + to.y), Vector3(x + to.x, bottom, z + to.y), Vector3(x + from.x, bottom, z + from.y))
+
+
 ## A low pixel (water): its surface LOW_DROP below its floor on `surface`, a step down to
 ## lower low neighbours, banks (on `banks`) down from the floor around it, and barriers
 ## toward walkable neighbours. Walls draw their own sides down to it.
@@ -521,7 +645,15 @@ func _low(grid: ChunkGrid, p: int, x: float, z: float, colors: PackedColorArray,
 	var surface: Surface = _part(_water if _water_codes[code] == 1 else _sunken, palettes.by_code[code])
 	var level: float = grid.heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
 	var flat: PackedColorArray = PackedColorArray([colors[code], colors[code], colors[code], colors[code]])
-	surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), flat, grid.shore_at(p % w, p / w))
+	var pixel: Vector2i = Vector2i(grid.ox + p % w, grid.oy + p / w)
+	var cell: ShoreField.Cell = map.shore_cell(pixel)
+	if cell != null:
+		_shore_water(cell, x, z, colors[code], surface)
+		_wet_floor(grid, p, x, z, cell, colors)
+		_waterline(cell, x, z, barriers)
+	else:
+		# At least a metre from any land: no rim.
+		surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), flat)
 	for side: int in 4:
 		var n: int = p + [1, -1, -w, w][side]
 		var next_code: int = grid.codes[n]
@@ -540,10 +672,14 @@ func _low(grid: ChunkGrid, p: int, x: float, z: float, colors: PackedColorArray,
 			var c: PackedFloat32Array = grid.corners(n % w, n / w)
 			var under_left: int = [3, 1, 2, 0][side]
 			var under_right: int = [0, 2, 3, 1][side]
-			if c[under_left] > level + 0.001 or c[under_right] > level + 0.001:
+			var shore: bool = absi(grid.heights[n] - grid.heights[p]) <= RegionMap.STEP_LIMIT
+			# Shore pixels meet the water on their grids (ShoreField); a ledge needs a bank.
+			if not shore and (c[under_left] > level + 0.001 or c[under_right] > level + 0.001):
 				_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), maxf(c[under_right], level), maxf(c[under_left], level), level, level, colors[next_code] * SIDE_SHADE, _part(_sunken, palettes.by_code[next_code]), barriers, false)
-			var top: float = maxf(c[under_left], c[under_right]) + WALL_HEIGHT
-			_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, level - 1.0, level - 1.0, Color.WHITE, null, barriers, true)
+			# Shore pixels fence the waterline (ShoreField); a ledge is fenced here.
+			if not shore:
+				var top: float = maxf(c[under_left], c[under_right]) + WALL_HEIGHT
+				_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, level - 1.0, level - 1.0, Color.WHITE, null, barriers, true)
 		elif dresses[next_code] != null and dresses[next_code].fills():
 			var floor_at: float = grid.heights[n] * RoomDef.HEIGHT_STEP
 			_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), floor_at, floor_at, level, level, dresses[next_code].ground * SIDE_SHADE, _part(_sunken, palettes.by_code[next_code]), barriers, false)
@@ -588,10 +724,17 @@ func _roof_edges(grid: ChunkGrid, p: int, roofed: PackedByteArray, roof_tops: Pa
 
 
 ## One MultiMesh per feature variant the chunk holds.
+## The palette a feature draws in: its pixel's, or for shore features its land's.
+func _feature_palette(placement: ChunkDressing.Placement) -> int:
+	if placement.palette_pixel.x >= 0:
+		return palettes.by_code[map.code_at(placement.palette_pixel)]
+	return palettes.at_point(map, placement.position.x, placement.position.z)
+
+
 func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 	var groups: Dictionary[String, Array] = {}
 	for placement: ChunkDressing.Placement in dressing.placements:
-		var palette: int = palettes.at_point(map, placement.position.x, placement.position.z)
+		var palette: int = _feature_palette(placement)
 		var key: String = "%s/%d%s%s" % [placement.feature, placement.variant, "/s" if placement.scatter else "", "/p%d" % palette if palette != 0 else ""]
 		if not groups.has(key):
 			groups[key] = []
@@ -602,7 +745,7 @@ func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 		var group: Array = groups[key]
 		var first: ChunkDressing.Placement = group[0]
 		var plant: bool = kit.features[first.feature].is_plant()
-		var group_materials: WorldMaterials.Group = materials.group(palettes.at_point(map, first.position.x, first.position.z))
+		var group_materials: WorldMaterials.Group = materials.group(_feature_palette(first))
 		var multimesh: MultiMesh = MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.use_colors = true

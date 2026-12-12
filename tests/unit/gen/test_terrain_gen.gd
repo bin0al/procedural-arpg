@@ -12,6 +12,8 @@ const GRASS: Dictionary = {"height": Vector2(0.45, 0.85), "color": Color(0.05, 0
 const FLOWER: Dictionary = {"height": Vector2(0.3, 0.5), "stem": Color(0.05, 0.1, 0.03), "color": Color(0.8, 0.78, 0.7), "center": Color(0.7, 0.4, 0.02)}
 const GOLDEN_GRASS: String = "87b7e25f14c9e5d784b10464343d661729f995ca4b8767d43ae87965e6d17bca"
 const GOLDEN_FLOWER: String = "7fba370f0bd685a2f8ff57893d329f4c4a19d52740cc24d2831361f6d441a1ed"
+const REED: Dictionary = {"height": Vector2(0.95, 1.4), "color": Color(0.05, 0.12, 0.02), "tip": Color(0.2, 0.25, 0.06), "head": Color(0.1, 0.04, 0.02), "stems": 8}
+const GOLDEN_REED: String = "356b7b1d8b0b3b2995bfffd95408d26d76d794efc93522e576c218039f9ecaea"
 
 
 func test_same_seed_same_mesh() -> void:
@@ -70,8 +72,19 @@ func test_grass_has_three_triangles_a_blade() -> void:
 	assert_gt(PlantGen.flower(FLOWER, 3, FlatMesh.Detail.INSPECTION).triangle_count(), PlantGen.flower(FLOWER, 3, FlatMesh.Detail.GAMEPLAY).triangle_count())
 
 
+func test_reeds_stand_tall_and_cattails_carry_heads() -> void:
+	for seed_value: int in 6:
+		var box: AABB = PlantGen.reed(REED, seed_value, FlatMesh.Detail.GAMEPLAY).aabb()
+		assert_almost_eq(box.position.y, -PlantGen.SINK, 0.001, "stems sink below the ground")
+		assert_between(box.end.y, 0.95 * 0.85, 1.4 + 0.05, "about their height")
+	var plain: Dictionary = REED.duplicate()
+	plain.erase("head")
+	assert_gt(PlantGen.reed(REED, 3, FlatMesh.Detail.GAMEPLAY).triangle_count(), PlantGen.reed(plain, 3, FlatMesh.Detail.GAMEPLAY).triangle_count(), "heads add triangles")
+	assert_gt(PlantGen.reed(REED, 3, FlatMesh.Detail.INSPECTION).triangle_count(), PlantGen.reed(REED, 3, FlatMesh.Detail.GAMEPLAY).triangle_count())
+
+
 func test_plant_normals_lean_up() -> void:
-	for mesh: FlatMesh in [PlantGen.grass(GRASS, 4, FlatMesh.Detail.GAMEPLAY), PlantGen.flower(FLOWER, 4, FlatMesh.Detail.GAMEPLAY)]:
+	for mesh: FlatMesh in [PlantGen.grass(GRASS, 4, FlatMesh.Detail.GAMEPLAY), PlantGen.flower(FLOWER, 4, FlatMesh.Detail.GAMEPLAY), PlantGen.reed(REED, 4, FlatMesh.Detail.GAMEPLAY)]:
 		for normal: Vector3 in mesh.normals:
 			assert_gt(normal.y, 0.4, "lit like the ground they stand on")
 
@@ -79,3 +92,4 @@ func test_plant_normals_lean_up() -> void:
 func test_golden_plants() -> void:
 	assert_eq(Golden.sha256_hex(PlantGen.grass(GRASS, 20261211, FlatMesh.Detail.GAMEPLAY).to_bytes()), GOLDEN_GRASS)
 	assert_eq(Golden.sha256_hex(PlantGen.flower(FLOWER, 20261211, FlatMesh.Detail.GAMEPLAY).to_bytes()), GOLDEN_FLOWER)
+	assert_eq(Golden.sha256_hex(PlantGen.reed(REED, 20261211, FlatMesh.Detail.GAMEPLAY).to_bytes()), GOLDEN_REED)

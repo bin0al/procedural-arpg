@@ -25,6 +25,8 @@ const SCATTER_FLOOR: String = "\"floor\": { \"ground\": \"#4a6339\", \"detail\":
 ## A palette name goes after this line of KIT.
 const PALETTE_AFTER: String = "\"tile_set\": \"test\",\n"
 const PALETTE: String = "\"palette\": \"forest\",\n"
+## The plain floor tile's line in KIT.
+const FLOOR_TILE: String = "\"floor\": { \"ground\": \"#4a6339\" }"
 const GOLDEN_SCATTER: String = "8022f3a2c7193f7f7c40131da2e33cf295308327912660f7c3bfadbda11cd122"
 
 
@@ -55,6 +57,11 @@ func test_forest_kit_loads() -> void:
 	assert_true(result.kit.tiles["forest.dense_forest"].fills())
 	assert_eq(result.kit.palette, "forest", "the forest dithers to its palette (Q5)")
 	assert_eq(result.kit.tiles["forest.water"].palette, "water", "and its water to the water palette")
+	var shore: FeatureKit.Shore = result.kit.tiles["forest.water"].shore
+	assert_not_null(shore, "reeds grow along the forest's water")
+	for feature: String in shore.features:
+		assert_eq(result.kit.features[feature].generator, "reed")
+		assert_true(result.kit.features[feature].is_plant(), "reeds sway like plants")
 
 
 func test_palette_names() -> void:
@@ -87,6 +94,13 @@ func test_kit_errors() -> void:
 		"\"detail\" must be one of": KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", "\"floor\": { \"ground\": \"#4a6339\", \"detail\": \"moss\" }"),
 		"\"palette\" must name a palette": KIT.replace(PALETTE_AFTER, PALETTE_AFTER + PALETTE.replace("forest", "jungle")),
 		"tile \"floor\": \"palette\" must name": KIT.replace("\"floor\": { \"ground\": \"#4a6339\" }", "\"floor\": { \"ground\": \"#4a6339\", \"palette\": 3 }"),
+		"shore: \"features\" must name": KIT.replace(FLOOR_TILE, FLOOR_TILE.replace(" }", ", \"shore\": { \"density\": 4 } }")),
+		"shore: \"reed\" names no feature": KIT.replace(FLOOR_TILE, FLOOR_TILE.replace(" }", ", \"shore\": { \"features\": { \"reed\": 1 } } }")),
+		"shore: \"density\"": KIT.replace(FLOOR_TILE, FLOOR_TILE.replace(" }", ", \"shore\": { \"features\": { \"stone\": 1 }, \"density\": 40 } }")),
+		"shore: \"cover\"": KIT.replace(FLOOR_TILE, FLOOR_TILE.replace(" }", ", \"shore\": { \"features\": { \"stone\": 1 }, \"cover\": 0 } }")),
+		"shore: \"clump_size\"": KIT.replace(FLOOR_TILE, FLOOR_TILE.replace(" }", ", \"shore\": { \"features\": { \"stone\": 1 }, \"clump_size\": 0.1 } }")),
+		"shore: unknown field": KIT.replace(FLOOR_TILE, FLOOR_TILE.replace(" }", ", \"shore\": { \"features\": { \"stone\": 1 }, \"size\": 2 } }")),
+		"\"stems\" must be": KIT.replace("\"generator\": \"rock\", \"variants\": 2, \"size\": [0.4, 1.0], \"color\": \"#6b675e\"", "\"generator\": \"reed\", \"height\": [0.4, 1.0], \"color\": \"#6b675e\", \"stems\": 40"),
 		"\"blades\" must be": KIT.replace("\"generator\": \"rock\", \"variants\": 2, \"size\": [0.4, 1.0], \"color\": \"#6b675e\"", "\"generator\": \"grass\", \"height\": [0.4, 1.0], \"color\": \"#6b675e\", \"blades\": 0"),
 	}
 	for expected: String in cases:

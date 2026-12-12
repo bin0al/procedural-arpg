@@ -14,6 +14,13 @@ extends RefCounted
 ## A walkable tile's `scatter` features (grass, flowers, pebbles) stand at random points
 ## of its pixels, on the floor's surface, at the kit's density. Each pixel draws from its
 ## own seed (Seeds.mix), so changing one pixel never moves the plants on another.
+##
+## A low tile's `shore` features (reeds) grow in a band along its waterline (ShoreField),
+## from SHORE_WATER metres out in the water to SHORE_LAND up the bank, in clumps: a
+## seeded noise CLUMP_SIZE across, cut so `cover` of the shore has clumps, sets where
+## they grow, and a finer one varies how thick each clump is. Candidates sit on a
+## jittered grid of SHORE_GRID per pixel side, each kept by its density, drawn per pixel
+## like scatter.
 
 ## Fill features stand between NEAREST and TREE_BAND metres from walkable floor.
 const NEAREST: float = 0.8
@@ -27,6 +34,11 @@ const CANOPY_SCALE: Vector2 = Vector2(1.1, 1.4)
 ## drawn up to FLOOR_BAND metres in.
 const ROOF_GAP: float = 5.0
 const FLOOR_BAND: float = 6.0
+## The shore band, in metres of ShoreField's g either side of the waterline.
+const SHORE_WATER: float = 0.6
+const SHORE_LAND: float = 0.15
+## Shore candidates per pixel side.
+const SHORE_GRID: int = 4
 ## Chamfer distance units per pixel step (4 per diagonal step), about 3 per metre.
 const UNIT: int = 3
 const FAR: int = 1 << 20
@@ -45,8 +57,11 @@ class Placement:
 	var shade: float = 1.0
 	## A canopy tree, standing beyond TREE_BAND.
 	var canopy: bool = false
-	## Scattered over walkable floor.
+	## Scattered over walkable floor, or along a shore: small, casting no shadow.
 	var scatter: bool = false
+	## For shore features, the land pixel whose palette they draw in (they may stand in
+	## the water); (-1, -1) for the pixel they stand on.
+	var palette_pixel: Vector2i = Vector2i(-1, -1)
 
 
 ## The chunk's first pixel and its size in pixels.
@@ -96,6 +111,7 @@ static func build(map: RegionMap, kit: FeatureKit, region_seed: int, chunk: Vect
 	var canopy_rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive(Seeds.derive_named(region_seed, "world.canopy"), chunk.y * 65536 + chunk.x))
 	out._place_fill(map, kit, dresses, field, ox, oy, w, canopy_rng, true)
 	out._place_scatter(map, kit, dresses, Seeds.derive_named(region_seed, "world.scatter"))
+	out._place_shore(map, kit, dresses, region_seed)
 	return out
 
 
@@ -260,6 +276,73 @@ func _add(feature: String, variant: int, position: Vector3, yaw: float, scale: f
 	p.scale = scale
 	p.shade = shade
 	placements.append(p)
+
+
+## Shore features along the waterline of low tiles that have them, in clumps.
+func _place_shore(map: RegionMap, kit: FeatureKit, dresses: Array[FeatureKit.TileDress], region_seed: int) -> void:
+	var any: bool = false
+	for dress: FeatureKit.TileDress in dresses:
+		any = any or (dress != null and dress.shore != null)
+	if not any:
+		return
+	var shore_seed: int = Seeds.derive_named(region_seed, "world.shore_dressing")
+	var clump_seed: int = Seeds.derive_named(region_seed, "world.shore_clumps")
+	var thick_seed: int = Seeds.derive_named(region_seed, "world.shore_thickness")
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	var step: float = 1.0 / SHORE_GRID
+	for j: int in size.y:
+		for i: int in size.x:
+			var pixel: Vector2i = origin + Vector2i(i, j)
+			var cell: ShoreField.Cell = map.shore_cell(pixel)
+			if cell == null:
+				continue
+			var dress: FeatureKit.TileDress = dresses[cell.code]
+			if dress == null or dress.shore == null:
+				continue
+			var shore: FeatureKit.Shore = dress.shore
+			var land: Vector2i = pixel if map.is_walkable(pixel) else _land_beside(map, pixel)
+			rng.seed = Seeds.mix(shore_seed, pixel.y * 65536 + pixel.x)
+			for b: int in SHORE_GRID:
+				for a: int in SHORE_GRID:
+					# Every candidate draws the same numbers, kept or not.
+					var u: float = (a + rng.randf()) * step
+					var v: float = (b + rng.randf()) * step
+					var keep: float = rng.randf()
+					var pick: float = rng.randf()
+					var variant_roll: int = rng.randi()
+					var yaw: float = rng.randf() * TAU
+					var scale: float = rng.randf_range(0.75, 1.2)
+					var shade: float = rng.randf_range(0.85, 1.12)
+					var at: Vector2 = Vector2(pixel) + Vector2(u, v)
+					var density: float = shore.density * shore_band(cell.g_at(u, v)) * clumps(shore, clump_seed, thick_seed, at)
+					if keep >= density * step * step:
+						continue
+					var feature: String = _weighted(shore.features, pick)
+					_add(feature, variant_roll % kit.features[feature].variants, Vector3(at.x, map.ground_height(at.x, at.y), at.y), yaw, scale, shade)
+					placements[-1].scatter = true
+					placements[-1].palette_pixel = land
+
+
+## How much of the shore density grows at g: all of it near the line, none beyond
+## SHORE_WATER out or SHORE_LAND up.
+static func shore_band(g: float) -> float:
+	return smoothstep(-SHORE_WATER, -SHORE_WATER + 0.25, g) * (1.0 - smoothstep(SHORE_LAND - 0.1, SHORE_LAND, g))
+
+
+## The share of a shore's density at `at`: 0 between clumps, up to about 1.4 in the
+## thickest. Clumps cover about `cover` of the shore.
+static func clumps(shore: FeatureKit.Shore, clump_seed: int, thick_seed: int, at: Vector2) -> float:
+	var cut: float = 1.0 - shore.cover
+	var clump: float = smoothstep(cut - 0.08, cut + 0.08, ShoreField.noise(clump_seed, at, shore.clump_size))
+	return clump * (0.55 + 0.85 * ShoreField.noise(thick_seed, at, shore.clump_size * 0.35))
+
+
+## A walkable pixel among `at`'s neighbours (edges first), or `at` itself if none.
+static func _land_beside(map: RegionMap, at: Vector2i) -> Vector2i:
+	for d: Vector2i in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]:
+		if map.is_walkable(at + d):
+			return at + d
+	return at
 
 
 ## The feature a roll in [0, 1) picks from name -> weight (names in sorted order).
