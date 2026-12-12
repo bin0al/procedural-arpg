@@ -7,7 +7,7 @@ extends ContactSheetSource
 ## lock on, aiming uphill; another stands in the long grass. Each seed gets four cells
 ## from the game's angle: the whole patch, then close-ups of the player on the slope,
 ## the long grass and the pond. Cell n / 4 is the dressing's seed. Lit and dithered by WorldStyle,
-## with the forest kit's palette; `-- --no-dither` shows the frame as rendered.
+## with the forest kit's palettes; `-- --no-dither` shows the frame as rendered.
 
 const KNIGHT: PlayerClassDef = preload("res://data/combat/classes/knight.tres")
 const SIZE: Vector2i = Vector2i(56, 40)
@@ -44,7 +44,8 @@ func build_cell(seed_value: int) -> Node:
 	var fade: WallFade = WallFade.new()
 	fade.world = world
 	root.add_child(fade)
-	world.add_child(RegionView.build(map, _tiles, fade.materials, _kit, seed_value / VIEWS.size()))
+	var region: RegionView = RegionView.build(map, _tiles, fade.materials, _kit, seed_value / VIEWS.size())
+	world.add_child(region)
 	var aiming: PlayerFighter = _player(world, map, SLOPE_PLAYER, Vector3.RIGHT, Color(0.95, 0.75, 0.3))
 	aiming.aim_locked = true
 	_player(world, map, GRASS_PLAYER, Vector3.BACK, Color(0.4, 0.7, 1.0))
@@ -63,7 +64,7 @@ func build_cell(seed_value: int) -> Node:
 	style.world = world
 	root.add_child(style)
 	style.attach(camera)
-	style.use_dither(_kit.dither if _kit != null else null)
+	style.use_palettes(region.palettes.names)
 	return root
 
 

@@ -18,8 +18,7 @@ func _init() -> void:
 	name = "WallFade"
 	_positions.resize(MAX_PLAYERS)
 	var pitch: float = deg_to_rad(PartyFraming.new().pitch_degrees)
-	for material: ShaderMaterial in materials.fading():
-		material.set_shader_parameter("camera_direction", Vector3(0.0, sin(pitch), cos(pitch)))
+	materials.camera_direction = Vector3(0.0, sin(pitch), cos(pitch))
 
 
 func _process(_delta: float) -> void:

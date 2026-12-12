@@ -1,6 +1,6 @@
 extends ContactSheetSource
 ## The game's look (Q5: dither, WorldStyle): each forest room, dressed by its feature
-## kit and dithered to its palette, from the game's camera angle and distance, with a
+## kit and dithered to its palettes, from the game's camera angle and distance, with a
 ## figure in its light pool by the forest's edge. Cell n shows room n (in name order),
 ## dressed with seed n. `-- --no-dither` shows the frames as rendered.
 
@@ -30,7 +30,8 @@ func build_cell(seed_value: int) -> Node:
 	sun.transform = Transform3D(Basis(Vector3(0.866, 0, -0.5), Vector3(-0.4096, 0.5736, -0.7094), Vector3(0.2868, 0.8192, 0.4967)), Vector3.ZERO)
 	root.add_child(sun)
 	var materials: WorldMaterials = WorldMaterials.new()
-	root.add_child(RegionView.build(map, _tiles, materials, _kit, seed_value))
+	var region: RegionView = RegionView.build(map, _tiles, materials, _kit, seed_value)
+	root.add_child(region)
 	var centre: Vector3 = _figure_spot(map)
 	var figure: MeshInstance3D = MeshInstance3D.new()
 	var capsule: CapsuleMesh = CapsuleMesh.new()
@@ -52,7 +53,7 @@ func build_cell(seed_value: int) -> Node:
 	root.add_child(style)
 	style.attach(camera)
 	style.add_light(figure)
-	style.use_dither(_kit.dither)
+	style.use_palettes(region.palettes.names)
 	return root
 
 

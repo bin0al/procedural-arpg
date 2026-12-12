@@ -14,8 +14,8 @@ extends Node3D
 ## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
 ## mouse) moves a cursor and A (E, or a click) teleports you there, and Y (2) shows the
 ## whole map, explored or not (host only, dev tools for finding tiles). `-- --map=off|mini|full` picks the starting mode.
-## The region is dithered to its biome's palette (Q5, WorldStyle); `-- --no-dither` shows
-## the frame as rendered. The E1 arena has no biome, so it isn't dithered.
+## The region is dithered to its palettes (Q5, WorldStyle); `-- --no-dither` shows the
+## frame as rendered. The E1 arena has no biome, so it isn't dithered.
 ##
 ## Everything runs through a GameSession (E3), so single-player is a session nobody
 ## joined, and SessionNetwork (E4) opens it to friends. Until there are menus (D8),
@@ -440,8 +440,8 @@ func _build_region() -> void:
 	var kit: FeatureKit.Result = FeatureKit.load_set(loaded.region.room_set, tiles)
 	if not kit.errors.is_empty():
 		push_error("Feature kit %s: %s" % [loaded.region.room_set, kit.errors])
-	_style.use_dither(kit.kit.dither if kit.kit != null else null)
 	var view: RegionView = RegionView.build(_map, tiles, fade.materials, kit.kit, region_seed)
+	_style.use_palettes(view.palettes.names)
 	add_child(view)
 	var navigation: RegionNavigation = RegionNavigation.create(view)
 	add_child(navigation)

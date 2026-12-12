@@ -22,6 +22,9 @@ extends Node3D
 ##   them instead of in steps; where the ground can't dip (a ledge, a forest) a bank
 ##   drops to the surface. Water tiles (registry material "water") get the water
 ##   material, with UV.x marking the shore; other low tiles the floor's.
+## - Palettes (Q5): every mesh and feature is split by its tile's dither palette
+##   (RegionPalettes), each part drawn with that palette's materials, which mark its
+##   pixels for WorldStyle.
 ## - Collision (Fighter.LAYER_WORLD): one-sided faces. Wall sides block; a ledge blocks
 ##   from below only, so it can be dropped off but not climbed. Floor that ends at
 ##   nothing (the region's edge) gets an invisible wall. Low tiles are fenced by
@@ -38,12 +41,21 @@ var materials: WorldMaterials
 ## Null for plain blocks and editor colours.
 var kit: FeatureKit
 var region_seed: int = 0
+## The dither palettes the region uses, and each tile code's.
+var palettes: RegionPalettes
 ## Per tile code: its ground detail weights (x grass, y pebbles), and 1 for water.
 var _details: PackedVector2Array = PackedVector2Array([Vector2.ZERO])
 var _water_codes: PackedByteArray = PackedByteArray([0])
 ## Every walkable floor triangle (skirts included, the forest floor not), for baking
 ## navigation (RegionNavigation).
 var nav_source: NavigationMeshSourceGeometryData3D = NavigationMeshSourceGeometryData3D.new()
+
+## The chunk being built's surfaces, by palette number.
+var _ground: Dictionary[int, Surface] = {}
+var _walls: Dictionary[int, Surface] = {}
+## Low tiles' surfaces and banks, kept off the navigation mesh.
+var _sunken: Dictionary[int, Surface] = {}
+var _water: Dictionary[int, Surface] = {}
 
 
 class Surface:
@@ -123,6 +135,7 @@ static func build(region_map: RegionMap, tiles: TileRegistry, world_materials: W
 	view.materials = world_materials if world_materials != null else WorldMaterials.new()
 	view.kit = feature_kit
 	view.region_seed = seed_value
+	view.palettes = RegionPalettes.build(region_map, feature_kit)
 	var colors: PackedColorArray = PackedColorArray([Color.MAGENTA])
 	var dresses: Array[FeatureKit.TileDress] = ChunkDressing.dresses_by_code(region_map, feature_kit)
 	for code: int in range(1, dresses.size()):
@@ -143,13 +156,20 @@ func wall_top(at: Vector2i) -> float:
 	return roundf(map.height_at(at) * RoomDef.HEIGHT_STEP) + WALL_HEIGHT
 
 
+## The surface for palette `palette` in one of the chunk's tables, made on first use.
+static func _part(table: Dictionary[int, Surface], palette: int) -> Surface:
+	if not table.has(palette):
+		table[palette] = Surface.new()
+	return table[palette]
+
+
 func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[FeatureKit.TileDress]) -> void:
 	var grid: ChunkGrid = ChunkGrid.new(map, chunk)
-	var ground: Surface = Surface.new()
-	var walls: Surface = Surface.new()
-	# Low tiles' surfaces and banks, kept off the navigation mesh.
-	var sunken: Surface = Surface.new()
-	var water: Surface = Surface.new()
+	_ground = {}
+	_walls = {}
+	_sunken = {}
+	_water = {}
+	var by_code: PackedInt32Array = palettes.by_code
 	var faces: PackedVector3Array = PackedVector3Array()
 	var barriers: PackedVector3Array = PackedVector3Array()
 	var merged: PackedByteArray = PackedByteArray()
@@ -175,17 +195,17 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 			var x: float = grid.ox + i
 			var z: float = grid.oy + j
 			if grid.walk[p] == 1:
-				_floor(grid, i, j, x, z, colors[code], ground, faces)
+				_floor(grid, i, j, x, z, colors[code], _part(_ground, by_code[code]), faces)
 				_edges(grid, p, x, z, faces)
 				var shore: Array = grid.shore_water(i, j)
 				if shore[0] != 0:
 					var level: float = shore[1]
-					var surface: Surface = water if _water_codes[shore[0]] == 1 else sunken
+					var surface: Surface = _part(_water if _water_codes[shore[0]] == 1 else _sunken, by_code[shore[0]])
 					var tint: Color = colors[shore[0]]
 					surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), PackedColorArray([tint, tint, tint, tint]), PackedVector2Array([Vector2.RIGHT, Vector2.RIGHT, Vector2.RIGHT, Vector2.RIGHT]))
 				continue
 			if grid.low[p] == 1:
-				_low(grid, p, x, z, colors, dresses, water if _water_codes[code] == 1 else sunken, sunken, barriers)
+				_low(grid, p, x, z, colors, dresses, barriers)
 				continue
 			if dressing != null and dresses[code] != null and dresses[code].fills():
 				var away: float = dressing.metres(i - ChunkGrid.BORDER, j - ChunkGrid.BORDER)
@@ -200,6 +220,7 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 				continue
 			var top: int = grid.tops[p]
 			var color: Color = colors[code]
+			var walls: Surface = _part(_walls, by_code[code])
 			var shade: Color = color * SIDE_SHADE
 			for side: int in 4:
 				var n: int = p + [1, -1, -w, w][side]
@@ -222,41 +243,32 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 				_wall_top(grid, i, j, merged, grid.tops, 1.0, color, walls)
 	# Navigation gets the walkable floor only: the forest floor below joins the same mesh,
 	# but fighters can't stand on it.
-	var walkable: PackedVector3Array = ground.triangles()
-	ground.append(sunken)
+	var walkable: PackedVector3Array = PackedVector3Array()
+	for palette: int in _ground:
+		walkable.append_array(_ground[palette].triangles())
+	for palette: int in _sunken:
+		_part(_ground, palette).append(_sunken[palette])
 	var roofed: PackedByteArray = roof_merged.duplicate()
 	for j: int in range(ChunkGrid.BORDER, ChunkGrid.BORDER + grid.size.y):
 		for i: int in range(ChunkGrid.BORDER, ChunkGrid.BORDER + grid.size.x):
 			var p: int = j * w + i
+			var palette: int = by_code[grid.codes[p]]
 			if roofed[p] == 0:
-				_roof_edges(grid, p, roofed, roof_tops, dresses[grid.codes[p]].canopy, walls)
+				_roof_edges(grid, p, roofed, roof_tops, dresses[grid.codes[p]].canopy, _part(_walls, palette))
 			if roof_merged[p] == 0:
-				_wall_top(grid, i, j, roof_merged, roof_tops, RoomDef.HEIGHT_STEP, dresses[grid.codes[p]].canopy, walls)
+				_wall_top(grid, i, j, roof_merged, roof_tops, RoomDef.HEIGHT_STEP, dresses[grid.codes[p]].canopy, _part(_walls, palette))
 			if under_merged[p] == 0:
-				_wall_top(grid, i, j, under_merged, grid.heights, RoomDef.HEIGHT_STEP, dresses[grid.codes[p]].ground, ground)
+				_wall_top(grid, i, j, under_merged, grid.heights, RoomDef.HEIGHT_STEP, dresses[grid.codes[p]].ground, _part(_ground, palette))
 	var holder: Node3D = Node3D.new()
 	holder.name = "Chunk_%d_%d" % [chunk.x, chunk.y]
 	add_child(holder)
 	if not walkable.is_empty():
 		nav_source.add_faces(walkable, Transform3D.IDENTITY)
-	if not ground.vertices.is_empty():
-		var floor_mesh: MeshInstance3D = MeshInstance3D.new()
-		floor_mesh.name = "Floor"
-		floor_mesh.mesh = ground.mesh()
-		floor_mesh.material_override = materials.floor
-		holder.add_child(floor_mesh)
-	if not water.vertices.is_empty():
-		var water_mesh: MeshInstance3D = MeshInstance3D.new()
-		water_mesh.name = "Water"
-		water_mesh.mesh = water.mesh()
-		water_mesh.material_override = materials.water
-		holder.add_child(water_mesh)
-	if not walls.vertices.is_empty():
-		var wall_mesh: MeshInstance3D = MeshInstance3D.new()
-		wall_mesh.name = "Walls"
-		wall_mesh.mesh = walls.mesh()
-		wall_mesh.material_override = materials.walls
-		holder.add_child(wall_mesh)
+	for palette: int in range(maxi(1, palettes.names.size())):
+		var group: WorldMaterials.Group = materials.group(palette)
+		_add_mesh(holder, "Floor", palette, _ground.get(palette), group.floor)
+		_add_mesh(holder, "Water", palette, _water.get(palette), group.water)
+		_add_mesh(holder, "Walls", palette, _walls.get(palette), group.walls)
 	if dressing != null:
 		_add_features(dressing, holder)
 	if not faces.is_empty():
@@ -283,6 +295,17 @@ func _build_chunk(chunk: Vector2i, colors: PackedColorArray, dresses: Array[Feat
 		fence_collider.shape = fence_shape
 		fence.add_child(fence_collider)
 		holder.add_child(fence)
+
+
+## A mesh of `surface` named `base` (with "_<palette>" after palette 0), if it has any.
+static func _add_mesh(holder: Node3D, base: String, palette: int, surface: Surface, material: ShaderMaterial) -> void:
+	if surface == null or surface.vertices.is_empty():
+		return
+	var instance: MeshInstance3D = MeshInstance3D.new()
+	instance.name = base if palette == 0 else "%s_%d" % [base, palette]
+	instance.mesh = surface.mesh()
+	instance.material_override = material
+	holder.add_child(instance)
 
 
 ## A chunk's codes, heights and wall tops with a border around it, and its floor corner
@@ -492,9 +515,10 @@ func _floor(grid: ChunkGrid, i: int, j: int, x: float, z: float, color: Color, s
 ## A low pixel (water): its surface LOW_DROP below its floor on `surface`, a step down to
 ## lower low neighbours, banks (on `banks`) down from the floor around it, and barriers
 ## toward walkable neighbours. Walls draw their own sides down to it.
-func _low(grid: ChunkGrid, p: int, x: float, z: float, colors: PackedColorArray, dresses: Array[FeatureKit.TileDress], surface: Surface, banks: Surface, barriers: PackedVector3Array) -> void:
+func _low(grid: ChunkGrid, p: int, x: float, z: float, colors: PackedColorArray, dresses: Array[FeatureKit.TileDress], barriers: PackedVector3Array) -> void:
 	var w: int = grid.w
 	var code: int = grid.codes[p]
+	var surface: Surface = _part(_water if _water_codes[code] == 1 else _sunken, palettes.by_code[code])
 	var level: float = grid.heights[p] * RoomDef.HEIGHT_STEP - RegionMap.LOW_DROP
 	var flat: PackedColorArray = PackedColorArray([colors[code], colors[code], colors[code], colors[code]])
 	surface.blended_quad(Vector3(x, level, z), Vector3(x + 1, level, z), Vector3(x + 1, level, z + 1), Vector3(x, level, z + 1), flat, grid.shore_at(p % w, p / w))
@@ -517,12 +541,12 @@ func _low(grid: ChunkGrid, p: int, x: float, z: float, colors: PackedColorArray,
 			var under_left: int = [3, 1, 2, 0][side]
 			var under_right: int = [0, 2, 3, 1][side]
 			if c[under_left] > level + 0.001 or c[under_right] > level + 0.001:
-				_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), maxf(c[under_right], level), maxf(c[under_left], level), level, level, colors[next_code] * SIDE_SHADE, banks, barriers, false)
+				_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), maxf(c[under_right], level), maxf(c[under_left], level), level, level, colors[next_code] * SIDE_SHADE, _part(_sunken, palettes.by_code[next_code]), barriers, false)
 			var top: float = maxf(c[under_left], c[under_right]) + WALL_HEIGHT
 			_skirt(Vector3(left.x, 0, left.y), Vector3(right.x, 0, right.y), top, top, level - 1.0, level - 1.0, Color.WHITE, null, barriers, true)
 		elif dresses[next_code] != null and dresses[next_code].fills():
 			var floor_at: float = grid.heights[n] * RoomDef.HEIGHT_STEP
-			_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), floor_at, floor_at, level, level, dresses[next_code].ground * SIDE_SHADE, banks, barriers, false)
+			_skirt(Vector3(right.x, 0, right.y), Vector3(left.x, 0, left.y), floor_at, floor_at, level, level, dresses[next_code].ground * SIDE_SHADE, _part(_sunken, palettes.by_code[next_code]), barriers, false)
 
 
 ## A pixel of a tile the kit fills: invisible walls toward walkable neighbours, as tall
@@ -567,7 +591,8 @@ func _roof_edges(grid: ChunkGrid, p: int, roofed: PackedByteArray, roof_tops: Pa
 func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 	var groups: Dictionary[String, Array] = {}
 	for placement: ChunkDressing.Placement in dressing.placements:
-		var key: String = "%s/%d%s" % [placement.feature, placement.variant, "/s" if placement.scatter else ""]
+		var palette: int = palettes.at_point(map, placement.position.x, placement.position.z)
+		var key: String = "%s/%d%s%s" % [placement.feature, placement.variant, "/s" if placement.scatter else "", "/p%d" % palette if palette != 0 else ""]
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(placement)
@@ -577,6 +602,7 @@ func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 		var group: Array = groups[key]
 		var first: ChunkDressing.Placement = group[0]
 		var plant: bool = kit.features[first.feature].is_plant()
+		var group_materials: WorldMaterials.Group = materials.group(palettes.at_point(map, first.position.x, first.position.z))
 		var multimesh: MultiMesh = MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.use_colors = true
@@ -590,7 +616,7 @@ func _add_features(dressing: ChunkDressing, holder: Node3D) -> void:
 		var instance: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		instance.name = key.replace("/", "_")
 		instance.multimesh = multimesh
-		instance.material_override = materials.plants if plant else materials.features
+		instance.material_override = group_materials.plants if plant else group_materials.features
 		if plant or first.scatter:
 			# Small things: their shadows would cost more than they show.
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
