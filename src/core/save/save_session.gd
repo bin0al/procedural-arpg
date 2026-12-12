@@ -73,13 +73,30 @@ func configure(args: PackedStringArray, start_region: String, start_arrival: Str
 	if found == null:
 		store.campaigns(errors)
 		if world_seed < 0:
-			var bytes: PackedByteArray = Crypto.new().generate_random_bytes(8)
-			bytes[7] &= 0x7F
-			world_seed = bytes.decode_s64(0)
+			world_seed = CampaignSave.random_world_seed()
 		found = CampaignSave.create(campaign_name, world_seed, start_region, start_arrival)
 		print("New campaign \"%s\", world seed %d" % [found.name, found.world_seed])
 	campaign = found
 	return errors
+
+
+## Plays `saved`, a campaign the main menu chose (E16), and writes it.
+func use_campaign(saved: CampaignSave) -> void:
+	campaign = saved
+	persistent = true
+
+
+## `character` plays for this machine (the menus chose it): when it's the campaign's
+## owner, character_for() won't hand the owner out again, and a campaign without an
+## owner takes it.
+func claim(character: CharacterSave) -> void:
+	if not persistent or not character.saved:
+		return
+	if campaign.owner.is_empty():
+		campaign.owner = character.id
+		save_campaign()
+	if campaign.owner == character.id:
+		_owner_playing = true
 
 
 ## The character the next local player to join (in `slot`) plays. `default_class` is

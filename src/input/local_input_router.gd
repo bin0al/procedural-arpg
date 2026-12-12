@@ -7,7 +7,14 @@ extends Node
 ## Input from a device no player owns, e.g. for a "press a button to join" screen.
 signal unclaimed_input(device: int, event: InputEvent)
 
+## No menu is open: every device's input reaches the UI.
+const ANY_DEVICE: int = -3
+
 var players: LocalPlayers
+## While one player's menu is open (E16), only their device reaches the UI: other
+## devices' events are still tracked for their players, then stopped, so they can't
+## move the menu's focus or join meanwhile.
+var menu_device: int = ANY_DEVICE
 
 
 func _init(registry: LocalPlayers = null) -> void:
@@ -15,14 +22,18 @@ func _init(registry: LocalPlayers = null) -> void:
 
 
 func _ready() -> void:
+	# Menus pause the game (Q34), and a paused menu still needs its device filtered.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 
 
 func _input(event: InputEvent) -> void:
-	if players.handle_event(event) != null:
-		return
 	var device: int = LocalPlayers.device_of(event)
-	if device != LocalPlayers.NO_DEVICE and not event.is_echo():
+	var claimed: bool = players.handle_event(event) != null
+	if menu_device != ANY_DEVICE and device != menu_device and device != LocalPlayers.NO_DEVICE:
+		get_viewport().set_input_as_handled()
+		return
+	if not claimed and device != LocalPlayers.NO_DEVICE and not event.is_echo():
 		unclaimed_input.emit(device, event)
 
 

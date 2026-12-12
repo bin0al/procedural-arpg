@@ -117,3 +117,117 @@ func test_no_travel_mid_fight() -> void:
 	_interact(arena)
 	_interact(arena)
 	assert_eq(session.region.region_id, "village_a")
+
+
+# --- Menus (E16) --------------------------------------------------------------------------
+
+## A game started from the main menu: Bram's campaign, saved in memory, played from the
+## keyboard.
+func _menu_arena() -> Node3D:
+	var store: SaveStore = SaveStore.new(MemoryStorage.new())
+	var owner: CharacterSave = CharacterSave.create("Bram", "knight")
+	store.save_character(owner)
+	var campaign: CampaignSave = CampaignSave.create("Test", 5, "village_a", "forest_test")
+	campaign.owner = owner.id
+	store.save_campaign(campaign)
+	var launch: GameLaunch = GameLaunch.play(campaign, owner, LocalPlayers.KEYBOARD_MOUSE, false)
+	launch.store = store
+	var arena: Node3D = (load("res://src/combat/arena/combat_arena.tscn") as PackedScene).instantiate() as Node3D
+	arena.set("launch", launch)
+	add_child_autofree(arena)
+	return arena
+
+
+func _start_button() -> InputEventJoypadButton:
+	var event: InputEventJoypadButton = InputEventJoypadButton.new()
+	event.device = 0
+	event.button_index = JOY_BUTTON_START
+	event.pressed = true
+	return event
+
+
+func _press_in(menus: GameMenus, text: String) -> void:
+	var found: Array[Button] = []
+	var queue: Array[Node] = [menus.stack.top()]
+	while not queue.is_empty() and found.is_empty():
+		var node: Node = queue.pop_front()
+		if node is Button and (node as Button).text.begins_with(text):
+			found.append(node as Button)
+		queue.append_array(node.get_children())
+	assert_eq(found.size(), 1, "a \"%s\" button" % text)
+	if not found.is_empty():
+		assert_false(found[0].disabled, "\"%s\" can be pressed" % text)
+		found[0].pressed.emit()
+
+
+func test_a_menu_launch_plays_the_owner_and_others_pick_characters() -> void:
+	var arena: Node3D = _menu_arena()
+	await wait_physics_frames(5)
+	var session: GameSession = arena.get_node("Session") as GameSession
+	var menus: GameMenus = arena.get("_menus") as GameMenus
+	assert_eq(session.players().size(), 1, "the player who chose is in at once")
+	assert_eq(session.local_character(0).name, "Bram", "as the campaign's owner")
+	# A controller presses Start: its player picks a character first, and the game waits.
+	arena.call("_on_unclaimed_input", 0, _start_button())
+	assert_true(menus.is_open())
+	assert_eq(menus.owner_device, 0, "the picker belongs to that controller")
+	assert_true(get_tree().paused, "a local game pauses for it (Q34)")
+	_press_in(menus, "New character")
+	(menus.stack.top() as TextEntry).text = "Cass"
+	_press_in(menus, "Done")
+	_press_in(menus, "Ranger")
+	assert_false(menus.is_open())
+	assert_false(get_tree().paused)
+	await wait_physics_frames(3)
+	assert_eq(session.players().size(), 2)
+	assert_eq(session.local_character(1).name, "Cass")
+	assert_eq(session.local_character(1).class_id, "ranger")
+	# Bram is taken now.
+	var store: SaveStore = (arena.get("_saves") as SaveSession).store
+	assert_eq(store.characters().size(), 2, "Cass was saved")
+
+
+func test_pausing_and_leaving() -> void:
+	var arena: Node3D = _menu_arena()
+	await wait_physics_frames(5)
+	var session: GameSession = arena.get_node("Session") as GameSession
+	var menus: GameMenus = arena.get("_menus") as GameMenus
+	var router: LocalInputRouter = arena.get("_router") as LocalInputRouter
+	var left: Array[String] = []
+	arena.connect("left", func(message: String) -> void: left.append(message))
+	arena.call("_open_pause", 0)
+	assert_true(menus.is_open())
+	assert_true(get_tree().paused)
+	assert_eq(router.menu_device, LocalPlayers.KEYBOARD_MOUSE, "only the keyboard moves it")
+	var picked: Array[int] = []
+	router.unclaimed_input.connect(func(device: int, _event: InputEvent) -> void: picked.append(device))
+	router._input(_start_button())
+	assert_eq(picked, [], "another controller can't join over the menu")
+	_press_in(menus, "Resume")
+	assert_false(menus.is_open())
+	assert_false(get_tree().paused)
+	assert_eq(router.menu_device, LocalInputRouter.ANY_DEVICE)
+	arena.call("_open_pause", 0)
+	_press_in(menus, "Leave Game and End Session")
+	_press_in(menus, "End the session")
+	assert_eq(left, [""], "the host goes back to the main menu")
+	assert_false(get_tree().paused)
+	var saved: CampaignSave = (arena.get("_saves") as SaveSession).store.find_campaign("Test")
+	assert_gt(saved.revision, 0, "the campaign was saved")
+	assert_eq(session.players().size(), 1)
+
+
+func test_a_bad_code_from_the_menu_goes_back() -> void:
+	var store: SaveStore = SaveStore.new(MemoryStorage.new())
+	var launch: GameLaunch = GameLaunch.join("NOT-A-CODE", CharacterSave.create("Dee", "knight"), LocalPlayers.KEYBOARD_MOUSE)
+	launch.store = store
+	var arena: Node3D = (load("res://src/combat/arena/combat_arena.tscn") as PackedScene).instantiate() as Node3D
+	arena.set("launch", launch)
+	var left: Array[String] = []
+	arena.connect("left", func(message: String) -> void: left.append(message))
+	add_child_autofree(arena)
+	await wait_process_frames(3)
+	assert_eq(left.size(), 1)
+	if not left.is_empty():
+		assert_string_contains(left[0], "Couldn't join")
+	assert_null((arena.get_node("World") as CombatWorld).terrain, "no region of its own was built")

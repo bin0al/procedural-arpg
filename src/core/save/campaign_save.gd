@@ -55,6 +55,13 @@ static func create(campaign_name: String, seed_value: int, start_region: String,
 	return out
 
 
+## A new world's seed: random, and positive so it reads the same everywhere.
+static func random_world_seed() -> int:
+	var bytes: PackedByteArray = Crypto.new().generate_random_bytes(8)
+	bytes[7] &= 0x7F
+	return bytes.decode_s64(0)
+
+
 ## The record of `region_id`, made on first visit: its seed derives from the world's,
 ## and it keeps `generation`, the modifiers in force then.
 func region_record(region_id: String, generation: GenModifiers) -> RegionRecord:

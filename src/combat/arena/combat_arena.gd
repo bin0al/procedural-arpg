@@ -10,8 +10,9 @@ extends Node3D
 ## `-- --modifier=room_tag_weight,tag=lair,factor=4` (repeatable) steers new regions
 ## (Q29). Joining machines get the host's region, seed and modifiers.
 ##
-## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
-## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
+## Select (Esc) opens the pause menu (E16): settings, opening to friends, leaving, and
+## dev tools (change class, respawn every enemy group). It pauses the game unless
+## another machine is connected (Q34). Run with `-- --demo` for a bot Knight
 ## that walks into the nearest group and fights, for visual checks without input; it
 ## starts in the forest, a short walk from the group nearest the arrival.
 ## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
@@ -21,8 +22,8 @@ extends Node3D
 ## frame as rendered. The E1 arena has no biome, so it isn't dithered.
 ##
 ## Everything runs through a GameSession (E3), so single-player is a session nobody
-## joined, and SessionNetwork (E4) opens it to friends. Until there are menus (D8),
-## from the command line:
+## joined, and SessionNetwork (E4) opens it to friends. Main starts this scene with a
+## GameLaunch: the main menu's choice, or the command line's flags:
 ##   godot --path . -- --host            opens the session; prints a join code
 ##   godot --path . -- --join=CODE       joins it with that code
 ## `--port=N` hosts on another port, `--no-upnp` skips opening it on the router. A join
@@ -33,6 +34,13 @@ extends Node3D
 ## which keeps the region's seed and what the players explored, and `--character=NAME`
 ## (repeatable) gives local players saved characters in join order, which keep their
 ## class. Without them nothing is saved, as before.
+## From the main menu, the player who chose plays first, as the campaign's owner or
+## the character they join as; later local players pick saved characters (Q21), and
+## leaving goes back to the menu (`left`).
+
+## The player left the game (or lost the session): Main shows the main menu, with
+## `message` if there's one.
+signal left(message: String)
 
 const PILLARS: Array[Vector3] = [
 	Vector3(-8.0, 0.0, -6.0), Vector3(9.0, 0.0, -4.0), Vector3(-14.0, 0.0, 10.0),
@@ -59,6 +67,8 @@ const TELEPORT_SEARCH: int = 96
 ## toward this destination.
 @export var start_region: String = "village_a"
 @export var start_arrival: String = "forest_test"
+## How this game started; null reads the command line.
+var launch: GameLaunch = null
 ## How close to an exit's arrival point (metres) the host can travel through it.
 const EXIT_RADIUS: float = 4.0
 ## The second press confirms travel within this long.
@@ -87,6 +97,11 @@ var _network: SessionNetwork
 var _saves: SaveSession
 var _stage: RegionStage
 var _load_screen: LoadScreen
+var _menus: GameMenus
+## The character the next local player to join plays, chosen in a menu (or null).
+var _next_character: CharacterSave = null
+## Why the game is going back to the main menu, when a refusal is the reason.
+var _leave_reason: String = ""
 ## Travel the host asked for and must confirm: the destination, and time left.
 var _travel_to: String = ""
 var _confirm_left: float = 0.0
@@ -114,11 +129,8 @@ var _style: WorldStyle
 
 
 func _ready() -> void:
-	if RoomService.FLAG in OS.get_cmdline_user_args():
-		# The room editor's validator page (release web builds can't be told which
-		# scene to run). Moves to the main menu once there is one (E16).
-		get_tree().change_scene_to_file.call_deferred(RoomService.SCENE)
-		return
+	if launch == null:
+		launch = GameLaunch.from_args(OS.get_cmdline_user_args())
 	GameActions.install()
 	_world.world_seed = arena_seed
 	_view = PartyView.new()
@@ -145,17 +157,19 @@ func _ready() -> void:
 	_session.hit_landed.connect(_on_hit_landed)
 	_session.exploded.connect(_on_exploded)
 	_world.fighter_added.connect(_on_fighter_added)
-	_saves = SaveSession.new()
+	_saves = SaveSession.new(launch.store)
 	_saves.name = "Saves"
 	add_child(_saves)
-	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var first_region: String = start_region
 	var first_arrival: String = start_arrival
-	if args.has("--demo"):
+	if launch.has("--demo"):
 		first_region = "forest_test"
 		first_arrival = "village_a"
-	for error: String in _saves.configure(args, first_region, first_arrival):
-		push_warning("Saves: %s" % error)
+	if launch.campaign != null:
+		_saves.use_campaign(launch.campaign)
+	else:
+		for error: String in _saves.configure(launch.args, first_region, first_arrival):
+			push_warning("Saves: %s" % error)
 	_session.character_changed.connect(_saves.on_character_changed)
 	_session.region_changing.connect(_on_region_changing)
 	_session.join_refused.connect(_on_join_refused)
@@ -167,8 +181,14 @@ func _ready() -> void:
 			_last_hit[hurt] = Time.get_ticks_msec())
 	_load_screen = LoadScreen.new()
 	add_child(_load_screen)
+	_menus = GameMenus.new()
+	_menus.router = _router
+	add_child(_menus)
+	_menus.closed.connect(_on_menu_closed)
+	multiplayer.peer_connected.connect(func(_peer: int) -> void: _pause(_menus.is_open()))
 	_network = SessionNetwork.new()
 	_network.name = "Network"
+	_network.process_mode = Node.PROCESS_MODE_ALWAYS
 	_session.add_child(_network)
 	_network.state_changed.connect(func(_state: SessionNetwork.State) -> void:
 		_saves.hosting = _session.is_host()
@@ -182,7 +202,7 @@ func _ready() -> void:
 	add_child(_sounds)
 	_session.hit_landed.connect(_sounds.on_hit_landed)
 	_session.exploded.connect(_sounds.on_exploded)
-	if use_arena or OS.get_cmdline_user_args().has("--arena"):
+	if use_arena or launch.has("--arena"):
 		_build_floor()
 		_build_pillars()
 		_spawn_groups()
@@ -190,10 +210,17 @@ func _ready() -> void:
 		_stage = RegionStage.new()
 		_stage.name = "Region"
 		add_child(_stage)
-		_session.travel(_saves.start_ticket(_generation_modifiers()))
-	_demo = OS.get_cmdline_user_args().has("--demo")
+		if launch.from_menu and not launch.join_code.is_empty():
+			_load_screen.show_for("Joining")  # The host's region comes with the welcome.
+		else:
+			_session.travel(_saves.start_ticket(_generation_modifiers()))
+	_demo = launch.has("--demo")
 	if _demo:
 		_join(DEMO_SLOT, 0)
+	if launch.device != LocalPlayers.NO_DEVICE:
+		_next_character = launch.character
+		_saves.claim(launch.character)
+		_router.players.join(launch.device, _guid(launch.device))
 	_open_network()
 	_update_info()
 	_update_prompt()
@@ -204,11 +231,14 @@ func _physics_process(delta: float) -> void:
 		if _session.local_player(slot) == null:
 			continue
 		var input: CombatInput = _schemes[slot].read()
+		if _menus.is_open() and _menus.owner_slot == slot:
+			_session.submit_input(slot, CombatInput.new())  # Stands still in its menu.
+			continue
 		_map_input(slot, input, delta)
 		if input.has_command(CombatInput.PAUSE):
-			_cycle_class(slot)
-		if input.has_command(CombatInput.INVENTORY) and _session.is_host():
-			_respawn_groups()
+			_open_pause(slot)
+			_session.submit_input(slot, CombatInput.new())
+			continue
 		if input.has_command(CombatInput.INTERACT):
 			_travel_input(slot, input)
 		if input.uses_pointer:
@@ -227,25 +257,20 @@ func _physics_process(delta: float) -> void:
 	_session.step()
 
 
-## Opens the session or joins one when asked on the command line.
+## Opens the session or joins one, as the launch asks.
 func _open_network() -> void:
-	var args: PackedStringArray = OS.get_cmdline_user_args()
-	var code: String = ""
-	var port: int = JoinCode.DEFAULT_PORT
-	for arg: String in args:
-		if arg.begins_with("--join="):
-			code = arg.trim_prefix("--join=")
-		elif arg.begins_with("--port="):
-			port = int(arg.trim_prefix("--port="))
-	if args.has("--no-upnp"):
+	if not launch.upnp:
 		_network.make_port_mapper = func() -> PortMapper: return null
 	var error: Error = OK
-	if args.has("--host"):
-		error = _network.open_to_friends(port)
-	elif not code.is_empty():
-		error = _network.join(code)
+	if launch.host:
+		error = _network.open_to_friends(launch.port)
+	elif not launch.join_code.is_empty():
+		error = _network.join(launch.join_code)
 	if error != OK:
-		push_warning("Network: %s (%s)" % ["not a join code" if error == ERR_INVALID_DATA else "couldn't start", error_string(error)])
+		var problem: String = "not a join code" if error == ERR_INVALID_DATA else "couldn't start (%s)" % error_string(error)
+		push_warning("Network: %s" % problem)
+		if launch.from_menu and not launch.join_code.is_empty():
+			_leave_game.call_deferred("Couldn't join: %s" % problem)
 
 
 func _on_code_ready(code: String, internet: bool) -> void:
@@ -258,6 +283,10 @@ func _on_code_ready(code: String, internet: bool) -> void:
 ## machine's players back; the world needs its enemies.
 func _on_back_to_single_player(reason: String, what: String) -> void:
 	print("%s: %s" % [what, reason])
+	if launch.from_menu and not launch.join_code.is_empty():
+		# A guest from the menu has no world of its own to go back to.
+		_leave_game("%s: %s" % [what, _leave_reason if not _leave_reason.is_empty() else reason])
+		return
 	_spawn_groups()
 	_update_info()
 
@@ -275,13 +304,16 @@ func _update_info() -> void:
 			role = "joined"
 	var ticket: RegionTicket = _session.region
 	var stage: String = "E1 arena" if ticket == null else "region %s, seed %d" % [ticket.region_id, ticket.seed_value]
-	_hud.set_info("%s  |  build %s  |  %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % [stage, BuildInfo.describe(), role])
+	_hud.set_info("%s  |  build %s  |  %s  |  Select/Esc: menu" % [stage, BuildInfo.describe(), role])
 
 
 func _on_unclaimed_input(device: int, event: InputEvent) -> void:
-	if not LocalInputRouter.is_join_request(event):
+	if not LocalInputRouter.is_join_request(event) or _menus.is_open():
 		return
-	_router.players.join(device, Input.get_joy_guid(device) if device >= 0 else "")
+	if launch.from_menu:
+		_open_picker(device)
+		return
+	_router.players.join(device, _guid(device))
 
 
 func _on_player_joined(player: PlayerInput) -> void:
@@ -298,7 +330,10 @@ func _join(slot: int, class_index: int) -> void:
 		_session.join_local_player(slot, _classes[class_index])
 		return
 	var default_class: String = CharacterSave.class_id_of(_classes[class_index].resource_path)
-	var character: CharacterSave = _saves.character_for(slot, default_class)
+	var character: CharacterSave = _next_character
+	_next_character = null
+	if character == null:
+		character = _saves.character_for(slot, default_class)
 	var index: int = _classes.find_custom(func(def: PlayerClassDef) -> bool: return CharacterSave.class_id_of(def.resource_path) == character.class_id)
 	_class_index[slot] = maxi(0, index)
 	_session.join_local_character(slot, character)
@@ -462,7 +497,7 @@ func _on_exploded(center: Vector3, radius: float) -> void:
 func _generation_modifiers() -> GenModifiers:
 	var campaign: CampaignSave = _saves.campaign
 	if campaign.revision == 0:
-		var world: GenModifiers.Result = GenModifiers.from_args(OS.get_cmdline_user_args())
+		var world: GenModifiers.Result = GenModifiers.from_args(launch.args)
 		if world.modifiers == null:
 			push_error("Modifiers: %s" % "; ".join(world.errors))
 		else:
@@ -620,6 +655,7 @@ func _message(text: String) -> void:
 ## joined machine left with nobody in the game goes back to single-player.
 func _on_join_refused(slot: int, reason: String) -> void:
 	_message("Can't join: %s" % reason)
+	_leave_reason = "can't join: %s" % reason
 	_schemes.erase(slot)
 	for player: PlayerInput in _router.players.players():
 		if player.slot == slot:
@@ -637,7 +673,7 @@ func _build_map() -> void:
 	_map_overlay = MapOverlay.new()
 	_map_overlay.setup(_map, _explored)
 	_hud.add_child(_map_overlay)
-	for arg: String in OS.get_cmdline_user_args():
+	for arg: String in launch.args:
 		if arg.begins_with("--map="):
 			_map_overlay.mode = maxi(0, ["off", "mini", "full"].find(arg.trim_prefix("--map="))) as MapOverlay.Mode
 
@@ -835,3 +871,154 @@ func _demo_input(fighter: PlayerFighter) -> CombatInput:
 			input.primary = false
 			input.secondary = true
 	return input
+
+
+# --- Menus (E16) -------------------------------------------------------------------------
+
+## Pauses the game while a menu is open, unless another machine is connected (Q34).
+func _pause(menu_open: bool) -> void:
+	get_tree().paused = menu_open and not _online()
+
+
+func _online() -> bool:
+	return not multiplayer.get_peers().is_empty()
+
+
+func _on_menu_closed() -> void:
+	_pause(false)
+	for scheme: ControlScheme in _schemes.values():
+		scheme.read()  # Presses made in the menu don't act once it's gone.
+	_update_info()
+
+
+## A controller's GUID (how a reconnecting controller finds its slot), or "".
+static func _guid(device: int) -> String:
+	return Input.get_joy_guid(device) if Input.get_connected_joypads().has(device) else ""
+
+
+func _player_input(slot: int) -> PlayerInput:
+	for player: PlayerInput in _router.players.players():
+		if player.slot == slot:
+			return player
+	return null
+
+
+## The pause menu for the player in `slot`.
+func _open_pause(slot: int) -> void:
+	var player: PlayerInput = _player_input(slot)
+	if _menus.is_open() or player == null:
+		return
+	_menus.open(_pause_page(slot), slot, player.device)
+	_pause(true)
+
+
+func _pause_page(slot: int) -> MenuPage:
+	var character: CharacterSave = _session.local_character(slot)
+	var who: String = character.name if character != null else "Player %d" % (slot + 1)
+	var page: MenuPage = MenuPage.new("Paused" if not _online() else "Menu", "" if not _online() else "The game goes on while friends are connected.")
+	page.add_button("Resume", _menus.close)
+	if _session.is_host() and MainMenu.can_network():
+		match _network.state:
+			SessionNetwork.State.OFFLINE:
+				var safe: bool = _session.host_in_safe_area()
+				page.add_button("Open to multiplayer" if safe else "Open to multiplayer (only in a town or checkpoint)", func() -> void:
+					var error: Error = _network.open_to_friends(launch.port)
+					if error != OK:
+						page.set_note("Couldn't open the game: %s" % error_string(error))
+						return
+					_refresh_pause(slot), safe)
+			SessionNetwork.State.OPENING:
+				page.add_label("Opening to friends...")
+				get_tree().create_timer(0.5, true).timeout.connect(_refresh_pause.bind(slot))
+			SessionNetwork.State.HOSTING:
+				var reach: String = "" if _network.upnp_problem.is_empty() else " (local network only)"
+				page.add_label("Join code%s:\n%s" % [reach, _network.join_code])
+				if not OS.has_feature("web"):
+					page.add_button("Copy the code", func() -> void: DisplayServer.clipboard_set(_network.join_code))
+	page.add_button("Settings", func() -> void: _menus.push(SettingsPage.make(_menus.stack, Settings)))
+	var dev: Label = page.add_label("Dev")
+	dev.add_theme_font_size_override("font_size", 15)
+	page.add_button("Change class", func() -> void:
+		_cycle_class(slot)
+		_menus.close())
+	if _session.is_host():
+		page.add_button("Respawn enemies", func() -> void:
+			_respawn_groups()
+			_menus.close())
+	if _session.is_host() and slot == _host_slot():
+		page.add_button("Leave Game and End Session", func() -> void: _menus.push(_confirm_end_page()))
+	else:
+		page.add_button("Leave Game (\"%s\")" % who, _leave_player.bind(slot))
+	return page
+
+
+## Shows the pause page again for a changed network state.
+func _refresh_pause(slot: int) -> void:
+	if _menus.is_open() and _menus.owner_slot == slot and _menus.stack.depth() == 1:
+		_menus.stack.replace(_pause_page(slot))
+
+
+func _confirm_end_page() -> MenuPage:
+	var page: MenuPage = MenuPage.new("End the session?", "Everyone leaves, and the campaign is saved." if _online() else "The campaign is saved.")
+	page.add_button("Keep playing", _menus.stack.pop)
+	page.add_button("End the session", func() -> void: _leave_game(""))
+	return page
+
+
+## The host's own player: the first local player on the host's machine (the campaign's
+## character, Q21).
+func _host_slot() -> int:
+	var slots: Array[int] = []
+	for slot: int in _schemes:
+		if _session.local_player(slot) != null:
+			slots.append(slot)
+	slots.sort()
+	return slots[0] if not slots.is_empty() else -1
+
+
+## One local player leaves; the session goes on. A guest machine left with nobody in
+## the game leaves the session (ui.md's proposed rule) and goes back to the menu.
+func _leave_player(slot: int) -> void:
+	_menus.close()
+	_session.leave_local_player(slot)
+	_schemes.erase(slot)
+	var player: PlayerInput = _player_input(slot)
+	if player != null:
+		_router.players.leave(player)
+	_update_prompt()
+	if not _session.is_host() and _session.players().filter(func(f: PlayerFighter) -> bool: return _session.is_local(f)).is_empty():
+		_network.leave()
+		if launch.from_menu:
+			_leave_game("")
+
+
+## Ends this machine's game: saves, closes the session and goes back to the main menu.
+func _leave_game(message: String) -> void:
+	if not is_inside_tree():
+		return
+	_menus.close()
+	_saves.save_campaign()
+	_network.close_to_friends()
+	if _network.state == SessionNetwork.State.JOINING or _network.state == SessionNetwork.State.JOINED:
+		_network.leave()
+	get_tree().paused = false
+	if left.get_connections().is_empty():
+		get_tree().change_scene_to_file.call_deferred("res://src/main.tscn")
+	else:
+		left.emit(message)
+
+
+## A local player pressed Start to join (Q21): they choose a saved character that isn't
+## in the session, or make one; then they join with it.
+func _open_picker(device: int) -> void:
+	var taken: PackedStringArray = PackedStringArray()
+	for fighter: PlayerFighter in _session.players():
+		var character: CharacterSave = _session.character_of(fighter)
+		if character != null:
+			taken.append(character.id)
+	var page: MenuPage = SaveMenus.character_page(_menus.stack, _saves.store, "Join as", taken, device == LocalPlayers.KEYBOARD_MOUSE, func(character: CharacterSave) -> void:
+		_menus.close()
+		_next_character = character
+		_router.players.join(device, _guid(device)))
+	_menus.open(page, -1, device)
+	_pause(true)
