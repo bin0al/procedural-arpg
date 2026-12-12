@@ -11,7 +11,7 @@ Character and world saves.
 
 - Characters and adventures (worlds) are separate saves. A character travels into any friend's world. *Settled.*
 - **A campaign** (world save) remembers the character that started it, and loads that character's latest save, so it brings whatever it gained in friends' sessions. It is never replaced by another character. *Settled* (Q21).
-- **Reconnecting:** a friend who lost their connection rejoins as the same character, even outside safe areas (Q21). The host has to recognise them, so a character save needs a stable ID.
+- **Reconnecting:** a friend who lost their connection, or a local player who left, rejoins as the same character, even outside safe areas, and only as that character (Q21). The host has to recognise them, so a character save needs a stable ID.
 
 ## Technical
 

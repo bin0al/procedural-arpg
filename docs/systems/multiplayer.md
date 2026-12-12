@@ -17,6 +17,10 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - Sessions are single-player by default; the host opens theirs to friends, who join with a code. *Settled.* The menus, campaigns and when joining is allowed (only while the host is in a safe area, except to reconnect) are Q21 ([ui.md](ui.md#session-flows-q21)).
 - Region travel and boss rooms, where the party gathers or the host decides alone, are Q22 ([world.md](world.md#moving-through-the-world)).
 - Each machine frames its own players; local players share a screen and split when far apart (Q16, [combat.md](combat.md#camera)).
+- Each player has a colour of their own, used for their marker, aim line, HUD and edge arrow (Q31, [ui.md](ui.md#player-colours-q31)).
+- Loot drops are per player, and drop bonuses from the party's gear and skills add up for everyone (Q33, [items-loot.md](items-loot.md#loot-in-multiplayer-q33)).
+- Local players join by choosing a character saved on their machine (or creating one), under the same safe-area and rejoin rules as remote players. Each leaves from the pause menu; the host's leaving ends the session (Q21, [ui.md](ui.md#session-flows-q21)).
+- Single-player and local co-op pause; a session with another machine connected never does (Q34, [ui.md](ui.md#pausing-q34)).
 - Local players join by pressing a button on an unclaimed controller, on the host's machine or any guest's. *Settled* (Q8). The prototype takes Start on a controller or Enter on the keyboard, so other keys (browser focus, dev keys) don't add a player.
 - Joining should feel the same wherever each player plays from (desktop, browser, later console). *Settled* (Q8).
 
@@ -74,7 +78,7 @@ Left for later: interest management (sending each client only what is near its p
 
 - **States:** offline (single-player), opening, hosting, joining, joined. The session keeps running through every change.
 - **Opening a session** (`open_to_friends`): the host's MultiplayerAPI switches from the offline peer to an ENet server, and its world, players and ids stay as they were. A fresh random password is made each time. The port is opened on the router with UPnP (`PortMapper`, `src/platform/net/`), on a thread because discovery takes a couple of seconds. The mapping has a two-hour lease, so a crashed game doesn't leave the port open; routers that only take permanent mappings get one, removed when the session closes. `close_to_friends` sends everyone home and the host plays on.
-- **Join codes** (`JoinCode`) carry the host's address, its port when it isn't 24500, and the password, plus a check byte that catches typos. They are Crockford base32 in groups of four, so case, dashes and look-alike letters (O/0, I/L/1) don't matter: 16 characters for IPv4, 20 with a custom port, e.g. `2052-C5A6-XR7B-1ZZP`. The code carries the public address when UPnP worked, otherwise the local network address (`code_ready` says which). IPv4 only so far. Format *Proposed*: D8 may want something else (shorter codes through a lookup service, a pasteable link).
+- **Join codes** (`JoinCode`) carry the host's address, its port when it isn't 24500, and the password, plus a check byte that catches typos. They are Crockford base32 in groups of four, so case, dashes and look-alike letters (O/0, I/L/1) don't matter: 16 characters for IPv4, 20 with a custom port, e.g. `2052-C5A6-XR7B-1ZZP`. The code carries the public address when UPnP worked, otherwise the local network address (`code_ready` says which). IPv4 only so far. The format is *Settled* (D8, Q21). A code stays valid for the whole session.
 - **The handshake** uses SceneMultiplayer's authentication. The joiner sends `PROTOCOL_VERSION` and the password; the host answers ok, wrong password or wrong version, and a joiner that is turned away gets the reason. Bump `PROTOCOL_VERSION` whenever messages or state encodings change.
 - **Joining** (`join`): a code that doesn't decode, or a host that can't be reached, fails before anything changes. Otherwise this machine's world is cleared, and once connected its local players ask the host for characters. The session remembers which local slots play which class, so players added while connecting, or later, join too.
 - **Falling back:** a refused join, `leave()`, or a lost host (ENet notices a dead host in about 5 seconds) puts the session back in single-player with the same local players. `join_failed` or `ended` gives the reason, and the game repopulates the world itself; the arena respawns its enemy groups.
@@ -84,8 +88,8 @@ Left for later: interest management (sending each client only what is near its p
 
 Still to do in E4:
 
-- **Joining only in safe areas** (Q21): the handshake refuses a join, with a reason, while the host isn't in one. That needs the world to say what is safe, so it waits for regions (E13).
-- **Reconnecting** (Q21): a friend who drops can rejoin anywhere, as the same character. That needs character saves with stable IDs (E12). For now a returning friend gets a fresh character.
+- **Joining only in safe areas** (Q21): the handshake refuses a join while the host isn't in a town or checkpoint room, with a message on both machines (the joiner gets the reason, the host learns someone tried). That needs the world to say what is safe, so it waits for regions (E13).
+- **Reconnecting** (Q21): a friend who drops, or a local player who left, can rejoin anywhere, but only as a character already in the game this session: outside a safe area the host refuses any other, so rejoining can't swap characters mid-dungeon. The session has to remember which characters have been in it. That needs character saves with stable IDs (E12). For now a returning friend gets a fresh character.
 - **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. These are E16, on top of SessionNetwork; campaigns and characters need E12's saves.
 - **Browser players in desktop-hosted sessions:** `MixedHostTransport` with WebRTC, once desktop builds ship webrtc-native (Q11's open detail: LFS or a CI fetch).
 - **Friends who can't connect directly** (no UPnP, strict NAT): the serverless fallback mentioned under the E2 findings.
@@ -142,7 +146,7 @@ No STUN server was needed on localhost.
 
 - Whoever hosts a browser player must speak WebRTC, so a desktop host needs webrtc-native.
 - A browser host can only take WebRTC peers, so desktop players joining it must use WebRTC too. The spike can host in a browser, but this wasn't measured.
-- Join codes have to say how to reach the host on each transport: an address for ENet, a lobby code for WebRTC. That's for D8/E4.
+- Join codes have to say how to reach the host on each transport: an address for ENet, a lobby code for WebRTC. The ENet format is settled (Q21); the WebRTC one comes with the browser online branch.
 
 **Can a desktop host serve browser peers?** Yes, with webrtc-native: that was measured above. Without it, no. A browser can't speak ENet, and a WebSocket link from an HTTPS page to a home machine would need a trusted TLS certificate there.
 

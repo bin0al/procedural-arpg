@@ -36,7 +36,7 @@ flowchart TD
   D4["D4 Stats, items,<br/>co-op rules"]:::design
   D5["D5 Progression basics"]:::design
   D6["D6 Item set 1 rulebook"]:::design
-  D8["D8 UI and session flows"]:::design
+  D8["D8 UI and session flows ✓"]:::done
 
   Q4{{"Q4 Character vs<br/>world ownership"}}:::decision
   Q5{{"Q5 Art style"}}:::decision
@@ -161,8 +161,7 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
-| D8 | **UI and session flows**: session flows and the mixed-session camera are decided (Q21, Q22, Q16). Still to do: how a local player joins and leaves, HUD layout (including the modifier's icon swap and split-screen panes), inventory and the loadout screen. | E4, E11, E16 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
-| D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, shared or per-player drops, death and revive in co-op, friendly fire. Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
+| D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, death and revive in co-op, friendly fire (per-player drops are settled: Q33). Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
 | D5 | **Progression basics**: XP curve, what a level gives. Skill trees wait for their branch. | E17 | [progression.md](systems/progression.md) |
 | D3 | **Biome 1 content**: room set, mob pool, boss, region definition (Beginner Forest). After Q5. | Vertical slice | `content/biomes/` |
@@ -172,6 +171,7 @@ Done:
 
 | ID | Work | Finished | Doc |
 |---|---|---|---|
+| D8 | **UI and session flows**: session flows, safe areas, local join and leave, and the mixed-session camera (Q21, Q22, Q16); the HUD and player colours (Q31); the inventory and Gear screens, with safe-area-only changes and two local players sharing the screen (Q32); per-player loot (Q33, for D4); pausing (Q34). Split screen gives each pane its own minimap, with no full map while split. Left as open details: buffs and debuffs on the HUD, the weapon-set display, exact gear slots and off-hand rules (D4, D6), where skills are assigned. | 2026-12-12 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
 | D2 | **Room authoring spec**: room format v1 (Q17: PNG + JSON sidecar, per-room palette, tile registry, connectors keyed by shape and tiles), with the forest tile registry and four sample rooms in `content/rooms/forest/`. Props, encounters, scatter areas, height and sealed connectors come later. | 2026-12-11 | [room-format.md](systems/room-format.md) |
 | D1 | **Combat brief**: control scheme, feel targets, four test classes (Knight, Barbarian, Scholar, Ranger) and three prototype enemies. Gaps still open are tagged *Open* in combat.md; numbers it left open got E1 placeholders in each content spec. | 2026-12-10 | [combat.md](systems/combat.md), [content/classes/](content/classes/), [content/enemies/](content/enemies/) |
 
