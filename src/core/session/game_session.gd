@@ -30,6 +30,13 @@ extends Node
 ## emits character_changed so it can be saved there. The host never saves a guest's
 ## character, and a lost update only loses that change, never the character.
 ##
+## Regions (E13): the host's travel() moves the whole session to a region, named by a
+## RegionTicket. Every machine gets region_changing, builds the region and calls
+## region_built(); the host holds the simulation until all of them have (or
+## LOAD_TIMEOUT_TICKS pass), so the party arrives together. A joining machine gets the
+## current ticket with its welcome. New characters join only while the host is in a
+## safe area (Q21); a character that was already in this session may rejoin anywhere.
+##
 ## The owner calls step() once per physics tick, after submitting local input. A
 ## session's node path must be the same on every peer, because RPCs address it by path.
 
@@ -40,6 +47,13 @@ signal player_removed(fighter: PlayerFighter)
 signal fighter_changed(fighter: Fighter)
 ## The host changed one of this machine's characters: save the new revision.
 signal character_changed(slot: int, character: CharacterSave)
+## The session is moving to `ticket`'s region (on every machine): build it, then call
+## region_built().
+signal region_changing(ticket: RegionTicket)
+## This machine's player in `slot` wasn't let in: `reason` says why.
+signal join_refused(slot: int, reason: String)
+## Host: someone (a character called `who`) tried to join where they can't.
+signal join_attempt_refused(who: String)
 signal hit_landed(result: HitResult)
 signal exploded(center: Vector3, radius: float)
 
@@ -79,6 +93,9 @@ const REFRESH_TICKS: int = 30
 const MAX_COMMANDS: int = 16
 ## The most bytes of character JSON a join may carry.
 const MAX_CHARACTER_BYTES: int = 65536
+## The host waits this long for every machine to build a new region: a minute.
+const LOAD_TIMEOUT_TICKS: int = 60 * TICK_RATE
+const REFUSED_NOT_SAFE: String = "the host isn't in a town or checkpoint room"
 
 enum Kind { PLAYER, ENEMY, PROJECTILE }
 
@@ -101,6 +118,15 @@ var _ready_peers: Dictionary[int, bool] = {}
 var _wanted: Dictionary[int, CharacterSave] = {}
 ## Host: player key -> the character that player plays (a copy of theirs).
 var _characters: Dictionary[int, CharacterSave] = {}
+## Host: ids of every character that has played in this session, who may rejoin
+## anywhere (Q21).
+var _seen_characters: Dictionary[String, bool] = {}
+## The region the session is in, or null before the first (and in the E1 arena).
+var region: RegionTicket = null
+## Host: machines still building the region (peer ids, this one included), and ticks
+## spent waiting for them.
+var _loading: Dictionary[int, bool] = {}
+var _loading_ticks: int = 0
 ## A client's connection to its host is up (connected_to_server).
 var _server_ready: bool = false
 ## Peer -> entity id -> [state bytes last sent, times sent unchanged, tick last sent].
@@ -234,6 +260,62 @@ func change_class(slot: int, def: PlayerClassDef) -> void:
 		_request_change_class.rpc_id(1, slot, def.resource_path)
 
 
+## Host: moves the whole session to `ticket`'s region. Every machine builds it; the
+## simulation waits until they have.
+func travel(ticket: RegionTicket) -> void:
+	if not is_host():
+		return
+	region = ticket
+	_loading = {my_peer_id(): true}
+	_loading_ticks = 0
+	for peer: int in _ready_peers:
+		_loading[peer] = true
+		_travel.rpc_id(peer, ticket.to_data())
+	region_changing.emit(ticket)
+
+
+## This machine has built the region it was told to.
+func region_built() -> void:
+	if is_host():
+		_loading.erase(my_peer_id())
+	elif _server_ready and region != null:
+		_region_loaded.rpc_id(1, str(region.seed_value))
+
+
+## Host: some machine is still building the region, so nothing moves.
+func is_loading() -> bool:
+	return not _loading.is_empty()
+
+
+## Host: puts every player at `point` (a row from it, a metre apart) and makes it
+## where new players appear.
+func gather_players(point: Vector3) -> void:
+	if not is_host():
+		return
+	player_spawn = point
+	var index: int = 0
+	for player: PlayerFighter in players():
+		var at: Vector3 = point + Vector3(float(index), 0.0, 0.0)
+		player.spawn_point = at
+		player.global_position = at
+		player.velocity = Vector3.ZERO
+		index += 1
+
+
+## Host: whether the host is in a safe area (a town or checkpoint room, Q21): where
+## its first local player stands. Without a region, or before the host has a player,
+## anywhere is safe.
+func host_in_safe_area() -> bool:
+	var map: RegionMap = world.terrain if world != null else null
+	if map == null:
+		return true
+	for slot: int in SLOTS_PER_PEER:
+		var fighter: PlayerFighter = local_player(slot)
+		if fighter != null:
+			return map.is_safe(fighter.global_position)
+	return true
+
+
 # --- Changing sessions (SessionNetwork) ---------------------------------------------------
 
 ## Before joining another session: empties this machine's world, its own players
@@ -258,6 +340,7 @@ func go_offline() -> void:
 	_sent.clear()
 	last_snapshot_size.clear()
 	for slot: int in _wanted:
+		_seen_characters[_wanted[slot].id] = true  # They were in the game; they come back.
 		_apply_join(my_peer_id(), slot, _wanted[slot].to_data())
 
 
@@ -312,6 +395,11 @@ func submit_input(slot: int, input: CombatInput) -> void:
 func step() -> void:
 	if not is_host():
 		return
+	if is_loading():
+		_loading_ticks += 1
+		if _loading_ticks < LOAD_TIMEOUT_TICKS:
+			return
+		_loading.clear()
 	for key: int in _players:
 		var queue: Array = _input_queues.get(key, [])
 		if not queue.is_empty():
@@ -390,6 +478,10 @@ func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 	var def: PlayerClassDef = _load_class(parsed.character.class_path())
 	if def == null:
 		return
+	if not _seen_characters.has(parsed.character.id) and not host_in_safe_area():
+		_refuse_join(peer, slot, parsed.character.name, REFUSED_NOT_SAFE)
+		return
+	_seen_characters[parsed.character.id] = true
 	_characters[key] = parsed.character
 	var fighter: PlayerFighter = PlayerFighter.new()
 	fighter.owner_peer = peer
@@ -417,6 +509,42 @@ func _apply_change_class(peer: int, slot: int, class_path: String) -> void:
 	if character != null:
 		character.class_id = CharacterSave.class_id_of(class_path)
 		_character_changed_on_host(peer, slot, character)
+
+
+func _refuse_join(peer: int, slot: int, who: String, reason: String) -> void:
+	if peer == my_peer_id():
+		_on_join_refused(slot, reason)
+		return
+	join_attempt_refused.emit(who)
+	if _ready_peers.has(peer):
+		_join_refused.rpc_id(peer, slot, reason)
+
+
+func _on_join_refused(slot: int, reason: String) -> void:
+	_wanted.erase(slot)
+	join_refused.emit(slot, reason)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _join_refused(slot: int, reason: String) -> void:
+	if not is_host():
+		_on_join_refused(slot, reason.left(200))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _travel(data: Dictionary) -> void:
+	if is_host():
+		return
+	var ticket: RegionTicket = RegionTicket.parse(data)
+	if ticket != null:
+		region = ticket
+		region_changing.emit(ticket)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _region_loaded(seed_text: String) -> void:
+	if is_host() and region != null and seed_text == str(region.seed_value):
+		_loading.erase(multiplayer.get_remote_sender_id())
 
 
 ## Host: `character` (of `peer`'s player in `slot`) changed: a new revision goes back
@@ -746,7 +874,7 @@ func _hello() -> void:
 		return
 	var peer: int = multiplayer.get_remote_sender_id()
 	_ready_peers[peer] = true
-	_welcome.rpc_id(peer, tick)
+	_welcome.rpc_id(peer, tick, region.to_data() if region != null else {})
 	for id: int in _entities:
 		_send_spawn(peer, id)
 
@@ -755,6 +883,7 @@ func _on_peer_disconnected(peer: int) -> void:
 	if not is_host():
 		return
 	_ready_peers.erase(peer)
+	_loading.erase(peer)
 	_sent.erase(peer)
 	last_snapshot_size.erase(peer)
 	for key: int in _players.keys():
@@ -780,9 +909,13 @@ func _on_server_disconnected() -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _welcome(host_tick: int) -> void:
+func _welcome(host_tick: int, region_data: Dictionary) -> void:
 	tick = host_tick
 	_render_tick = float(host_tick) - INTERPOLATION_TICKS
+	var ticket: RegionTicket = RegionTicket.parse(region_data)
+	if ticket != null and not ticket.same_region(region):
+		region = ticket
+		region_changing.emit(ticket)
 
 
 @rpc("authority", "call_remote", "reliable")

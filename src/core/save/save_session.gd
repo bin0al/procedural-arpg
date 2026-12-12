@@ -2,30 +2,43 @@ class_name SaveSession
 extends Node
 ## What one machine's play session saves (E12): its campaign, when it hosts one, and
 ## the characters its local players play. The game asks it which character a joining
-## player plays and which seed and modifiers a region uses; it writes characters as the
-## host sends their new revisions (GameSession.character_changed) and the campaign every
-## AUTOSAVE_SECONDS and when the game closes.
+## player plays and which region tickets (seed and modifiers) the party travels with
+## (E13); it writes characters as the host sends their new revisions
+## (GameSession.character_changed) and the campaign every AUTOSAVE_SECONDS, on travel,
+## and when the game closes.
 ##
 ## Until the menus (E16), the command line picks them:
 ##   --campaign=NAME      play the campaign called NAME, making it if there's none
-##   --world-seed=N       a new campaign's world seed (otherwise random)
+##   --world-seed=N       a new campaign's world seed (otherwise random; DEV_WORLD_SEED
+##                        without --campaign)
+##   --region=ID          where a new campaign (or an unsaved session) starts
+##   --region-seed=N      the starting region's seed, in an unsaved session (dev)
 ##   --character=NAME     (repeatable) characters for local players in join order,
 ##                        made with the player's default class if there's none
-## Without --campaign nothing about the world is saved; without --character a player
-## plays a stand-in that isn't saved. A campaign's owner (Q21) is the first character to
+## Without --campaign the session still keeps a campaign, so regions keep their seeds
+## when the party comes back, but never writes it. Without --character a player plays a
+## stand-in that isn't saved. A saved campaign's owner (Q21) is the first character to
 ## play it, and always takes the first local player's place after that.
 
 const AUTOSAVE_SECONDS: float = 30.0
+## An unsaved session's world seed: the same regions every dev run.
+const DEV_WORLD_SEED: int = 20261211
 
 var store: SaveStore
-## Null when the world isn't saved.
+## The campaign this machine hosts: a saved one with --campaign, else kept in memory.
 var campaign: CampaignSave = null
+## The campaign is written to the store (--campaign).
+var persistent: bool = false
 ## True while this machine hosts its own campaign (it stops when it joins a friend's).
 var hosting: bool = true
 ## Characters still to hand out, in join order (names, from --character).
 var _names: PackedStringArray = PackedStringArray()
 var _region: CampaignSave.RegionRecord = null
 var _explored: ExploredMap = null
+## The region _explored maps, so it's only ever saved into that region's record.
+var _explored_for: String = ""
+## --region-seed: the starting region's seed in an unsaved session, or -1.
+var _start_seed: int = -1
 var _since_save: float = 0.0
 ## The campaign's owner has been handed out this session.
 var _owner_playing: bool = false
@@ -48,8 +61,14 @@ func configure(args: PackedStringArray, start_region: String, start_arrival: Str
 			world_seed = maxi(0, arg.trim_prefix("--world-seed=").to_int())
 		elif arg.begins_with("--character="):
 			_names.append(arg.trim_prefix("--character=").strip_edges())
+		elif arg.begins_with("--region="):
+			start_region = arg.trim_prefix("--region=").strip_edges()
+		elif arg.begins_with("--region-seed="):
+			_start_seed = maxi(0, arg.trim_prefix("--region-seed=").to_int())
 	if campaign_name.is_empty():
+		campaign = CampaignSave.create("Unsaved", world_seed if world_seed >= 0 else DEV_WORLD_SEED, start_region, start_arrival)
 		return errors
+	persistent = true
 	var found: CampaignSave = store.find_campaign(campaign_name)
 	if found == null:
 		store.campaigns(errors)
@@ -66,7 +85,7 @@ func configure(args: PackedStringArray, start_region: String, start_arrival: Str
 ## The character the next local player to join (in `slot`) plays. `default_class` is
 ## the class a new one starts as. A campaign's owner comes first.
 func character_for(slot: int, default_class: String) -> CharacterSave:
-	if campaign != null and not campaign.owner.is_empty() and not _owner_playing:
+	if persistent and not campaign.owner.is_empty() and not _owner_playing:
 		var owned: CharacterSave.Result = store.load_character(campaign.owner)
 		if owned.character != null:
 			_owner_playing = true
@@ -83,7 +102,7 @@ func character_for(slot: int, default_class: String) -> CharacterSave:
 		character = CharacterSave.create(wanted, default_class)
 		store.save_character(character)
 		print("New character \"%s\" (%s)" % [character.name, character.class_id])
-	if campaign != null and campaign.owner.is_empty():
+	if persistent and campaign.owner.is_empty():
 		campaign.owner = character.id
 		_owner_playing = true
 		save_campaign()
@@ -97,28 +116,56 @@ func on_character_changed(_slot: int, character: CharacterSave) -> void:
 		push_warning("Couldn't save %s: %s" % [character.name, error_string(error)])
 
 
-## The region `region_id`'s record in the campaign (made on first visit with
-## `generation`), or null without a campaign.
-func region(region_id: String, generation: GenModifiers) -> CampaignSave.RegionRecord:
-	if campaign == null:
-		return null
+## The ticket for where the campaign is: its region (made on first visit with
+## `generation`, the modifiers in force) and arrival.
+func start_ticket(generation: GenModifiers) -> RegionTicket:
+	var fresh: bool = not campaign.regions.has(campaign.region)
+	var record: CampaignSave.RegionRecord = _enter(campaign.region, generation)
+	if fresh and not persistent and _start_seed >= 0:
+		record.seed_value = _start_seed
+	return RegionTicket.make(campaign.region, record.seed_value, record.modifiers, campaign.arrival)
+
+
+## The ticket for travelling to `region_id`, arriving at its exit toward `arrival`:
+## the seed and modifiers it was first made with, or new ones from `generation`.
+## Saves what the party saw of the region it leaves.
+func travel_ticket(region_id: String, arrival: String, generation: GenModifiers) -> RegionTicket:
+	_store_explored()
+	var record: CampaignSave.RegionRecord = _enter(region_id, generation)
+	campaign.arrival = arrival
+	return RegionTicket.make(region_id, record.seed_value, record.modifiers, arrival)
+
+
+func _enter(region_id: String, generation: GenModifiers) -> CampaignSave.RegionRecord:
 	_region = campaign.region_record(region_id, generation)
 	campaign.region = region_id
+	_explored = null
+	_explored_for = ""
 	return _region
 
 
-## Restores what the players saw of the current region, and keeps it for saving.
-func track_explored(explored: ExploredMap) -> void:
+## Restores what the players saw of the campaign's current region (`region_id`), and
+## keeps it for saving. A guest (in someone else's region) passes "": nothing is kept.
+func track_explored(region_id: String, explored: ExploredMap) -> void:
+	if region_id.is_empty() or region_id != campaign.region or _region == null:
+		_explored = null
+		_explored_for = ""
+		return
 	_explored = explored
-	if _region != null and not _region.explored.is_empty() and not explored.decode(_region.explored):
+	_explored_for = region_id
+	if not _region.explored.is_empty() and not explored.decode(_region.explored):
 		push_warning("Campaign %s: the explored map doesn't fit this region" % campaign.name)
 
 
-func save_campaign() -> void:
-	if campaign == null or not hosting:
-		return
-	if _region != null and _explored != null:
+func _store_explored() -> void:
+	if _region != null and _explored != null and campaign.regions.get(_explored_for) == _region:
 		_region.explored = _explored.encode()
+
+
+func save_campaign() -> void:
+	_store_explored()
+	if not persistent or not hosting:
+		return
 	campaign.revision += 1
 	var error: Error = store.save_campaign(campaign)
 	if error != OK:
@@ -127,7 +174,7 @@ func save_campaign() -> void:
 
 
 func _process(delta: float) -> void:
-	if campaign == null:
+	if not persistent:
 		return
 	_since_save += delta
 	if _since_save >= AUTOSAVE_SECONDS:
@@ -136,5 +183,5 @@ func _process(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
-		if campaign != null and _since_save > 0.0:
+		if persistent and _since_save > 0.0:
 			save_campaign()

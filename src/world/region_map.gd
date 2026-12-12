@@ -61,6 +61,10 @@ var spawns: Array[Spawn] = []
 var chests: Array[Chest] = []
 ## Destination -> where the party arrives, in the far end of that exit's room.
 var arrivals: Dictionary[String, Vector3] = {}
+## The whole region is a safe area (a town, RegionDef.safe).
+var safe_everywhere: bool = false
+## Checkpoint rooms' bounds (pixels): safe areas within the region (Q21).
+var safe_rooms: Array[Rect2i] = []
 ## The layout's seed, for realization details drawn from the map (the shore's line).
 var seed_value: int = 0
 
@@ -211,6 +215,10 @@ func to_bytes() -> PackedByteArray:
 func _build(layout: Layout, tiles: TileRegistry) -> void:
 	size = layout.region.size
 	seed_value = layout.seed_value
+	safe_everywhere = layout.region.safe
+	for placed: Layout.Placement in layout.placements:
+		if placed.oriented.room.tags.has("checkpoint"):
+			safe_rooms.append(placed.bounds())
 	chunks = Vector2i(ceili(float(size.x) / CHUNK), ceili(float(size.y) / CHUNK))
 	active.resize(chunks.x * chunks.y)
 	codes.resize(size.x * size.y)
@@ -357,6 +365,28 @@ func _collect_points(layout: Layout) -> void:
 			spawns.append(spawn)
 	for destination: String in layout.exits:
 		arrivals[destination] = _arrival(layout, layout.exits[destination])
+
+
+## Whether `point` (world) is in a safe area: anywhere in a town, or in a checkpoint
+## room (Q21).
+func is_safe(point: Vector3) -> bool:
+	if safe_everywhere:
+		return true
+	var at: Vector2i = Vector2i(floori(point.x), floori(point.z))
+	for room: Rect2i in safe_rooms:
+		if room.has_point(at):
+			return true
+	return false
+
+
+## The destination of the exit within `radius` metres of `point` (its arrival point is
+## where a party leaves as well as arrives), or "".
+func exit_near(point: Vector3, radius: float) -> String:
+	for destination: String in arrivals:
+		var arrival: Vector3 = arrivals[destination]
+		if Vector2(arrival.x - point.x, arrival.z - point.z).length() <= radius:
+			return destination
+	return ""
 
 
 ## The pixel of an exit room farthest from its connectors with walkable floor for

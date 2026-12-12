@@ -1,16 +1,19 @@
 extends Node3D
-## The playable prototype (docs/roadmap.md): a generated region (E6) with groups of
-## prototype spirits waiting at its spawn points, and the party arriving at the Village
-## A exit. Press Start on a controller, or Enter on the keyboard, to join; up to four
-## local players. `-- --arena` plays the E1 arena instead: an open floor with a few pillars.
-## `-- --region-seed=N` picks another layout, and `-- --modifier=room_tag_weight,tag=lair,factor=4`
-## (repeatable) steers it (Q29); every machine in a session must use the same ones
-## until joining sends them, E13.
+## The playable prototype (docs/roadmap.md): generated regions (E6) with groups of
+## prototype spirits waiting at their spawn points. The party starts in Village A, a
+## placeholder town (a safe area); its exit leads to the forest, and the forest's far
+## exit to Village B. At an exit the host presses Interact (E, A) twice to travel; the
+## whole session goes, through a load screen (E13). Press Start on a controller, or
+## Enter on the keyboard, to join; up to four local players. `-- --arena` plays the E1
+## arena instead: an open floor with a few pillars. `-- --region=forest_test` starts
+## elsewhere, `-- --region-seed=N` gives the starting region another layout, and
+## `-- --modifier=room_tag_weight,tag=lair,factor=4` (repeatable) steers new regions
+## (Q29). Joining machines get the host's region, seed and modifiers.
 ##
 ## Dev controls while there are no menus: Select (Esc) cycles your test class, Start
 ## (Tab) respawns every enemy group (host only). Run with `-- --demo` for a bot Knight
-## that walks into the nearest group and fights, for visual checks without input; in a
-## region it starts a short walk from the group nearest the arrival.
+## that walks into the nearest group and fights, for visual checks without input; it
+## starts in the forest, a short walk from the group nearest the arrival.
 ## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
 ## mouse) moves a cursor and A (E, or a click) teleports you there, and Y (2) shows the
 ## whole map, explored or not (host only, dev tools for finding tiles). `-- --map=off|mini|full` picks the starting mode.
@@ -52,10 +55,17 @@ const TELEPORT_SEARCH: int = 96
 @export var group_count: int = 8
 ## Play the E1 arena instead of a region (also `-- --arena`).
 @export var use_arena: bool = false
-@export var region_path: String = "res://data/regions/forest_test.json"
-@export var region_seed: int = 20261211
-## Where the party arrives: the exit toward this destination.
-@export var arrival: String = "village_a"
+## Where a new campaign (or an unsaved session) starts: a region, and the exit there
+## toward this destination.
+@export var start_region: String = "village_a"
+@export var start_arrival: String = "forest_test"
+## How close to an exit's arrival point (metres) the host can travel through it.
+const EXIT_RADIUS: float = 4.0
+## The second press confirms travel within this long.
+const CONFIRM_SECONDS: float = 4.0
+## A player hit this recently is in a fight and can't travel (Q22).
+const FIGHT_SECONDS: float = 5.0
+const MESSAGE_SECONDS: float = 4.0
 
 var _classes: Array[PlayerClassDef] = [
 	preload("res://data/combat/classes/knight.tres"),
@@ -75,6 +85,15 @@ var _router: LocalInputRouter
 var _session: GameSession
 var _network: SessionNetwork
 var _saves: SaveSession
+var _stage: RegionStage
+var _load_screen: LoadScreen
+## Travel the host asked for and must confirm: the destination, and time left.
+var _travel_to: String = ""
+var _confirm_left: float = 0.0
+## Player -> msec when they were last hit.
+var _last_hit: Dictionary[PlayerFighter, int] = {}
+var _message_text: String = ""
+var _message_left: float = 0.0
 var _schemes: Dictionary[int, ControlScheme] = {}
 var _class_index: Dictionary[int, int] = {}
 var _wave: int = 0
@@ -129,9 +148,25 @@ func _ready() -> void:
 	_saves = SaveSession.new()
 	_saves.name = "Saves"
 	add_child(_saves)
-	for error: String in _saves.configure(OS.get_cmdline_user_args(), region_path.get_file().get_basename(), arrival):
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var first_region: String = start_region
+	var first_arrival: String = start_arrival
+	if args.has("--demo"):
+		first_region = "forest_test"
+		first_arrival = "village_a"
+	for error: String in _saves.configure(args, first_region, first_arrival):
 		push_warning("Saves: %s" % error)
 	_session.character_changed.connect(_saves.on_character_changed)
+	_session.region_changing.connect(_on_region_changing)
+	_session.join_refused.connect(_on_join_refused)
+	_session.join_attempt_refused.connect(func(who: String) -> void:
+		_message("%s tried to join: go to a town or checkpoint room to let them in" % who))
+	_session.hit_landed.connect(func(result: HitResult) -> void:
+		var hurt: PlayerFighter = result.target as PlayerFighter
+		if hurt != null:
+			_last_hit[hurt] = Time.get_ticks_msec())
+	_load_screen = LoadScreen.new()
+	add_child(_load_screen)
 	_network = SessionNetwork.new()
 	_network.name = "Network"
 	_session.add_child(_network)
@@ -150,9 +185,12 @@ func _ready() -> void:
 	if use_arena or OS.get_cmdline_user_args().has("--arena"):
 		_build_floor()
 		_build_pillars()
+		_spawn_groups()
 	else:
-		_build_region()
-	_spawn_groups()
+		_stage = RegionStage.new()
+		_stage.name = "Region"
+		add_child(_stage)
+		_session.travel(_saves.start_ticket(_generation_modifiers()))
 	_demo = OS.get_cmdline_user_args().has("--demo")
 	if _demo:
 		_join(DEMO_SLOT, 0)
@@ -171,6 +209,8 @@ func _physics_process(delta: float) -> void:
 			_cycle_class(slot)
 		if input.has_command(CombatInput.INVENTORY) and _session.is_host():
 			_respawn_groups()
+		if input.has_command(CombatInput.INTERACT):
+			_travel_input(slot, input)
 		if input.uses_pointer:
 			_aim_at_pointer(_session.local_player(slot), input)
 		_session.submit_input(slot, input)
@@ -233,7 +273,8 @@ func _update_info() -> void:
 			role = "joining"
 		SessionNetwork.State.JOINED:
 			role = "joined"
-	var stage: String = "E1 arena" if _map == null else "region %s, seed %d" % [region_path.get_file().get_basename(), region_seed]
+	var ticket: RegionTicket = _session.region
+	var stage: String = "E1 arena" if ticket == null else "region %s, seed %d" % [ticket.region_id, ticket.seed_value]
 	_hud.set_info("%s  |  build %s  |  %s  |  Select/Esc: change class  |  Start/Tab: respawn enemies" % [stage, BuildInfo.describe(), role])
 
 
@@ -336,7 +377,7 @@ func _aim_at_pointer(fighter: PlayerFighter, input: CombatInput) -> void:
 func _spawn_groups() -> void:
 	var index: int = 0
 	if _map != null:
-		var spawn_seed: int = Seeds.derive(Seeds.derive_named(region_seed, "region.spawns"), _wave)
+		var spawn_seed: int = Seeds.derive(Seeds.derive_named(_session.region.seed_value, "region.spawns"), _wave)
 		for member: SpawnPlan.Member in SpawnPlan.plan(_map, _region, spawn_seed, _modifiers):
 			_spawn_enemy(member.enemy_id, member.position, index)
 			index += 1
@@ -413,89 +454,187 @@ func _on_exploded(center: Vector3, radius: float) -> void:
 
 
 ## The modifiers steering a new region's generation (Q29): the world's, plus those
-## each character in the session carries. A campaign's own are the world's; without one
-## they come from `-- --modifier=type,key=value,...` (GenModifiers.from_args), which a
-## new campaign also takes as its own. The region is built before anyone joins, so only
-## the campaign owner's carried modifiers count for now; region travel (E13) gathers the
-## party's when a region is made and sends them to joining machines with the seed.
+## each character in the session carries. The world's are the campaign's; a new (or
+## unsaved) campaign takes them from `-- --modifier=type,key=value,...`
+## (GenModifiers.from_args). The first region is made before anyone joins, so only the
+## saved campaign owner's carried modifiers count there; later regions count the whole
+## party's. A region keeps the set it was first made with (CampaignSave.RegionRecord).
 func _generation_modifiers() -> GenModifiers:
-	var world: GenModifiers.Result = GenModifiers.from_args(OS.get_cmdline_user_args())
-	if world.modifiers == null:
-		push_error("Modifiers: %s" % "; ".join(world.errors))
-		return GenModifiers.new()
-	var sets: Array[GenModifiers] = [world.modifiers]
 	var campaign: CampaignSave = _saves.campaign
-	if campaign != null:
-		if campaign.revision == 0:
+	if campaign.revision == 0:
+		var world: GenModifiers.Result = GenModifiers.from_args(OS.get_cmdline_user_args())
+		if world.modifiers == null:
+			push_error("Modifiers: %s" % "; ".join(world.errors))
+		else:
 			campaign.modifiers = world.modifiers
-		sets = [campaign.modifiers]
-		var owner_save: CharacterSave.Result = _saves.store.load_character(campaign.owner) if not campaign.owner.is_empty() else null
-		if owner_save != null and owner_save.character != null:
+	var sets: Array[GenModifiers] = [campaign.modifiers]
+	var players: Array[PlayerFighter] = _session.players()
+	if players.is_empty() and _saves.persistent and not campaign.owner.is_empty():
+		var owner_save: CharacterSave.Result = _saves.store.load_character(campaign.owner)
+		if owner_save.character != null:
 			sets.append(owner_save.character.modifiers)
+	for player: PlayerFighter in players:
+		var character: CharacterSave = _session.character_of(player)
+		if character != null:
+			sets.append(character.modifiers)
 	return GenModifiers.combine(sets)
 
 
-## Generates the region (the same on every machine for one seed and set of modifiers)
-## and builds it.
-func _build_region() -> void:
+## The session is moving to `ticket`'s region: a load screen while it builds (but the
+## first is built at once), then the region.
+func _on_region_changing(ticket: RegionTicket) -> void:
+	if _map != null:
+		_load_screen.show_for(ticket.display_name())
+		# Two frames, so the load screen is drawn before the build holds the frame.
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if _session.region != ticket:
+			return  # Another region was asked for meanwhile.
+	_enter_region(ticket)
+	_load_screen.visible = false
+
+
+## Replaces the region with `ticket`'s (the same on every machine for one ticket). The
+## host clears its enemies, gathers the party at the arrival and spawns the new groups.
+func _enter_region(ticket: RegionTicket) -> void:
 	var started: int = Time.get_ticks_msec()
-	var tiles: TileRegistry = TileRegistry.load_dir()
-	var rooms: Array[RoomDef] = []
-	for result: RoomLoader.Result in RoomLoader.load_all(tiles):
-		if result.room != null:
-			rooms.append(result.room)
-	var loaded: RegionDef.Result = RegionDef.load_file(region_path)
-	if loaded.region == null:
-		push_error("Region %s: %s" % [region_path, loaded.errors])
+	if _session.is_host():
+		for fighter: Fighter in _world.fighters.duplicate():
+			if fighter.team == Fighter.Team.ENEMIES:
+				_world.remove_fighter(fighter)
+		for projectile: Projectile in _world.projectiles.duplicate():
+			_world.remove_projectile(projectile)
+	if _map_overlay != null:
+		_map_overlay.queue_free()
+		_map_overlay = null
+	_explored = null
+	_world.terrain = null
+	_world.navigation = null
+	_travel_to = ""
+	_confirm_left = 0.0
+	_last_hit.clear()  # Fights stay in the region they were in.
+	var errors: PackedStringArray = _stage.build(ticket, _world)
+	if not errors.is_empty():
+		push_error("Region %s: %s" % [ticket.region_id, "; ".join(errors)])
+		_map = null
+		_session.region_built()
 		return
-	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with("--region-seed="):
-			region_seed = int(arg.trim_prefix("--region-seed="))
-	_region = loaded.region
-	_modifiers = _generation_modifiers()
-	# A campaign keeps each region's seed and the modifiers it was first made with.
-	var record: CampaignSave.RegionRecord = _saves.region(region_path.get_file().get_basename(), _modifiers)
-	if record != null:
-		region_seed = record.seed_value
-		_modifiers = record.modifiers
-	var layout: Layout = LayoutGenerator.generate(loaded.region, rooms, region_seed, _modifiers)
-	if not layout.ok:
-		push_warning("Region %s seed %d: %s" % [region_path, region_seed, "; ".join(layout.errors)])
+	_map = _stage.map
+	_region = _stage.region
+	_modifiers = ticket.modifiers
+	_world.terrain = _map
+	_world.navigation = _stage.navigation
+	_sounds.map = _map
+	_sounds.tiles = _stage.tiles
+	_style.use_palettes(_stage.view.palettes.names)
 	if not _modifiers.is_empty():
 		print("Region modifiers: %s" % _modifiers.describe())
-	_map = RegionMap.build(layout, tiles)
-	_world.terrain = _map
-	_sounds.map = _map
-	_sounds.tiles = tiles
-	var fade: WallFade = WallFade.new()
-	fade.world = _world
-	add_child(fade)
-	var kit: FeatureKit.Result = FeatureKit.load_set(loaded.region.room_set, tiles)
-	if not kit.errors.is_empty():
-		push_error("Feature kit %s: %s" % [loaded.region.room_set, kit.errors])
-	var view: RegionView = RegionView.build(_map, tiles, fade.materials, kit.kit, region_seed)
-	_style.use_palettes(view.palettes.names)
-	add_child(view)
-	var navigation: RegionNavigation = RegionNavigation.create(view)
-	add_child(navigation)
-	_world.navigation = navigation
-	# Bake the enemies' navmeshes now rather than when the first one gives chase.
-	for enemy_id: String in _region.mob_pool:
-		var def: EnemyDef = EnemyDef.load_id(enemy_id)
-		if def != null:
-			navigation.prepare(def.size_class)
-	var start: Vector3 = _map.arrivals.get(arrival, _map.arrivals.values()[0] if not _map.arrivals.is_empty() else Vector3.ZERO)
-	_session.player_spawn = start
 	_build_map()
-	_saves.save_campaign()
-	print("Region %s seed %d: %d rooms, built in %d ms" % [region_path.get_file().get_basename(), region_seed, layout.placements.size(), Time.get_ticks_msec() - started])
+	_saves.track_explored(ticket.region_id if _session.is_host() else "", _explored)
+	if _session.is_host():
+		_session.gather_players(_stage.arrival_point())
+		_wave = 0
+		_spawn_groups()
+		_saves.save_campaign()
+	_demo_placed = false
+	_session.region_built()
+	_update_info()
+	print("Region %s seed %d: %d rooms, built in %d ms" % [ticket.region_id, ticket.seed_value, _stage.layout.placements.size(), Time.get_ticks_msec() - started])
+
+
+# --- Travel (E13, Q22) -------------------------------------------------------------------
+
+## Interact at an exit: the host asks to travel, then confirms with a second press.
+## Others are told only the host can.
+func _travel_input(slot: int, input: CombatInput) -> void:
+	var fighter: PlayerFighter = _session.local_player(slot)
+	if _map == null or fighter == null or (_map_overlay != null and _map_overlay.mode == MapOverlay.Mode.FULL):
+		return
+	var destination: String = _map.exit_near(fighter.global_position, EXIT_RADIUS)
+	if destination.is_empty():
+		return
+	input.commands.erase(CombatInput.INTERACT)
+	if not _session.is_host():
+		_message("Only the host can lead the party on")
+		return
+	if not RegionStage.has_region(destination):
+		_message("Nothing lies beyond yet (%s)" % destination.capitalize())
+		return
+	var fighting: String = _fight_blocking_travel(fighter)
+	if not fighting.is_empty():
+		_message(fighting)
+		return
+	if _travel_to == destination and _confirm_left > 0.0:
+		_travel_to = ""
+		_confirm_left = 0.0
+		Sfx.play("ui.press")
+		_session.travel(_saves.travel_ticket(destination, _session.region.region_id, _generation_modifiers()))
+		return
+	_travel_to = destination
+	_confirm_left = CONFIRM_SECONDS
+	Sfx.play("ui.toggle")
+
+
+## Why `fighter` can't travel now, or "": an enemy is fighting them, or they were hit
+## in the last FIGHT_SECONDS (Q22's proposed "in combat").
+func _fight_blocking_travel(fighter: PlayerFighter) -> String:
+	if Time.get_ticks_msec() - _last_hit.get(fighter, -100000) < int(FIGHT_SECONDS * 1000.0):
+		return "You can't leave in the middle of a fight"
+	for enemy: Fighter in _world.living(Fighter.Team.ENEMIES):
+		var spirit: EnemyFighter = enemy as EnemyFighter
+		if spirit != null and spirit.target == fighter:
+			return "You can't leave in the middle of a fight"
+	return ""
+
+
+## The prompt under the info line: a message, a travel confirmation, an exit's
+## offer, or the join prompt.
+func _refresh_prompt(delta: float) -> void:
+	_message_left = maxf(0.0, _message_left - delta)
+	_confirm_left = maxf(0.0, _confirm_left - delta)
+	var text: String = ""
+	if _message_left > 0.0:
+		text = _message_text
+	elif _confirm_left > 0.0:
+		text = "Travel to %s? Press Interact (E / A) again to go" % _travel_to.capitalize()
+	elif _map != null and _session.is_host():
+		for slot: int in _schemes:
+			var fighter: PlayerFighter = _session.local_player(slot)
+			if fighter != null:
+				var destination: String = _map.exit_near(fighter.global_position, EXIT_RADIUS)
+				if not destination.is_empty():
+					text = "Interact (E / A): travel to %s" % destination.capitalize()
+				break
+	if text.is_empty():
+		_update_prompt()
+	else:
+		_hud.set_prompt(text)
+
+
+func _message(text: String) -> void:
+	_message_text = text
+	_message_left = MESSAGE_SECONDS
+
+
+## A local player wasn't let in (Q21): they're told why and their slot is freed. A
+## joined machine left with nobody in the game goes back to single-player.
+func _on_join_refused(slot: int, reason: String) -> void:
+	_message("Can't join: %s" % reason)
+	_schemes.erase(slot)
+	for player: PlayerInput in _router.players.players():
+		if player.slot == slot:
+			_router.players.leave(player)
+	if not _session.is_host():
+		for other: int in _schemes:
+			if _session.local_player(other) != null:
+				return
+		_network.leave()
 
 
 ## The map over the region.
 func _build_map() -> void:
 	_explored = ExploredMap.new(_map.size)
 	_map_overlay = MapOverlay.new()
-	_saves.track_explored(_explored)
 	_map_overlay.setup(_map, _explored)
 	_hud.add_child(_map_overlay)
 	for arg: String in OS.get_cmdline_user_args():
@@ -560,7 +699,8 @@ func _teleport(fighter: PlayerFighter, target: Vector2) -> void:
 	fighter.velocity = Vector3.ZERO
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_refresh_prompt(delta)
 	if _map_overlay == null or not _map_overlay.visible:
 		return
 	var markers: Array[MapOverlay.Marker] = []

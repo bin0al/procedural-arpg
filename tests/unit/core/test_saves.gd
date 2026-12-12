@@ -229,9 +229,9 @@ func test_a_campaign_keeps_its_owner_and_its_region() -> void:
 	assert_eq([alice.name, alice.class_id, bram.name], ["Alice", "ranger", "Bram"])
 	assert_eq(first.campaign.owner, alice.id, "the first character to play it owns it")
 	assert_true(first.character_for(2, "scholar").saved == false, "past the names, a stand-in")
-	var record: CampaignSave.RegionRecord = first.region("forest_test", GenModifiers.new())
+	var ticket: RegionTicket = first.start_ticket(GenModifiers.new())
 	var explored: ExploredMap = ExploredMap.new(Vector2i(64, 48))
-	first.track_explored(explored)
+	first.track_explored("forest_test", explored)
 	explored.reveal(Vector2(30, 30))
 	first.save_campaign()
 	# Next time, Bram asks first: the owner still takes the first place.
@@ -239,9 +239,9 @@ func test_a_campaign_keeps_its_owner_and_its_region() -> void:
 	assert_eq(second.campaign.world_seed, 42)
 	assert_eq(second.character_for(0, "knight").id, alice.id)
 	assert_eq(second.character_for(1, "knight").id, bram.id)
-	assert_eq(second.region("forest_test", GenModifiers.new()).seed_value, record.seed_value)
+	assert_eq(second.start_ticket(GenModifiers.new()).seed_value, ticket.seed_value)
 	var restored: ExploredMap = ExploredMap.new(Vector2i(64, 48))
-	second.track_explored(restored)
+	second.track_explored("forest_test", restored)
 	assert_eq(restored.seen, explored.seen, "what they saw is still seen")
 
 
@@ -249,7 +249,7 @@ func test_saves_follow_the_hosts_changes() -> void:
 	var storage: MemoryStorage = MemoryStorage.new()
 	var saves: SaveSession = _save_session(storage, ["--character=Alice"])
 	var alice: CharacterSave = saves.character_for(0, "knight")
-	assert_null(saves.campaign, "no campaign without --campaign")
+	assert_false(saves.persistent, "no saved campaign without --campaign")
 	alice.class_id = "barbarian"
 	alice.revision += 1
 	saves.on_character_changed(0, alice)

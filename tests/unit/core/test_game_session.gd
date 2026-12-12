@@ -280,6 +280,119 @@ func test_a_broken_character_is_refused() -> void:
 	assert_eq(host.session.players().size(), 0)
 
 
+
+# --- Regions and safe areas (E13) --------------------------------------------------------
+
+func _ticket(region_id: String, seed_value: int) -> RegionTicket:
+	return RegionTicket.make(region_id, seed_value, GenModifiers.parse([{"type": "room_tag_weight", "tag": "lair", "factor": 2.0}]).modifiers, "village_a")
+
+
+## A map whose safe area is a checkpoint room at (0, 0)-(10, 10), or a town.
+func _safety_map(town: bool = false) -> RegionMap:
+	var map: RegionMap = RegionMap.new()
+	map.safe_everywhere = town
+	map.safe_rooms.append(Rect2i(0, 0, 10, 10))
+	return map
+
+
+func test_a_joining_machine_gets_the_hosts_region() -> void:
+	host.session.travel(_ticket("forest_test", 99))
+	host.session.region_built()
+	var tickets: Array[RegionTicket] = []
+	client_peer = host_peer.connect_client()
+	client = _machine("Client", client_peer)
+	client.session.region_changing.connect(func(ticket: RegionTicket) -> void: tickets.append(ticket))
+	_pump(2)
+	assert_eq(tickets.size(), 1, "the joiner was told which region to build")
+	assert_eq(tickets[0].region_id, "forest_test")
+	assert_eq(tickets[0].seed_value, 99)
+	assert_eq(tickets[0].modifiers.to_data(), host.session.region.modifiers.to_data(), "with the modifiers it was made with")
+	assert_false(host.session.is_loading(), "a joiner doesn't hold the party")
+
+
+func test_the_party_travels_together() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(2)
+	var built_on_client: Array[RegionTicket] = []
+	client.session.region_changing.connect(func(ticket: RegionTicket) -> void: built_on_client.append(ticket))
+	host.session.travel(_ticket("village_b", 5))
+	host.session.region_built()
+	_pump(2)
+	assert_eq(built_on_client.size(), 1, "every machine builds the new region")
+	assert_true(host.session.is_loading(), "the host waits for the client")
+	var tick: int = host.session.tick
+	_pump(3)
+	assert_eq(host.session.tick, tick, "nothing moves while a machine is loading")
+	client.session.region_built()
+	_pump(2)
+	assert_false(host.session.is_loading())
+	assert_gt(host.session.tick, tick, "the party goes on together")
+
+
+func test_a_lost_machine_doesnt_hold_the_party() -> void:
+	_connect_client()
+	host.session.travel(_ticket("village_b", 5))
+	host.session.region_built()
+	_pump(1)
+	assert_true(host.session.is_loading())
+	client_peer.disconnect_peer(1)
+	_pump(2)
+	assert_false(host.session.is_loading())
+
+
+func test_new_characters_join_only_in_safe_areas() -> void:
+	_connect_client()
+	host.world.terrain = _safety_map()
+	host.session.join_local_player(0, KNIGHT)
+	var bram: CharacterSave = CharacterSave.create("Bram", "barbarian")
+	var refused: Array[String] = []
+	var attempts: Array[String] = []
+	client.session.join_refused.connect(func(_slot: int, reason: String) -> void: refused.append(reason))
+	host.session.join_attempt_refused.connect(func(who: String) -> void: attempts.append(who))
+	# In the checkpoint room: Bram joins, then leaves.
+	host.session.local_player(0).global_position = Vector3(5, 0, 5)
+	client.session.join_local_character(0, bram)
+	_pump(2)
+	assert_eq(host.session.players().size(), 2)
+	client.session.leave_local_player(0)
+	_pump(2)
+	# Out in the wilds: a newcomer is refused, on both machines...
+	host.session.local_player(0).global_position = Vector3(50, 0, 50)
+	client.session.join_local_character(1, CharacterSave.create("Cass", "scholar"))
+	_pump(2)
+	assert_eq(host.session.players().size(), 1)
+	assert_eq(refused, [GameSession.REFUSED_NOT_SAFE])
+	assert_eq(attempts, ["Cass"])
+	assert_null(client.session.local_character(1), "the refused player isn't kept waiting")
+	# ...but Bram, who was in this session, can come back anywhere.
+	client.session.join_local_character(0, bram)
+	_pump(2)
+	assert_eq(host.session.players().size(), 2, "a returning character rejoins anywhere")
+
+
+func test_a_town_is_safe_everywhere() -> void:
+	host.world.terrain = _safety_map(true)
+	host.session.join_local_player(0, KNIGHT)
+	host.session.local_player(0).global_position = Vector3(500, 0, 500)
+	assert_true(host.session.host_in_safe_area())
+	host.world.terrain = _safety_map(false)
+	assert_false(host.session.host_in_safe_area())
+	host.session.join_local_player(1, RANGER)
+	assert_null(host.session.local_player(1), "a second local player can't join out here either")
+
+
+func test_region_tickets_round_trip_and_reject_junk() -> void:
+	var ticket: RegionTicket = _ticket("forest_test", 0x7FFF_FFFF_FFFF_FFF0)
+	var back: RegionTicket = RegionTicket.parse(ticket.to_data())
+	assert_true(back.same_region(ticket))
+	assert_eq(back.arrival, "village_a")
+	assert_null(RegionTicket.parse({"region": "../secrets", "seed": "1", "modifiers": [], "arrival": ""}))
+	assert_null(RegionTicket.parse({"region": "forest_test", "seed": 1, "modifiers": [], "arrival": ""}))
+	assert_null(RegionTicket.parse("forest_test"))
+
+
 # --- Entities and events ----------------------------------------------------------------
 
 func test_host_entities_appear_and_leave_on_the_client() -> void:

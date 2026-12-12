@@ -48,6 +48,17 @@ The world map is a fixed, hand-authored layout of towns, dungeons and landmarks.
 - **Not yet:** sealing leftover connectors with authored pieces, props and authored scatter areas, visibility culling by distance, stairs or ramps across ledges, and drop-off links in the navmesh.
 
 
+### Regions and travel (E13)
+
+Built 2026-12-12.
+
+- **The placeholder world:** Village A (start) → Beginner Forest stand-in (`forest_test`) → Village B. The villages are placeholder towns: one-room regions (`data/regions/village_a.json`, `village_b.json`, `"safe": true`) built from `content/rooms/forest/Placeholder_Town`, a forest clearing whose exit leads to `forest_test`. An exit's `destination` is the id of the region it leads to; travelling through it arrives at that region's exit back toward the region left. Real towns and the world map come with D3.
+- **Tickets.** A `RegionTicket` names a region: its id, seed, the modifiers it was made with (Q29) and the exit the party arrives at. The host makes it (from the campaign: each region keeps its seed and set, so coming back gives the same region, even in an unsaved session) and sends it to every machine; a joining machine gets the current one with its welcome. Every machine builds the same region from one ticket.
+- **Travel** (Q22): at an exit (within 4 m of its arrival point, which is where a party leaves too), the host's player presses Interact (E, A) and confirms with a second press within 4 seconds; other players are told only the host can lead the party on. Travel is refused in a fight: an enemy has the host as its target, or the host was hit in the last 5 seconds. This is Q22's *proposed* "in combat", built as proposed; whether a party member's fight elsewhere should also block travel is still open. A destination with no region file yet says nothing lies beyond.
+- **The trip:** `GameSession.travel()` sends the ticket to every machine; each shows the load screen (`LoadScreen`, a placeholder: the region's name over black), drops its region and builds the new one (`RegionStage`), then reports back. The host clears its enemies, gathers the party at the arrival and spawns the new groups, and holds the simulation until every machine has built the region (or a minute passes, or a machine drops), so the party arrives together. Fights stay in the region they were in.
+- **Safe areas** (Q21): a whole town (`RegionDef.safe`) or a checkpoint room (`RegionMap.is_safe`). The host refuses a character that hasn't been in this session while its first local player is outside one, local players included; the refused machine is told why (a joined machine left with nobody in the game drops back to single-player) and the host is told who tried. A character that was in this session rejoins anywhere.
+- `-- --region=ID` starts an unsaved session (or a new campaign) elsewhere; `-- --demo` starts in the forest.
+
 ## Features (E8)
 
 Q27: terrain features are parametric, dressed per tile by a biome's feature kit.

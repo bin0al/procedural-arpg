@@ -14,7 +14,7 @@ extends RefCounted
 
 const ROOT: String = "res://data/regions"
 const FORMAT_VERSION: int = 1
-const FIELDS: Array[String] = ["format_version", "room_set", "size", "rooms", "exits", "corridors", "mob_pool", "group_size"]
+const FIELDS: Array[String] = ["format_version", "room_set", "size", "rooms", "exits", "corridors", "mob_pool", "group_size", "safe"]
 const CORRIDOR_FIELDS: Array[String] = ["style", "reach", "spawn_spacing"]
 ## "curved" corridors meander and are smoothed; "straight" ones run in straight lines
 ## with right-angle turns.
@@ -79,6 +79,9 @@ var spawn_spacing: int = DEFAULT_SPAWN_SPACING
 var mob_pool: Dictionary[String, int] = {}
 ## Least and most enemies per spawn marker.
 var group_size: Vector2i = DEFAULT_GROUP_SIZE
+## The whole region is a safe area (a town, Q21): friends can join and loadouts change
+## anywhere in it. Elsewhere only checkpoint rooms are safe.
+var safe: bool = false
 
 
 static func load_file(path: String) -> Result:
@@ -142,6 +145,11 @@ static func parse(region_name: String, text: String) -> Result:
 			region.group_size = Vector2i(int(group[0]), int(group[1]))
 		else:
 			fail.call("\"group_size\" must be [least, most] with 1 <= least <= most <= %d" % MAX_GROUP_SIZE)
+	if data.has("safe"):
+		if data.safe is bool:
+			region.safe = data.safe
+		else:
+			fail.call("\"safe\" must be true or false")
 	var seen: PackedStringArray = PackedStringArray()
 	for exit: Exit in region.exits:
 		if seen.has(exit.destination):
