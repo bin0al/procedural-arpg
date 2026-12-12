@@ -2,8 +2,8 @@ class_name ExploredMap
 extends RefCounted
 ## Which parts of a region this machine's players have seen, for the map's fog of war:
 ## unexplored parts are left off the map entirely. A grid of CELL-pixel cells, revealed
-## within a radius of each player. Pure data. Not saved yet: it belongs in the world
-## save's deltas once there is one (persistence.md).
+## within a radius of each player. Pure data. The campaign save keeps it per region
+## (CampaignSave.RegionRecord), through encode() and decode().
 
 ## Map pixels (metres) per cell side.
 const CELL: int = 4
@@ -52,3 +52,27 @@ func is_explored(pixel: Vector2i) -> bool:
 ## The mask as a one-channel image, a pixel per cell.
 func image() -> Image:
 	return Image.create_from_data(cells.x, cells.y, false, Image.FORMAT_L8, seen)
+
+
+## The mask, compressed and in Base64, for saves.
+func encode() -> String:
+	return Marshalls.raw_to_base64(seen.compress(FileAccess.COMPRESSION_DEFLATE))
+
+
+## Restores a mask encode() made for a map of the same size. Returns false (and keeps
+## nothing) if it doesn't fit.
+func decode(text: String) -> bool:
+	if text.is_empty() or text.length() % 4 != 0:
+		return false
+	for c: String in text:
+		if not (c.is_valid_identifier() or c.is_valid_int() or c in ["+", "/", "="]):
+			return false
+	var packed: PackedByteArray = Marshalls.base64_to_raw(text)
+	if packed.is_empty():
+		return false
+	var bytes: PackedByteArray = packed.decompress(seen.size(), FileAccess.COMPRESSION_DEFLATE)
+	if bytes.size() != seen.size():
+		return false
+	seen = bytes
+	version += 1
+	return true

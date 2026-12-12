@@ -26,6 +26,10 @@ extends Node3D
 ## that fails, or a host that leaves, drops back to single-player.
 ## A PartyView frames this machine's players (Q16): one screen while they fit, then a
 ## split; other machines' players show as edge arrows when off-screen.
+## Saves (E12, SaveSession): `-- --campaign=NAME` plays (or starts) a saved campaign,
+## which keeps the region's seed and what the players explored, and `--character=NAME`
+## (repeatable) gives local players saved characters in join order, which keep their
+## class. Without them nothing is saved, as before.
 
 const PILLARS: Array[Vector3] = [
 	Vector3(-8.0, 0.0, -6.0), Vector3(9.0, 0.0, -4.0), Vector3(-14.0, 0.0, 10.0),
@@ -70,6 +74,7 @@ var _sounds: CombatSounds
 var _router: LocalInputRouter
 var _session: GameSession
 var _network: SessionNetwork
+var _saves: SaveSession
 var _schemes: Dictionary[int, ControlScheme] = {}
 var _class_index: Dictionary[int, int] = {}
 var _wave: int = 0
@@ -121,10 +126,18 @@ func _ready() -> void:
 	_session.hit_landed.connect(_on_hit_landed)
 	_session.exploded.connect(_on_exploded)
 	_world.fighter_added.connect(_on_fighter_added)
+	_saves = SaveSession.new()
+	_saves.name = "Saves"
+	add_child(_saves)
+	for error: String in _saves.configure(OS.get_cmdline_user_args(), region_path.get_file().get_basename(), arrival):
+		push_warning("Saves: %s" % error)
+	_session.character_changed.connect(_saves.on_character_changed)
 	_network = SessionNetwork.new()
 	_network.name = "Network"
 	_session.add_child(_network)
-	_network.state_changed.connect(func(_state: SessionNetwork.State) -> void: _update_info())
+	_network.state_changed.connect(func(_state: SessionNetwork.State) -> void:
+		_saves.hosting = _session.is_host()
+		_update_info())
 	_network.code_ready.connect(_on_code_ready)
 	_network.join_failed.connect(_on_back_to_single_player.bind("Couldn't join"))
 	_network.ended.connect(_on_back_to_single_player.bind("Session over"))
@@ -239,8 +252,15 @@ func _on_player_joined(player: PlayerInput) -> void:
 
 ## Asks the session for a character (a joining client's session asks once connected).
 func _join(slot: int, class_index: int) -> void:
-	_class_index[slot] = class_index
-	_session.join_local_player(slot, _classes[class_index])
+	if slot == DEMO_SLOT:
+		_class_index[slot] = class_index
+		_session.join_local_player(slot, _classes[class_index])
+		return
+	var default_class: String = CharacterSave.class_id_of(_classes[class_index].resource_path)
+	var character: CharacterSave = _saves.character_for(slot, default_class)
+	var index: int = _classes.find_custom(func(def: PlayerClassDef) -> bool: return CharacterSave.class_id_of(def.resource_path) == character.class_id)
+	_class_index[slot] = maxi(0, index)
+	_session.join_local_character(slot, character)
 
 
 ## Every fighter gets a look, host's and replicas alike.
@@ -392,18 +412,26 @@ func _on_exploded(center: Vector3, radius: float) -> void:
 	tween.tween_callback(blast.queue_free)
 
 
-## The modifiers steering this region's generation (Q29): the world's, plus those each
-## character in the session carries. Until there are world saves (E12), the world's
-## come from `-- --modifier=type,key=value,...` (GenModifiers.from_args), and no
-## character carries any yet. Region travel (E13) gathers them when a region is made and
-## sends them to joining machines with the seed.
+## The modifiers steering a new region's generation (Q29): the world's, plus those
+## each character in the session carries. A campaign's own are the world's; without one
+## they come from `-- --modifier=type,key=value,...` (GenModifiers.from_args), which a
+## new campaign also takes as its own. The region is built before anyone joins, so only
+## the campaign owner's carried modifiers count for now; region travel (E13) gathers the
+## party's when a region is made and sends them to joining machines with the seed.
 func _generation_modifiers() -> GenModifiers:
 	var world: GenModifiers.Result = GenModifiers.from_args(OS.get_cmdline_user_args())
 	if world.modifiers == null:
 		push_error("Modifiers: %s" % "; ".join(world.errors))
 		return GenModifiers.new()
 	var sets: Array[GenModifiers] = [world.modifiers]
-	# Then each present character's carried modifiers, once characters exist (E12).
+	var campaign: CampaignSave = _saves.campaign
+	if campaign != null:
+		if campaign.revision == 0:
+			campaign.modifiers = world.modifiers
+		sets = [campaign.modifiers]
+		var owner_save: CharacterSave.Result = _saves.store.load_character(campaign.owner) if not campaign.owner.is_empty() else null
+		if owner_save != null and owner_save.character != null:
+			sets.append(owner_save.character.modifiers)
 	return GenModifiers.combine(sets)
 
 
@@ -425,6 +453,11 @@ func _build_region() -> void:
 			region_seed = int(arg.trim_prefix("--region-seed="))
 	_region = loaded.region
 	_modifiers = _generation_modifiers()
+	# A campaign keeps each region's seed and the modifiers it was first made with.
+	var record: CampaignSave.RegionRecord = _saves.region(region_path.get_file().get_basename(), _modifiers)
+	if record != null:
+		region_seed = record.seed_value
+		_modifiers = record.modifiers
 	var layout: Layout = LayoutGenerator.generate(loaded.region, rooms, region_seed, _modifiers)
 	if not layout.ok:
 		push_warning("Region %s seed %d: %s" % [region_path, region_seed, "; ".join(layout.errors)])
@@ -454,6 +487,7 @@ func _build_region() -> void:
 	var start: Vector3 = _map.arrivals.get(arrival, _map.arrivals.values()[0] if not _map.arrivals.is_empty() else Vector3.ZERO)
 	_session.player_spawn = start
 	_build_map()
+	_saves.save_campaign()
 	print("Region %s seed %d: %d rooms, built in %d ms" % [region_path.get_file().get_basename(), region_seed, layout.placements.size(), Time.get_ticks_msec() - started])
 
 
@@ -461,6 +495,7 @@ func _build_region() -> void:
 func _build_map() -> void:
 	_explored = ExploredMap.new(_map.size)
 	_map_overlay = MapOverlay.new()
+	_saves.track_explored(_explored)
 	_map_overlay.setup(_map, _explored)
 	_hud.add_child(_map_overlay)
 	for arg: String in OS.get_cmdline_user_args():

@@ -22,6 +22,19 @@ Character and world saves.
 - Saves and settings use `user://`. Save locations sit behind the platform interface in `src/platform/`.
 - Each local player on a machine has their own character save (Q8).
 
+### Saves (E12)
+
+Built 2026-12-12 (`src/core/save/`, `src/platform/storage/`).
+
+- **Records.** `CharacterSave`: a stable 16-hex-digit `id` (how a host will recognise a returning player, Q21), name, class, level and XP (placeholders until E17), gear (a placeholder list until E11), carried modifiers (Q29) and a `revision`. `CampaignSave`: id, name, `owner` (the character that started it), world seed, the world's modifiers, the current region and arrival, per region a `RegionRecord` (its seed, derived from the world seed and the region id on first visit, the modifiers it was first made with, and the explored map as a delta), and placeholders for quests and fast-travel unlocks (Q4). Seeds are written as decimal strings, since 63-bit ints don't survive JSON numbers.
+- **Versions.** Every record has `format` and `version`. `SaveFormat` holds the current versions and the upgrade steps that bring an older record up to date one version at a time; a newer record is refused with a message. Parsing checks every field and rejects unknown ones, so a broken or hand-made file is reported rather than half-loaded.
+- **The envelope** (Q35, `SaveEnvelope`): `PSAV`, an envelope version, a fresh 16-byte IV, then AES-256-CBC of the sizes, a SHA-256 of the compressed JSON, and the zlib-compressed JSON. The key is the SHA-256 of a constant in the game. The checksum is verified before inflating, so damaged bytes never reach the decompressor.
+- **Storage** (`SaveStorage`, a platform service): `UserDirStorage` writes under `user://saves/` (the user data folder on desktop, IndexedDB on the web) through a temporary file, keeping the previous copy as `.bak`; `SaveStore` falls back to it when the newest copy is damaged. Paths are checked, so a record id can't reach outside the folder. `MemoryStorage` serves tests. Steam Cloud or console storage would be another `SaveStorage`.
+- **Characters in sessions.** A joining player brings their `CharacterSave` (`GameSession.join_local_character`); the host checks it and refuses a second copy of a character already playing. Whenever the host changes a character (a class change now, XP and gear later) it bumps the revision and sends it back to the machine it belongs to, which emits `character_changed` and saves it there. The host never writes a guest's character; a lost update loses only that change.
+- **SaveSession** picks and keeps one machine's saves: the campaign it hosts and its local players' characters. It writes a character on each new revision and the campaign every 30 seconds, when the game closes, and never while this machine is a guest in someone else's session. Until the menus (E16) the main scene takes `-- --campaign=NAME` (made if there's none; `--world-seed=N` for a new one) and `--character=NAME` (repeatable, for local players in join order). A campaign's owner always takes the first local player's place. Without them, nothing is saved.
+- **The save tool** (`tools/save-tool/`, plain Node, no dependencies): `node save-tool.js open <file.sav>` prints a save's JSON, `seal <file.json> <out.sav>` makes a save of it. Its tests and the game's open a fixture each sealed, so the two stay in step.
+- **Not yet:** reconnecting by character id (E4), sending the region's seed and modifiers to joining machines (E13), the pickers (E16), and real XP and gear (E17, E11).
+
 ## Open questions
 
 - Q4's open details: keeping key items so a campaign can't soft-lock, and several campaigns per character.

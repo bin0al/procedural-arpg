@@ -90,8 +90,8 @@ Left for later: interest management (sending each client only what is near its p
 Still to do in E4:
 
 - **Joining only in safe areas** (Q21): the handshake refuses a join while the host isn't in a town or checkpoint room, with a message on both machines (the joiner gets the reason, the host learns someone tried). That needs the world to say what is safe, so it waits for regions (E13).
-- **Reconnecting** (Q21): a friend who drops, or a local player who left, can rejoin anywhere, but only as a character already in the game this session: outside a safe area the host refuses any other, so rejoining can't swap characters mid-dungeon. The session has to remember which characters have been in it. That needs character saves with stable IDs (E12). For now a returning friend gets a fresh character.
-- **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. These are E16, on top of SessionNetwork; campaigns and characters need E12's saves.
+- **Reconnecting** (Q21): a friend who drops, or a local player who left, can rejoin anywhere, but only as a character already in the game this session: outside a safe area the host refuses any other, so rejoining can't swap characters mid-dungeon. The session has to remember which characters have been in it. Character saves now have stable IDs (E12); remembering them per session is still to do, so for now a returning friend rejoins as whatever character they bring.
+- **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. These are E16, on top of SessionNetwork and E12's saves (`SaveStore` lists campaigns and characters).
 - **Browser players in desktop-hosted sessions:** `MixedHostTransport` with WebRTC, once desktop builds ship webrtc-native (Q11's open detail: LFS or a CI fetch).
 - **Friends who can't connect directly** (no UPnP, strict NAT): the serverless fallback mentioned under the E2 findings.
 

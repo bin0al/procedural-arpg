@@ -94,6 +94,11 @@ jobs:
         working-directory: tools/room-editor
         run: node --test
 
+      # The save tool reads what the game seals, and the other way round (Q35).
+      - name: Test save tool
+        working-directory: tools/save-tool
+        run: node --test
+
       # Read at runtime by BuildInfo (src/core/build_info.gd). Only the CI workspace
       # copy of project.godot changes; nothing is committed.
       - name: Stamp build info

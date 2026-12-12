@@ -55,7 +55,7 @@ flowchart TD
   E9["E9 Body, skeleton,<br/>animation"]:::eng
   E10["E10 Gear generator,<br/>inspection view"]:::eng
   E11["E11 Loot and inventory"]:::eng
-  E12["E12 Saves"]:::eng
+  E12["E12 Saves ✓"]:::done
   E13["E13 Regions and travel"]:::eng
   E14["E14 Modifier hook ✓"]:::done
   E15["E15 Basic audio ✓"]:::done
@@ -187,7 +187,7 @@ Done:
 | E9 | Base body, skeleton, animation pipeline (stock library retargeting) | Unblocked by Q5 (dither, 2026-12-12). |
 | E10 | Gear generator: layered armour, materials, weathering masks, dyes on meshes, motifs; basic inspection view | Builds on OKLab and PixelSdf. |
 | E11 | Loot and inventory: drops, pickup, equip, transfers that fail toward duplication | |
-| E12 | Saves: character and world saves (seeds + modifiers + deltas) | Unblocked by Q4 (2026-12-12): quest progress, fast-travel unlocks and saved designs go in the world (campaign) save. |
+| E12 | Saves: character and world saves (seeds + modifiers + deltas) | Done (2026-12-12). Character and campaign records with versions and upgrade steps, sealed as obfuscated JSON (Q35) and written through a platform storage service with a backup copy; characters join sessions as their own saves and the host sends each change back to their machine; campaigns keep each region's seed, modifiers and explored map. `-- --campaign=NAME` and `--character=NAME` until E16's pickers; `tools/save-tool/` opens saves ([persistence.md](systems/persistence.md#saves-e12)). |
 | E13 | Regions and travel: load screens, exit zones, moving the party between regions | |
 | E14 | Modifier hook: one test modifier end to end through generation | Done (2026-12-11). Modifiers belong to the world, and characters can carry some (Q29). Typed records with neutral-default hooks (`GenModifier`, `GenModifiers`, `src/mapgen/modifiers/`); the first kind, `room_tag_weight`, multiplies the weight of rooms with a tag (new room tags `treasure` and `lair`, also in the room editor) in side branches. Layouts record their modifiers; canonical order makes the set the same whoever hosts. Golden-tested; the main scene and layout sheet take `-- --modifier=room_tag_weight,tag=lair,factor=4`. Carrying modifiers on characters and saving them waits for E12, sending them to joining machines for E13 ([world-shaping.md](systems/world-shaping.md#modifiers-e14)). |
 | E15 | Basic audio: layered samples with randomised pitch and variant | Done (2026-12-11). Sound events in `data/audio/sounds.json`, layered and randomised in pitch, volume and variant, with placeholder clips synthesized from small recipes (Q30). Hits, deaths, explosions, footsteps by tile material, and UI sounds on every button (E16 menus get them for free); one listener over this machine's players; buses with a limiter. Works in the web build ([audio.md](systems/audio.md#basic-audio-e15)). |
@@ -225,4 +225,4 @@ Two tracks run side by side before they meet:
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7 ✓.
 - **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 ✓ → Q5 ✓ (dither) → E9, E10. The editor's 3D preview (E18b) ✓ landed after E6, ahead of D3.
 
-Then loot, saves, travel, levels and UI close out M1.
+Then loot, saves, travel, levels and UI close out M1. Saves (E12) ✓ came first, then regions and travel (E13), then the UI shell (E16).

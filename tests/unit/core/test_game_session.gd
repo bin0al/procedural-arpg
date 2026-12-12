@@ -221,6 +221,65 @@ func test_class_changes_replicate() -> void:
 	assert_eq(changed.size(), 1, "the client was told to rebuild the look")
 
 
+
+# --- Characters (E12) -------------------------------------------------------------------
+
+func test_a_guests_character_comes_home_with_each_change() -> void:
+	_connect_client()
+	var alice: CharacterSave = CharacterSave.create("Alice", "knight")
+	alice.xp = 120
+	var saved: Array[CharacterSave] = []
+	client.session.character_changed.connect(func(_slot: int, character: CharacterSave) -> void: saved.append(character))
+	var host_heard: Array[CharacterSave] = []
+	host.session.character_changed.connect(func(_slot: int, character: CharacterSave) -> void: host_heard.append(character))
+	client.session.join_local_character(0, alice)
+	_pump(2)
+	var on_host: CharacterSave = host.session.character_of(host.session.players()[0])
+	assert_eq(on_host.id, alice.id, "the host plays the guest's own character")
+	assert_eq(on_host.xp, 120)
+	client.session.change_class(0, RANGER)
+	_pump(2)
+	assert_eq(saved.size(), 1, "the new revision went back to the guest's machine")
+	assert_eq(saved[0].id, alice.id)
+	assert_eq(saved[0].class_id, "ranger")
+	assert_eq(saved[0].revision, alice.revision + 1)
+	assert_true(saved[0].saved, "and it is still the guest's to save")
+	assert_eq(client.session.local_character(0).class_id, "ranger", "rejoining elsewhere brings the newest")
+	assert_eq(host_heard.size(), 0, "the host has nothing of the guest's to save")
+
+
+func test_the_hosts_own_character_changes_on_its_machine() -> void:
+	var bram: CharacterSave = CharacterSave.create("Bram", "knight")
+	var saved: Array[CharacterSave] = []
+	host.session.character_changed.connect(func(_slot: int, character: CharacterSave) -> void: saved.append(character))
+	host.session.join_local_character(0, bram)
+	host.session.change_class(0, RANGER)
+	assert_eq(saved.size(), 1)
+	assert_eq(saved[0].class_id, "ranger")
+	assert_eq(host.session.local_player(0).class_def, RANGER)
+
+
+func test_one_character_plays_once() -> void:
+	_connect_client()
+	var alice: CharacterSave = CharacterSave.create("Alice", "knight")
+	host.session.join_local_character(0, alice)
+	client.session.join_local_character(0, alice)
+	client.session.join_local_character(1, CharacterSave.create("Cass", "scholar"))
+	_pump(2)
+	assert_eq(host.session.players().size(), 2, "the second copy of Alice was refused")
+
+
+func test_a_broken_character_is_refused() -> void:
+	_connect_client()
+	client.session._request_join.rpc_id(1, 0, "{\"format\": \"character\", \"version\": 1}")
+	client.session._request_join.rpc_id(1, 1, "not json")
+	var bad_class: Dictionary = CharacterSave.create("Dana", "knight").to_data()
+	bad_class["class"] = "dragon"
+	client.session._request_join.rpc_id(1, 2, JSON.stringify(bad_class))
+	_pump(2)
+	assert_eq(host.session.players().size(), 0)
+
+
 # --- Entities and events ----------------------------------------------------------------
 
 func test_host_entities_appear_and_leave_on_the_client() -> void:

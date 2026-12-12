@@ -1,0 +1,140 @@
+class_name SaveSession
+extends Node
+## What one machine's play session saves (E12): its campaign, when it hosts one, and
+## the characters its local players play. The game asks it which character a joining
+## player plays and which seed and modifiers a region uses; it writes characters as the
+## host sends their new revisions (GameSession.character_changed) and the campaign every
+## AUTOSAVE_SECONDS and when the game closes.
+##
+## Until the menus (E16), the command line picks them:
+##   --campaign=NAME      play the campaign called NAME, making it if there's none
+##   --world-seed=N       a new campaign's world seed (otherwise random)
+##   --character=NAME     (repeatable) characters for local players in join order,
+##                        made with the player's default class if there's none
+## Without --campaign nothing about the world is saved; without --character a player
+## plays a stand-in that isn't saved. A campaign's owner (Q21) is the first character to
+## play it, and always takes the first local player's place after that.
+
+const AUTOSAVE_SECONDS: float = 30.0
+
+var store: SaveStore
+## Null when the world isn't saved.
+var campaign: CampaignSave = null
+## True while this machine hosts its own campaign (it stops when it joins a friend's).
+var hosting: bool = true
+## Characters still to hand out, in join order (names, from --character).
+var _names: PackedStringArray = PackedStringArray()
+var _region: CampaignSave.RegionRecord = null
+var _explored: ExploredMap = null
+var _since_save: float = 0.0
+## The campaign's owner has been handed out this session.
+var _owner_playing: bool = false
+
+
+func _init(save_store: SaveStore = null) -> void:
+	store = save_store if save_store != null else SaveStore.new()
+
+
+## Reads --campaign, --world-seed and --character. `start_region` and `start_arrival`
+## are where a new campaign begins. Returns errors (a damaged or unreadable save).
+func configure(args: PackedStringArray, start_region: String, start_arrival: String) -> PackedStringArray:
+	var errors: PackedStringArray = PackedStringArray()
+	var campaign_name: String = ""
+	var world_seed: int = -1
+	for arg: String in args:
+		if arg.begins_with("--campaign="):
+			campaign_name = arg.trim_prefix("--campaign=").strip_edges()
+		elif arg.begins_with("--world-seed="):
+			world_seed = maxi(0, arg.trim_prefix("--world-seed=").to_int())
+		elif arg.begins_with("--character="):
+			_names.append(arg.trim_prefix("--character=").strip_edges())
+	if campaign_name.is_empty():
+		return errors
+	var found: CampaignSave = store.find_campaign(campaign_name)
+	if found == null:
+		store.campaigns(errors)
+		if world_seed < 0:
+			var bytes: PackedByteArray = Crypto.new().generate_random_bytes(8)
+			bytes[7] &= 0x7F
+			world_seed = bytes.decode_s64(0)
+		found = CampaignSave.create(campaign_name, world_seed, start_region, start_arrival)
+		print("New campaign \"%s\", world seed %d" % [found.name, found.world_seed])
+	campaign = found
+	return errors
+
+
+## The character the next local player to join (in `slot`) plays. `default_class` is
+## the class a new one starts as. A campaign's owner comes first.
+func character_for(slot: int, default_class: String) -> CharacterSave:
+	if campaign != null and not campaign.owner.is_empty() and not _owner_playing:
+		var owned: CharacterSave.Result = store.load_character(campaign.owner)
+		if owned.character != null:
+			_owner_playing = true
+			if not _names.is_empty() and _names[0].to_lower() == owned.character.name.to_lower():
+				_names.remove_at(0)
+			return owned.character
+		push_warning("Campaign %s: its owner can't be loaded (%s)" % [campaign.name, owned.error])
+	if _names.is_empty():
+		return CharacterSave.unsaved(default_class, slot)
+	var wanted: String = _names[0]
+	_names.remove_at(0)
+	var character: CharacterSave = store.find_character(wanted)
+	if character == null:
+		character = CharacterSave.create(wanted, default_class)
+		store.save_character(character)
+		print("New character \"%s\" (%s)" % [character.name, character.class_id])
+	if campaign != null and campaign.owner.is_empty():
+		campaign.owner = character.id
+		_owner_playing = true
+		save_campaign()
+	return character
+
+
+## Writes a new revision the host sent back for one of this machine's characters.
+func on_character_changed(_slot: int, character: CharacterSave) -> void:
+	var error: Error = store.save_character(character)
+	if error != OK:
+		push_warning("Couldn't save %s: %s" % [character.name, error_string(error)])
+
+
+## The region `region_id`'s record in the campaign (made on first visit with
+## `generation`), or null without a campaign.
+func region(region_id: String, generation: GenModifiers) -> CampaignSave.RegionRecord:
+	if campaign == null:
+		return null
+	_region = campaign.region_record(region_id, generation)
+	campaign.region = region_id
+	return _region
+
+
+## Restores what the players saw of the current region, and keeps it for saving.
+func track_explored(explored: ExploredMap) -> void:
+	_explored = explored
+	if _region != null and not _region.explored.is_empty() and not explored.decode(_region.explored):
+		push_warning("Campaign %s: the explored map doesn't fit this region" % campaign.name)
+
+
+func save_campaign() -> void:
+	if campaign == null or not hosting:
+		return
+	if _region != null and _explored != null:
+		_region.explored = _explored.encode()
+	campaign.revision += 1
+	var error: Error = store.save_campaign(campaign)
+	if error != OK:
+		push_warning("Couldn't save campaign %s: %s" % [campaign.name, error_string(error)])
+	_since_save = 0.0
+
+
+func _process(delta: float) -> void:
+	if campaign == null:
+		return
+	_since_save += delta
+	if _since_save >= AUTOSAVE_SECONDS:
+		save_campaign()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		if campaign != null and _since_save > 0.0:
+			save_campaign()

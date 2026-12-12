@@ -10,6 +10,8 @@
 *.gif binary
 *.bmp binary
 *.ico binary
+# Save files (Q35) are sealed bytes; test fixtures must stay byte-exact.
+*.sav binary
 
 # Large binaries go through Git LFS.
 *.glb filter=lfs diff=lfs merge=lfs -text

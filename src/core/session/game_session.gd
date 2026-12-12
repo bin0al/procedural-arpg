@@ -6,8 +6,9 @@ extends Node
 ## hosted session nobody has joined, on Godot's default OfflineMultiplayerPeer, so it
 ## runs this same code (Q1).
 ##
-## Commands are the only way to change state: join_local_player(), leave_local_player(),
-## change_class() and submit_input(). On the host they apply directly; on a client they
+## Commands are the only way to change state: join_local_character() (or
+## join_local_player() for a stand-in), leave_local_player(), change_class() and
+## submit_input(). On the host they apply directly; on a client they
 ## go to the host, which checks them. Host-only setup (spawning enemies, building the
 ## level's encounters) adds to the CombatWorld directly: the session notices every
 ## fighter and projectile entering or leaving the world and replicates it.
@@ -23,6 +24,12 @@ extends Node
 ## Presentation listens to the session's and the world's signals and reads
 ## entities, on host and client alike; it never changes them.
 ##
+## Characters (E12): a joining player brings their CharacterSave, which stays theirs.
+## The host keeps a copy while they play and, whenever it changes one (a new class, and
+## later XP and gear), sends the new revision back to the machine it belongs to, which
+## emits character_changed so it can be saved there. The host never saves a guest's
+## character, and a lost update only loses that change, never the character.
+##
 ## The owner calls step() once per physics tick, after submitting local input. A
 ## session's node path must be the same on every peer, because RPCs address it by path.
 
@@ -31,6 +38,8 @@ signal player_added(fighter: PlayerFighter, local: bool)
 signal player_removed(fighter: PlayerFighter)
 ## A fighter's look changed (a new class): rebuild its presentation.
 signal fighter_changed(fighter: Fighter)
+## The host changed one of this machine's characters: save the new revision.
+signal character_changed(slot: int, character: CharacterSave)
 signal hit_landed(result: HitResult)
 signal exploded(center: Vector3, radius: float)
 
@@ -68,6 +77,8 @@ const MAX_HISTORY: int = 120
 const REFRESH_TICKS: int = 30
 ## Commands a client may send in one message.
 const MAX_COMMANDS: int = 16
+## The most bytes of character JSON a join may carry.
+const MAX_CHARACTER_BYTES: int = 65536
 
 enum Kind { PLAYER, ENEMY, PROJECTILE }
 
@@ -84,9 +95,12 @@ var _next_id: int = 1
 # Host only.
 ## Peers that said hello and receive spawns and snapshots.
 var _ready_peers: Dictionary[int, bool] = {}
-## Local slot -> the class it plays, kept through joining and leaving other sessions:
-## a client asks for these once connected, and gets them back when it goes offline.
-var _wanted: Dictionary[int, String] = {}
+## Local slot -> the character it plays, kept through joining and leaving other
+## sessions: a client asks for these once connected, and gets them back when it goes
+## offline. Updated with each revision the host sends back.
+var _wanted: Dictionary[int, CharacterSave] = {}
+## Host: player key -> the character that player plays (a copy of theirs).
+var _characters: Dictionary[int, CharacterSave] = {}
 ## A client's connection to its host is up (connected_to_server).
 var _server_ready: bool = false
 ## Peer -> entity id -> [state bytes last sent, times sent unchanged, tick last sent].
@@ -176,14 +190,30 @@ func entity(id: int) -> Node3D:
 
 # --- Commands ---------------------------------------------------------------------------
 
-## Asks for a character for this machine's local player in `slot`.
-## A client still connecting asks the host once it is connected.
-func join_local_player(slot: int, def: PlayerClassDef) -> void:
-	_wanted[slot] = def.resource_path
+## Joins this machine's local player in `slot` as `character`. A client still
+## connecting asks the host once it is connected.
+func join_local_character(slot: int, character: CharacterSave) -> void:
+	_wanted[slot] = character.copy()
 	if is_host():
-		_apply_join(my_peer_id(), slot, def.resource_path)
+		_apply_join(my_peer_id(), slot, character.to_data())
 	elif _server_ready:
-		_request_join.rpc_id(1, slot, def.resource_path)
+		_request_join.rpc_id(1, slot, JSON.stringify(character.to_data()))
+
+
+## Joins a stand-in character of class `def` that is never saved (tests, dev runs).
+func join_local_player(slot: int, def: PlayerClassDef) -> void:
+	join_local_character(slot, CharacterSave.unsaved(CharacterSave.class_id_of(def.resource_path), slot))
+
+
+## The character this machine's local player in `slot` plays, as of the newest
+## revision the host sent back, or null.
+func local_character(slot: int) -> CharacterSave:
+	return _wanted.get(slot)
+
+
+## Host: the character `fighter` plays, or null.
+func character_of(fighter: PlayerFighter) -> CharacterSave:
+	return _characters.get(player_key(fighter.owner_peer, fighter.player_slot))
 
 
 func leave_local_player(slot: int) -> void:
@@ -197,7 +227,7 @@ func leave_local_player(slot: int) -> void:
 ## Swaps a local player's test class (a dev control until there are menus).
 func change_class(slot: int, def: PlayerClassDef) -> void:
 	if _wanted.has(slot):
-		_wanted[slot] = def.resource_path
+		_wanted[slot].class_id = CharacterSave.class_id_of(def.resource_path)
 	if is_host():
 		_apply_change_class(my_peer_id(), slot, def.resource_path)
 	elif _server_ready:
@@ -228,7 +258,7 @@ func go_offline() -> void:
 	_sent.clear()
 	last_snapshot_size.clear()
 	for slot: int in _wanted:
-		_apply_join(my_peer_id(), slot, _wanted[slot])
+		_apply_join(my_peer_id(), slot, _wanted[slot].to_data())
 
 
 ## On closing a hosted session to friends: their characters leave.
@@ -349,11 +379,18 @@ func update_replicas(delta: float) -> void:
 
 # --- Host: applying commands ------------------------------------------------------------
 
-func _apply_join(peer: int, slot: int, class_path: String) -> void:
+func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 	var key: int = player_key(peer, slot)
-	var def: PlayerClassDef = _load_class(class_path)
-	if slot < 0 or slot >= SLOTS_PER_PEER or _players.has(key) or def == null:
+	var parsed: CharacterSave.Result = CharacterSave.parse(data)
+	if parsed.character == null or slot < 0 or slot >= SLOTS_PER_PEER or _players.has(key):
 		return
+	for other: CharacterSave in _characters.values():
+		if other.id == parsed.character.id:
+			return  # Already playing, on another slot or machine.
+	var def: PlayerClassDef = _load_class(parsed.character.class_path())
+	if def == null:
+		return
+	_characters[key] = parsed.character
 	var fighter: PlayerFighter = PlayerFighter.new()
 	fighter.owner_peer = peer
 	fighter.setup(def, slot)
@@ -376,6 +413,40 @@ func _apply_change_class(peer: int, slot: int, class_path: String) -> void:
 	fighter_changed.emit(fighter)
 	for peer_id: int in _ready_peers:
 		_class_changed.rpc_id(peer_id, fighter.net_id, class_path)
+	var character: CharacterSave = _characters.get(player_key(peer, slot))
+	if character != null:
+		character.class_id = CharacterSave.class_id_of(class_path)
+		_character_changed_on_host(peer, slot, character)
+
+
+## Host: `character` (of `peer`'s player in `slot`) changed: a new revision goes back
+## to the machine it belongs to.
+func _character_changed_on_host(peer: int, slot: int, character: CharacterSave) -> void:
+	character.revision += 1
+	if peer == my_peer_id():
+		_receive_character(slot, character.to_data())
+	elif _ready_peers.has(peer):
+		_character_updated.rpc_id(peer, slot, JSON.stringify(character.to_data()))
+
+
+## A newer revision of this machine's character in `slot`.
+func _receive_character(slot: int, data: Dictionary) -> void:
+	var parsed: CharacterSave.Result = CharacterSave.parse(data)
+	var mine: CharacterSave = _wanted.get(slot)
+	if parsed.character == null or mine == null or parsed.character.id != mine.id or parsed.character.revision < mine.revision:
+		return
+	parsed.character.saved = mine.saved
+	_wanted[slot] = parsed.character
+	character_changed.emit(slot, parsed.character.copy())
+
+
+@rpc("authority", "call_remote", "reliable")
+func _character_updated(slot: int, json: String) -> void:
+	if is_host() or json.length() > MAX_CHARACTER_BYTES:
+		return
+	var data: Variant = SaveFormat.parse_json(json)
+	if data is Dictionary:
+		_receive_character(slot, data)
 
 
 ## Sets a remote player's hit_delay from how far behind the host their screen was when
@@ -406,9 +477,12 @@ static func _load_class(path: String) -> PlayerClassDef:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request_join(slot: int, class_path: String) -> void:
-	if is_host():
-		_apply_join(multiplayer.get_remote_sender_id(), slot, class_path)
+func _request_join(slot: int, character_json: String) -> void:
+	if not is_host() or character_json.length() > MAX_CHARACTER_BYTES:
+		return
+	var data: Variant = SaveFormat.parse_json(character_json)
+	if data is Dictionary:
+		_apply_join(multiplayer.get_remote_sender_id(), slot, data)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -540,6 +614,7 @@ func _forget(id: int) -> void:
 	if player != null:
 		var key: int = player_key(player.owner_peer, player.player_slot)
 		_players.erase(key)
+		_characters.erase(key)
 		_inputs.erase(key)
 		_input_queues.erase(key)
 		_input_newest.erase(key)
@@ -694,7 +769,7 @@ func _on_connected_to_server() -> void:
 	_server_ready = true
 	_hello.rpc_id(1)
 	for slot: int in _wanted:
-		_request_join.rpc_id(1, slot, _wanted[slot])
+		_request_join.rpc_id(1, slot, JSON.stringify(_wanted[slot].to_data()))
 
 
 func _on_server_disconnected() -> void:

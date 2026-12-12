@@ -1,0 +1,12 @@
+{
+  "name": "procedural-arpg-save-tool",
+  "private": true,
+  "description": "Opens and seals the game's save files (Q35) for debugging. Plain JS, no dependencies (Q18).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
