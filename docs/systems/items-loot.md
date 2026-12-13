@@ -18,7 +18,7 @@ Gear slots, item data, affixes, rarity, drops and how loot works in co-op, settl
 
 ### Gear slots (Q38)
 
-*Settled* (for now; D6 may refine them). Eleven slots: **helmet, chest armour, leg armour, gloves, boots, mainhand, offhand, earrings, ring, amulet** and **trinket**. Earrings are one slot (a pair). Earrings, ring and amulet are jewelry, the gear that ARC's jewelry strength scales ([stats.md](stats.md)); whether the trinket is too is open.
+*Settled* (for now; D6 may refine them). Eleven slots: **helmet, chest armour, leg armour, gloves, boots, mainhand, offhand, earrings, ring, amulet** and **trinket**. Earrings are one slot (a pair). Earrings, ring, amulet and trinket are jewelry, the gear that ARC's jewelry strength scales ([stats.md](stats.md)).
 
 ### Hands and dual wielding (Q38)
 
@@ -112,5 +112,4 @@ The combat brief ([combat.md](combat.md)) fixed a few rules that D4 builds on:
 
 ## Open questions
 
-- Whether the trinket counts as jewelry for ARC's jewelry strength. *Open.*
 - Q33's open detail on generation modifiers (Q29).

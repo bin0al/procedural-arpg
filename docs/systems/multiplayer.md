@@ -47,8 +47,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - **Revived** players get up with 20% of max HP and their threat reset.
 - **Dying** costs 30% of the player's current gold and 30% of the XP gained since their last level (never a level). Dead players get no XP and no drops; drops from before they died stay. They come back to life automatically when the party reaches a safe area.
 - **Moving on:** a downed player must be revived or die before the party can travel to another region or enter a boss room (Q22). Dead players don't hold the party back. A dead host can't start travel; while the host is dead, any living player can, since reaching a safe area is the only way to revive. Dead players travel with the party, like the rest of the session. *Proposed.*
-- **Party wipe:** when every player is dead, all of them come back at the last checkpoint. Every enemy killed in that region comes back, every item on the ground disappears (items players dropped on purpose too), and opened chests stay open and empty. The wipe costs nothing beyond each player's own death loss.
-- **Open details:** where "the last checkpoint" is when the party hasn't reached one in the current region (the town it came from, or the region's entrance), since where checkpoint rooms appear is still open ([world.md](world.md#moving-through-the-world)).
+- **Party wipe:** when every player is dead, all of them come back at the last checkpoint. If the party hasn't reached one in the current region, that is the last town it visited, or, if there was no town, the last checkpoint in an earlier region. Every enemy killed in that region comes back, every item on the ground disappears (items players dropped on purpose too), and opened chests stay open and empty. The wipe costs nothing beyond each player's own death loss.
 
 ## Technical
 
