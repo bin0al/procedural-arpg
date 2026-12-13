@@ -24,11 +24,16 @@ var class_def: PlayerClassDef
 ## there: together they identify the player (docs/systems/multiplayer.md).
 var owner_peer: int = 1
 var player_slot: int = 0
-## Who plays it, for the HUD (Q31): the character's name and level, and the player
-## colour the host gave it (PlayerColors).
+## Who plays it, for the HUD (Q31): the character's name and the player colour the
+## host gave it (PlayerColors).
 var player_name: String = ""
-var level: int = 1
 var color_index: int = 0
+## Its character's progression (E17, Q40), mirrored from the host's CharacterSave:
+## the level, XP into it, and the attribute points spent ({attribute: points}). Set
+## them with set_progress(); max HP and the attribute bonuses follow from them.
+var level: int = 1
+var xp: int = 0
+var attribute_points: Dictionary[StringName, int] = {}
 var weapon_set_index: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
 var item_uses: Array[int] = []
@@ -76,20 +81,43 @@ func apply_class(def: PlayerClassDef) -> void:
 	class_def = def
 	display_name = def.display_name
 	armour = [ReductionLayer.new(def.defense)]
-	var table: StatTable = StatTable.shared()
-	apply_stats(table.sheet_for(table.spread_for(CharacterSave.class_id_of(def.resource_path))))
+	_apply_attributes()
 	weapon_set_index = 0
 	cancel_action()
 	guard = null
 	revive(position)
 
 
+## A new level, XP or attribute points: the stats that follow from them change, while
+## HP and MP stay (clamped to the new maximums).
+func set_progress(new_level: int, new_xp: int, spent: Dictionary[StringName, int]) -> void:
+	level = maxi(new_level, 1)
+	xp = maxi(new_xp, 0)
+	attribute_points = spent.duplicate()
+	if class_def != null:
+		_apply_attributes()
+
+
+## The class's starting spread plus the points spent ({attribute: points}).
+func attribute_totals() -> Dictionary[StringName, int]:
+	var spread: Dictionary = StatTable.shared().spread_for(CharacterSave.class_id_of(class_def.resource_path))
+	var totals: Dictionary[StringName, int] = {}
+	for attribute: StringName in Stat.ATTRIBUTES:
+		totals[attribute] = int(spread.get(attribute, 0)) + attribute_points.get(attribute, 0)
+	return totals
+
+
+func _apply_attributes() -> void:
+	apply_stats(StatTable.shared().sheet_for(attribute_totals()))
+
+
 ## Sets the stat bonuses from attributes (and later gear) and the values that follow
-## from them. The class's own move speed bonus is added here.
+## from them. The class's own move speed bonus is added here, and max HP grows with
+## the level (Q40).
 func apply_stats(sheet: StatSheet) -> void:
 	stats = sheet.copy()
 	stats.add(Stat.MOVE_SPEED, class_def.move_speed_bonus)
-	max_hp = class_def.max_hp * stats.multiplier(Stat.MAX_HP)
+	max_hp = class_def.max_hp * ProgressionTable.shared().hp_factor(level) * stats.multiplier(Stat.MAX_HP)
 	max_mp = class_def.max_mp * stats.multiplier(Stat.MAX_MP)
 	move_speed = BASE_MOVE_SPEED * stats.multiplier(Stat.MOVE_SPEED)
 	hp = minf(hp, max_hp)

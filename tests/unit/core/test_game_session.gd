@@ -227,7 +227,7 @@ func test_class_changes_replicate() -> void:
 func test_a_guests_character_comes_home_with_each_change() -> void:
 	_connect_client()
 	var alice: CharacterSave = CharacterSave.create("Alice", "knight")
-	alice.xp = 120
+	alice.xp = 60
 	var saved: Array[CharacterSave] = []
 	client.session.character_changed.connect(func(_slot: int, character: CharacterSave) -> void: saved.append(character))
 	var host_heard: Array[CharacterSave] = []
@@ -236,7 +236,7 @@ func test_a_guests_character_comes_home_with_each_change() -> void:
 	_pump(2)
 	var on_host: CharacterSave = host.session.character_of(host.session.players()[0])
 	assert_eq(on_host.id, alice.id, "the host plays the guest's own character")
-	assert_eq(on_host.xp, 120)
+	assert_eq(on_host.xp, 60)
 	client.session.change_class(0, RANGER)
 	_pump(2)
 	assert_eq(saved.size(), 1, "the new revision went back to the guest's machine")
@@ -806,3 +806,122 @@ func test_hud_fields_go_only_to_the_owner() -> void:
 	var mine: PlayerFighter = client.session.local_player(0)
 	assert_eq(mine.item_uses[0], 2, "the owner sees its own")
 	assert_ne(hosts_on_client.item_uses[0], 1, "nobody else's")
+
+
+# --- Progression (E17) ------------------------------------------------------------------
+
+func _kill(enemy: EnemyFighter, by: PlayerFighter) -> void:
+	host.world.deliver_periodic_damage(by, enemy, enemy.max_hp * 10.0)
+	assert_true(enemy.dead)
+
+
+func test_every_living_player_gets_a_kills_xp() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	host.session.join_local_player(1, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(4)
+	var mine: PlayerFighter = host.session.local_player(0)
+	var down: PlayerFighter = host.session.local_player(1)
+	var guest: PlayerFighter = _remote_on_host()
+	down.receive_periodic_damage(down.max_hp * 10.0)
+	var enemy: EnemyFighter = _enemy(Vector3(5.0, 0.0, 5.0))
+	_kill(enemy, mine)
+	var expected: int = ProgressionTable.shared().enemy_award(1, 1.0, 1)
+	assert_gt(expected, 0)
+	assert_eq(mine.xp, expected, "the killer")
+	assert_eq(guest.xp, expected, "a friend elsewhere gets the full XP too (Q39)")
+	assert_eq(down.xp, 0, "the dead get none")
+	assert_eq(host.session.character_of(guest).xp, expected, "it's the character's")
+	_pump(2)
+	assert_eq(client.session.local_player(0).xp, expected, "the guest's machine shows it")
+	assert_eq(client.session.local_character(0).xp, expected, "and keeps the new revision")
+
+
+func test_a_level_up_grows_max_hp_refills_and_replicates() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(4)
+	var guest: PlayerFighter = _remote_on_host()
+	var levels: Array[int] = []
+	client.session.progress_changed.connect(func(_fighter: PlayerFighter, gained: int) -> void: levels.append(gained))
+	guest.hp = 1.0
+	var base_hp: float = guest.max_hp
+	var table: ProgressionTable = ProgressionTable.shared()
+	host.session.grant_xp(guest, table.xp_to_next(1) + table.xp_to_next(2) + 7)
+	assert_eq(guest.level, 3, "overflow carries over, two levels at once")
+	assert_eq(guest.xp, 7)
+	assert_almost_eq(guest.max_hp, base_hp * table.hp_factor(3) / table.hp_factor(1), 0.01)
+	assert_eq(guest.hp, guest.max_hp, "a level-up refills HP")
+	assert_eq(guest.mp, guest.max_mp, "and MP")
+	_pump(4)
+	var on_client: PlayerFighter = client.session.local_player(0)
+	assert_eq(on_client.level, 3)
+	assert_almost_eq(on_client.max_hp, guest.max_hp, 0.01, "the client works out the same max HP")
+	assert_eq(levels, [2] as Array[int])
+	assert_eq(client.session.local_character(0).level, 3)
+
+
+func test_lower_level_enemies_give_less() -> void:
+	host.session.join_local_player(0, KNIGHT)
+	var mine: PlayerFighter = host.session.local_player(0)
+	var table: ProgressionTable = ProgressionTable.shared()
+	host.session.grant_xp(mine, table.xp_to_next(1) + table.xp_to_next(2) + table.xp_to_next(3) + table.xp_to_next(4) + table.xp_to_next(5))
+	assert_eq(mine.level, 6)
+	var before: int = mine.xp
+	var enemy: EnemyFighter = _enemy(Vector3(5.0, 0.0, 5.0))  # Level 1: five below.
+	_kill(enemy, mine)
+	assert_eq(mine.xp - before, roundi(table.enemy_base_xp(1) * 0.3 * table.global_multiplier))
+
+
+func test_spending_attribute_points_goes_through_the_host() -> void:
+	_connect_client()
+	client.session.join_local_player(0, KNIGHT)
+	_pump(4)
+	var guest: PlayerFighter = _remote_on_host()
+	var table: ProgressionTable = ProgressionTable.shared()
+	host.session.grant_xp(guest, table.xp_to_next(1) + table.xp_to_next(2))
+	_pump(2)
+	assert_eq(table.unspent_attribute_points(guest.level, guest.attribute_points), 2)
+	var speed: float = guest.move_speed
+	client.session.spend_attribute_points(0, {Stat.ALACRITY: 5})
+	_pump(2)
+	assert_eq(guest.attribute_points, {} as Dictionary[StringName, int], "more than it has is refused")
+	client.session.spend_attribute_points(0, {Stat.ALACRITY: 2})
+	_pump(2)
+	assert_eq(guest.attribute_points, {Stat.ALACRITY: 2} as Dictionary[StringName, int])
+	assert_gt(guest.move_speed, speed, "Alacrity's minor bonus applies at once")
+	assert_eq(host.session.character_of(guest).attributes, {Stat.ALACRITY: 2} as Dictionary[StringName, int])
+	assert_eq(client.session.local_character(0).attributes, {Stat.ALACRITY: 2} as Dictionary[StringName, int], "the guest's save has them")
+	assert_eq(client.session.local_player(0).attribute_points, {Stat.ALACRITY: 2} as Dictionary[StringName, int])
+	assert_almost_eq(client.session.local_player(0).move_speed, guest.move_speed, 0.001, "prediction moves at the new speed")
+	client.session.spend_attribute_points(0, {Stat.MIGHT: 1})
+	_pump(2)
+	assert_eq(guest.attribute_points, {Stat.ALACRITY: 2} as Dictionary[StringName, int], "none left")
+
+
+func test_a_returning_character_keeps_its_progress() -> void:
+	var bram: CharacterSave = CharacterSave.create("Bram", "knight")
+	bram.level = 4
+	bram.xp = 30
+	bram.attributes = {Stat.MIGHT: 3}
+	host.session.join_local_character(0, bram)
+	var fighter: PlayerFighter = host.session.local_player(0)
+	assert_eq(fighter.level, 4)
+	assert_eq(fighter.attribute_totals()[Stat.MIGHT], 6, "the Knight's 3 plus the 3 spent")
+	assert_eq(fighter.hp, fighter.max_hp, "it arrives with its full, grown HP")
+	assert_almost_eq(fighter.max_hp, KNIGHT.max_hp * ProgressionTable.shared().hp_factor(4) * fighter.stats.multiplier(Stat.MAX_HP), 0.01)
+
+
+func test_enemy_levels_scale_them_and_replicate() -> void:
+	_connect_client()
+	var enemy: EnemyFighter = EnemyFighter.new()
+	enemy.setup(furious_def, RandomNumberGenerator.new(), 3)
+	host.world.add_fighter(enemy, Vector3(5.0, 0.0, 5.0))
+	_pump(4)
+	var factor: float = ProgressionTable.shared().enemy_factor(3)
+	assert_almost_eq(enemy.max_hp, furious_def.max_hp * factor, 0.01)
+	assert_almost_eq(enemy.make_hit(10.0, [], 0.0, Vector3.ZERO, 0.0).damage, 10.0 * factor, 0.001)
+	var replica: EnemyFighter = client.session.entity(enemy.net_id) as EnemyFighter
+	assert_eq(replica.level, 3)
+	assert_almost_eq(replica.max_hp, enemy.max_hp, 0.01)

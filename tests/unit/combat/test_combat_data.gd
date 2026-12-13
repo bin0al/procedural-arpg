@@ -127,6 +127,10 @@ func test_enemy_json_errors() -> void:
 	var tagged: EnemyDef = EnemyDef.parse("test_enemy", JSON.stringify(resistant)).enemy
 	assert_almost_eq(tagged.resistance, 0.2, 0.0001)
 	assert_almost_eq(tagged.tag_resistances.get(&"magic", 0.0), -0.1, 0.0001)
+	assert_almost_eq(parsed.xp_multiplier, 1.0, 0.0001, "XP at its level unless it says otherwise")
+	var boss: Dictionary = valid.duplicate(true)
+	boss.merge({"xp_multiplier": 8})
+	assert_almost_eq(EnemyDef.parse("test_enemy", JSON.stringify(boss)).enemy.xp_multiplier, 8.0, 0.0001)
 	for case: Array in [
 		[{"extra": 1}, "unknown field \"extra\""],
 		[{"color": "#FF0000"}, "color"],
@@ -139,6 +143,7 @@ func test_enemy_json_errors() -> void:
 		[{"guard": {"block": 2}}, "guard: \"block\""],
 		[{"defense": 0.1}, "unknown field \"defense\""],
 		[{"tag_resistances": {"magic": 2}}, "tag_resistances.magic"],
+		[{"xp_multiplier": -1}, "xp_multiplier"],
 	]:
 		var data: Dictionary = valid.duplicate(true)
 		data.merge(case[0], true)

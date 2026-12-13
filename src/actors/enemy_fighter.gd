@@ -29,6 +29,8 @@ const SPREAD_WEIGHT: float = 1.2
 const AWARE_MARGIN: float = 1.0
 
 var def: EnemyDef
+## Its region's level (Q40): sets the XP it gives and scales its HP and damage.
+var level: int = 1
 var spawn_point: Vector3 = Vector3.ZERO
 var target: PlayerFighter = null
 var stun_left: float = 0.0
@@ -58,13 +60,19 @@ func read_state(data: StreamPeerBuffer) -> void:
 	stun_left = NetCodec.get_half(data)
 
 
-func setup(enemy: EnemyDef, rng: RandomNumberGenerator) -> void:
+## `enemy_level` scales its HP and damage by ProgressionTable.enemy_factor (a proposed
+## placeholder: +10% of its base per level).
+func setup(enemy: EnemyDef, rng: RandomNumberGenerator, enemy_level: int = 1) -> void:
 	def = enemy
 	_rng = rng
+	level = maxi(enemy_level, 1)
 	team = Fighter.Team.ENEMIES
 	display_name = enemy.display_name
-	max_hp = enemy.max_hp
-	hp = enemy.max_hp
+	var growth: float = ProgressionTable.shared().enemy_factor(level)
+	max_hp = enemy.max_hp * growth
+	hp = max_hp
+	stats = StatSheet.new()
+	stats.add(Stat.DAMAGE, growth - 1.0)
 	armour = [ReductionLayer.new(enemy.resistance, enemy.tag_resistances)]
 	move_speed = enemy.move_speed
 	turn_rate = TURN_RATE

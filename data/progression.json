@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "xp_to_next": { "scale": 100, "power": 2 },
+  "enemy_xp": { "scale": 10, "power": 1.5 },
+  "global_xp_multiplier": 2,
+  "level_difference": { "full_within": 2, "below": [0.75, 0.5, 0.3, 0.2, 0.12], "floor": 0.05 },
+  "points_per_level": [
+    { "from": 2, "attribute": 1, "skill": 1 },
+    { "from": 11, "attribute": 2, "skill": 2 },
+    { "from": 31, "attribute": 3, "skill": 2 },
+    { "from": 81, "attribute": 4, "skill": 3 }
+  ],
+  "hp_per_level": 0.1,
+  "enemy_growth_per_level": 0.1,
+  "refill_on_level_up": true
+}

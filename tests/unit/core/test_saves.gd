@@ -4,7 +4,7 @@ extends GutTest
 ## handing out characters and keeping a campaign's regions.
 
 const IV: PackedByteArray = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-const GOLDEN_ENVELOPE: String = "935f3e254fcf176d152f5f71bd52e54a0f6c46f91fad6ea841f89f9ed9eb1cf9"
+const GOLDEN_ENVELOPE: String = "6a87f73cf7e940425bb697520cb98ad5158dbba77481eaff0d3c8117b453c3b2"
 ## tools/save-tool/test/ reads this same file, so the two decoders agree.
 const FIXTURE: String = "res://tests/support/fixture_character.sav"
 ## The same character, sealed by tools/save-tool/.
@@ -16,7 +16,8 @@ func _fixture_character() -> CharacterSave:
 	var character: CharacterSave = CharacterSave.create("Fixture Knight", "knight")
 	character.id = FIXTURE_ID
 	character.level = 3
-	character.xp = 1250
+	character.xp = 250
+	character.attributes = {Stat.MIGHT: 1, Stat.SPIRIT: 1}
 	character.revision = 7
 	return character
 
@@ -83,6 +84,9 @@ func test_character_errors() -> void:
 		"\"level\" must be": func(d: Dictionary) -> void: d["level"] = 0,
 		"\"xp\" must be": func(d: Dictionary) -> void: d["xp"] = 1.5,
 		"\"gear\" must be": func(d: Dictionary) -> void: d["gear"] = "sword",
+		"\"attributes\" must be": func(d: Dictionary) -> void: d["attributes"] = [1],
+		"is not an attribute": func(d: Dictionary) -> void: d["attributes"] = {"luck": 3},
+		"attributes.mgt must be": func(d: Dictionary) -> void: d["attributes"] = {"mgt": -1},
 		"unknown type": func(d: Dictionary) -> void: d["modifiers"] = [{"type": "gold_rain"}],
 		"not a character save": func(d: Dictionary) -> void: d["format"] = "campaign",
 		"newer build": func(d: Dictionary) -> void: d["version"] = 99,
@@ -94,6 +98,16 @@ func test_character_errors() -> void:
 		var result: CharacterSave.Result = CharacterSave.parse(data)
 		assert_null(result.character, expected)
 		assert_string_contains(result.error, expected)
+
+
+func test_a_version_1_character_has_spent_no_points() -> void:
+	var data: Dictionary = _fixture_character().to_data()
+	data["version"] = 1
+	data.erase("attributes")
+	var result: CharacterSave.Result = CharacterSave.parse(data)
+	assert_eq(result.error, "")
+	assert_eq(result.character.attributes, {} as Dictionary[StringName, int])
+	assert_eq(result.character.to_data()["version"], 2)
 
 
 func test_old_versions_upgrade_step_by_step() -> void:

@@ -3,6 +3,7 @@
   "room_set": "forest",
   "size": [900, 900],
   "rooms": 7,
+  "level": 2,
   "exits": [
     { "destination": "village_a", "side": "s", "span": [0.2, 0.8] },
     { "destination": "village_b", "side": "n", "span": [0.2, 0.8] }

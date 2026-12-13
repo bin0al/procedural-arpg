@@ -96,7 +96,7 @@ func _process(delta: float) -> void:
 	_hp.value = fighter.hp
 	_mp.max_value = maxf(fighter.max_mp, 1.0)
 	_mp.value = fighter.mp
-	_xp.value = 0.0  # Levels and XP come with E17.
+	_xp.value = ProgressionTable.shared().level_fraction(fighter.level, fighter.xp)
 	if not local:
 		return
 	_items.set_cells(_item_cells(), modifier_held)

@@ -5,7 +5,8 @@ extends Node
 ## player plays and which region tickets (seed and modifiers) the party travels with
 ## (E13); it writes characters as the host sends their new revisions
 ## (GameSession.character_changed) and the campaign every AUTOSAVE_SECONDS, on travel,
-## and when the game closes.
+## and when the game closes. XP changes a character with every kill, so a character
+## written less than CHARACTER_SAVE_SECONDS ago waits until then (or the game closes).
 ##
 ## Until the menus (E16), the command line picks them:
 ##   --campaign=NAME      play the campaign called NAME, making it if there's none
@@ -21,6 +22,8 @@ extends Node
 ## play it, and always takes the first local player's place after that.
 
 const AUTOSAVE_SECONDS: float = 30.0
+## The least time between two writes of one character.
+const CHARACTER_SAVE_SECONDS: float = 5.0
 ## An unsaved session's world seed: the same regions every dev run.
 const DEV_WORLD_SEED: int = 20261211
 
@@ -42,6 +45,11 @@ var _start_seed: int = -1
 var _since_save: float = 0.0
 ## The campaign's owner has been handed out this session.
 var _owner_playing: bool = false
+## Character id -> seconds since it was last written, while that's under
+## CHARACTER_SAVE_SECONDS.
+var _character_age: Dictionary[String, float] = {}
+## Character id -> its newest revision, waiting for its turn to be written.
+var _pending: Dictionary[String, CharacterSave] = {}
 
 
 func _init(save_store: SaveStore = null) -> void:
@@ -126,8 +134,26 @@ func character_for(slot: int, default_class: String) -> CharacterSave:
 	return character
 
 
-## Writes a new revision the host sent back for one of this machine's characters.
+## Writes a new revision the host sent back for one of this machine's characters, or
+## keeps it for a moment if that character was written very recently.
 func on_character_changed(_slot: int, character: CharacterSave) -> void:
+	if not character.saved:
+		return
+	if _character_age.has(character.id):
+		_pending[character.id] = character
+		return
+	_write_character(character)
+
+
+## Writes every character still waiting.
+func flush_characters() -> void:
+	for character: CharacterSave in _pending.values():
+		_write_character(character)
+	_pending.clear()
+
+
+func _write_character(character: CharacterSave) -> void:
+	_character_age[character.id] = 0.0
 	var error: Error = store.save_character(character)
 	if error != OK:
 		push_warning("Couldn't save %s: %s" % [character.name, error_string(error)])
@@ -191,6 +217,14 @@ func save_campaign() -> void:
 
 
 func _process(delta: float) -> void:
+	for id: String in _character_age.keys():
+		_character_age[id] += delta
+		if _character_age[id] < CHARACTER_SAVE_SECONDS:
+			continue
+		_character_age.erase(id)
+		if _pending.has(id):
+			_write_character(_pending[id])
+			_pending.erase(id)
 	if not persistent:
 		return
 	_since_save += delta
@@ -200,5 +234,6 @@ func _process(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		flush_characters()
 		if persistent and _since_save > 0.0:
 			save_campaign()

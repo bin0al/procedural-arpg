@@ -3,6 +3,7 @@
   "room_set": "forest",
   "size": [64, 64],
   "rooms": 1,
+  "level": 1,
   "safe": true,
   "exits": [
     { "destination": "forest_test", "side": "n", "span": [0.0, 1.0], "depth": 64 }

@@ -15,7 +15,8 @@ test('opens a save the game sealed', () => {
   assert.equal(data.format, 'character');
   assert.equal(data.id, '0123456789abcdef');
   assert.equal(data.name, 'Fixture Knight');
-  assert.equal(data.xp, 1250);
+  assert.equal(data.xp, 250);
+  assert.deepEqual(data.attributes, { mgt: 1, spi: 1 });
 });
 
 test('the fixture for the game is current', () => {

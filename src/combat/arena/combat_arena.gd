@@ -11,7 +11,8 @@ extends Node3D
 ## (Q29). Joining machines get the host's region, seed and modifiers.
 ##
 ## Select (Esc) opens the pause menu (E16): settings, opening to friends, leaving, and
-## dev tools (change class, respawn every enemy group). It pauses the game unless
+## dev tools (change class, respawn every enemy group, gain a level). Start (Tab) opens
+## the character menu (E17): attribute points after a level-up, then skills. It pauses the game unless
 ## another machine is connected (Q34). Run with `-- --demo` for a bot Knight
 ## that walks into the nearest group and fights, for visual checks without input; it
 ## starts in the forest, a short walk from the group nearest the arrival.
@@ -172,6 +173,7 @@ func _ready() -> void:
 			push_warning("Saves: %s" % error)
 	_session.character_changed.connect(_saves.on_character_changed)
 	_session.region_changing.connect(_on_region_changing)
+	_session.progress_changed.connect(_on_progress_changed)
 	_session.join_refused.connect(_on_join_refused)
 	_session.join_attempt_refused.connect(func(who: String) -> void:
 		_message("%s tried to join: go to a town or checkpoint room to let them in" % who))
@@ -237,6 +239,10 @@ func _physics_process(delta: float) -> void:
 		_map_input(slot, input, delta)
 		if input.has_command(CombatInput.PAUSE):
 			_open_pause(slot)
+			_session.submit_input(slot, CombatInput.new())
+			continue
+		if input.has_command(CombatInput.INVENTORY):
+			_open_character(slot)
 			_session.submit_input(slot, CombatInput.new())
 			continue
 		if input.has_command(CombatInput.INTERACT):
@@ -433,7 +439,8 @@ func _spawn_enemy(enemy_id: String, at: Vector3, index: int) -> void:
 	if def == null:
 		return
 	var enemy: EnemyFighter = EnemyFighter.new()
-	enemy.setup(def, _world.rng_for("arena.enemy.%d.%d" % [_wave, index]))
+	var level: int = _region.level if _map != null and _region != null else 1
+	enemy.setup(def, _world.rng_for("arena.enemy.%d.%d" % [_wave, index]), level)
 	enemy.spawn_point = at
 	_world.add_fighter(enemy, at)
 
@@ -948,11 +955,37 @@ func _pause_page(slot: int) -> MenuPage:
 		page.add_button("Respawn enemies", func() -> void:
 			_respawn_groups()
 			_menus.close())
+		page.add_button("Gain a level", func() -> void:
+			var fighter: PlayerFighter = _session.local_player(slot)
+			if fighter != null:
+				_session.grant_xp(fighter, ProgressionTable.shared().xp_to_next(fighter.level) - fighter.xp)
+			_menus.close())
 	if _session.is_host() and slot == _host_slot():
 		page.add_button("Leave Game and End Session", func() -> void: _menus.push(_confirm_end_page()))
 	else:
 		page.add_button("Leave Game (\"%s\")" % who, _leave_player.bind(slot))
 	return page
+
+
+## The character menu (Start) for the player in `slot` (E17, Q40).
+func _open_character(slot: int) -> void:
+	var player: PlayerInput = _player_input(slot)
+	if _menus.is_open() or player == null:
+		return
+	var page: MenuPage = CharacterMenus.open_page(_menus.stack, _session, slot, _menus.close)
+	if page != null:
+		_menus.open(page, slot, player.device)
+		_pause(true)
+
+
+## A level-up is announced; this machine's players are told how to spend the points.
+func _on_progress_changed(fighter: PlayerFighter, levels_gained: int) -> void:
+	if levels_gained <= 0:
+		return
+	var who: String = fighter.player_name if not fighter.player_name.is_empty() else fighter.class_def.display_name
+	var hint: String = ": Start (Tab) to spend points" if _session.is_local(fighter) else ""
+	_message("%s reached level %d%s" % [who, fighter.level, hint])
+	Sfx.play("ui.join")
 
 
 ## Shows the pause page again for a changed network state.

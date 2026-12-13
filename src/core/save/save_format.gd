@@ -8,10 +8,22 @@ extends RefCounted
 
 const CHARACTER: String = "character"
 const CAMPAIGN: String = "campaign"
-const CURRENT: Dictionary[String, int] = {CHARACTER: 1, CAMPAIGN: 1}
-## Kind -> upgrade steps: step i takes version i + 1 to version i + 2. Each is a
+const CURRENT: Dictionary[String, int] = {CHARACTER: 2, CAMPAIGN: 1}
+
+
+## The upgrade steps for `kind`: step i takes version i + 1 to version i + 2. Each is a
 ## Callable(data: Dictionary) -> String, an error or "".
-const STEPS: Dictionary[String, Array] = {CHARACTER: [], CAMPAIGN: []}
+static func steps_for(kind: String) -> Array[Callable]:
+	match kind:
+		CHARACTER:
+			return [_character_1_to_2]
+	return []
+
+
+## Version 2 (E17) records the attribute points spent, none yet.
+static func _character_1_to_2(data: Dictionary) -> String:
+	data["attributes"] = {}
+	return ""
 
 
 ## Brings `data` (a record of `kind`) up to the current version, in place. Returns an
@@ -21,7 +33,7 @@ static func upgrade(data: Dictionary, kind: String, steps: Array = [], current: 
 		return "not a %s save" % kind
 	if current == 0:
 		current = CURRENT[kind]
-	var upgrades: Array = steps if not steps.is_empty() else STEPS[kind]
+	var upgrades: Array = steps if not steps.is_empty() else steps_for(kind)
 	var version: Variant = data.get("version")
 	if not (version is float or version is int) or int(version) != version or int(version) < 1:
 		return "%s save has no valid version" % kind

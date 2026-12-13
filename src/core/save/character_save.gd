@@ -4,7 +4,11 @@ extends RefCounted
 ## friend's world and home again. It belongs to the machine its player plays on; a host
 ## that changes it sends the new version back, and the owner keeps the newest revision.
 ##
-## Level, XP and gear are placeholders until E17 and E11 give them meaning.
+## Level and XP follow data/progression.json (E17, Q40): `xp` counts from the start of
+## the level. `attributes` holds the points the player spent per attribute, apart from
+## the class's starting spread (and later gear), so a respec can come later; unspent
+## points follow from the level and what was spent. Skill points bank until skill trees
+## exist. Gear is a placeholder until E11.
 
 const NAME_MAX: int = 24
 const CLASS_DIR: String = "res://data/combat/classes"
@@ -16,6 +20,8 @@ var name: String = ""
 var class_id: String = "knight"
 var level: int = 1
 var xp: int = 0
+## Attribute (Stat.ATTRIBUTES) -> points spent on it.
+var attributes: Dictionary[StringName, int] = {}
 ## Placeholder for E11's gear records.
 var gear: Array = []
 ## Generation modifiers the character's gear and skills carry (Q29).
@@ -55,6 +61,10 @@ static func class_id_of(path: String) -> String:
 
 
 func to_data() -> Dictionary:
+	var spent: Dictionary = {}
+	for attribute: StringName in Stat.ATTRIBUTES:
+		if attributes.get(attribute, 0) > 0:
+			spent[String(attribute)] = attributes[attribute]
 	return {
 		"format": SaveFormat.CHARACTER,
 		"version": SaveFormat.CURRENT[SaveFormat.CHARACTER],
@@ -63,6 +73,7 @@ func to_data() -> Dictionary:
 		"class": class_id,
 		"level": level,
 		"xp": xp,
+		"attributes": spent,
 		"gear": gear.duplicate(true),
 		"modifiers": modifiers.to_data(),
 		"revision": revision,
@@ -83,7 +94,7 @@ static func parse(source: Dictionary) -> Result:
 		result.error = upgraded
 		return result
 	for key: String in data:
-		if not key in ["format", "version", "id", "name", "class", "level", "xp", "gear", "modifiers", "revision"]:
+		if not key in ["format", "version", "id", "name", "class", "level", "xp", "attributes", "gear", "modifiers", "revision"]:
 			result.error = "character: unknown field \"%s\"" % key
 			return result
 	var out: CharacterSave = CharacterSave.new()
@@ -109,6 +120,21 @@ static func parse(source: Dictionary) -> Result:
 	out.level = int(data["level"])
 	out.xp = int(data["xp"])
 	out.revision = int(data["revision"])
+	var spent: Variant = data.get("attributes")
+	if not spent is Dictionary:
+		result.error = "character: \"attributes\" must be an object"
+		return result
+	for key: Variant in spent:
+		var attribute: StringName = StringName(str(key))
+		var points: Variant = spent[key]
+		if not Stat.ATTRIBUTES.has(attribute):
+			result.error = "character: \"%s\" is not an attribute" % key
+			return result
+		if not SaveFormat.is_whole(points) or float(points) < 0.0 or float(points) > 1e9:
+			result.error = "character: attributes.%s must be a whole number, 0 or more" % key
+			return result
+		if int(points) > 0:
+			out.attributes[attribute] = int(points)
 	if not data.get("gear") is Array:
 		result.error = "character: \"gear\" must be a list"
 		return result

@@ -100,3 +100,11 @@ func test_shipped_mob_pools_name_real_enemies() -> void:
 	for path: String in Golden.find_files(RegionDef.ROOT, ".json"):
 		for enemy_id: String in RegionDef.load_file(path).region.mob_pool:
 			assert_true(enemies.has(enemy_id), "%s: %s is in data/enemies/" % [path, enemy_id])
+
+
+func test_challenge_level() -> void:
+	assert_eq(_parse().region.level, 1, "level 1 unless it says otherwise")
+	assert_eq(_parse({"level": 7}).region.level, 7)
+	_fails({"level": 0}, "\"level\"")
+	_fails({"level": 2.5}, "\"level\"")
+	assert_eq(RegionDef.load_file(RegionDef.ROOT.path_join("forest_test.json")).region.level, 2)

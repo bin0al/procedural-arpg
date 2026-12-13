@@ -2,7 +2,8 @@ class_name RegionDef
 extends RefCounted
 ## A region definition (world.md): which room set a region uses, its size and how many
 ## rooms it aims for, its exits with their zones, and the enemies that wait at its spawn
-## markers. JSON in data/regions/ (Q19). The challenge level comes with E13.
+## markers. JSON in data/regions/ (Q19). `level` (optional, default 1) is the challenge
+## level: the level of the region's enemies (Q40).
 ## `corridors` (optional) sets the style, reach and spawn spacing of loop corridors.
 ## `mob_pool` (optional; none means no enemies) maps enemy IDs (data/enemies/) to whole
 ## weights, and `group_size` is [least, most] enemies per spawn marker.
@@ -14,7 +15,7 @@ extends RefCounted
 
 const ROOT: String = "res://data/regions"
 const FORMAT_VERSION: int = 1
-const FIELDS: Array[String] = ["format_version", "room_set", "size", "rooms", "exits", "corridors", "mob_pool", "group_size", "safe"]
+const FIELDS: Array[String] = ["format_version", "room_set", "size", "rooms", "exits", "corridors", "mob_pool", "group_size", "safe", "level"]
 const CORRIDOR_FIELDS: Array[String] = ["style", "reach", "spawn_spacing"]
 ## "curved" corridors meander and are smoothed; "straight" ones run in straight lines
 ## with right-angle turns.
@@ -27,6 +28,7 @@ const MAX_GROUP_SIZE: int = 40
 const EXIT_FIELDS: Array[String] = ["destination", "side", "span", "depth"]
 const SIDES: Array[String] = ["n", "e", "s", "w"]
 const MIN_SIZE: int = 32
+const MAX_LEVEL: int = 100000
 ## An exit zone's default depth, as a fraction of the region across that side.
 const DEFAULT_DEPTH: float = 0.25
 
@@ -82,6 +84,8 @@ var group_size: Vector2i = DEFAULT_GROUP_SIZE
 ## The whole region is a safe area (a town, Q21): friends can join and loadouts change
 ## anywhere in it. Elsewhere only checkpoint rooms are safe.
 var safe: bool = false
+## The challenge level: its enemies' level (Q40).
+var level: int = 1
 
 
 static func load_file(path: String) -> Result:
@@ -145,6 +149,11 @@ static func parse(region_name: String, text: String) -> Result:
 			region.group_size = Vector2i(int(group[0]), int(group[1]))
 		else:
 			fail.call("\"group_size\" must be [least, most] with 1 <= least <= most <= %d" % MAX_GROUP_SIZE)
+	if data.has("level"):
+		if JsonCheck.is_int(data.level) and int(data.level) >= 1 and int(data.level) <= MAX_LEVEL:
+			region.level = int(data.level)
+		else:
+			fail.call("\"level\" must be a whole number from 1 to %d" % MAX_LEVEL)
 	if data.has("safe"):
 		if data.safe is bool:
 			region.safe = data.safe

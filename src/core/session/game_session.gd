@@ -7,8 +7,8 @@ extends Node
 ## runs this same code (Q1).
 ##
 ## Commands are the only way to change state: join_local_character() (or
-## join_local_player() for a stand-in), leave_local_player(), change_class() and
-## submit_input(). On the host they apply directly; on a client they
+## join_local_player() for a stand-in), leave_local_player(), change_class(),
+## spend_attribute_points() and submit_input(). On the host they apply directly; on a client they
 ## go to the host, which checks them. Host-only setup (spawning enemies, building the
 ## level's encounters) adds to the CombatWorld directly: the session notices every
 ## fighter and projectile entering or leaving the world and replicates it.
@@ -30,6 +30,11 @@ extends Node
 ## emits character_changed so it can be saved there. The host never saves a guest's
 ## character, and a lost update only loses that change, never the character.
 ##
+## Progression (E17, Q40): the host awards XP when an enemy dies, to every living
+## player (Q39), each through their own level-difference multiplier (Q41 may change
+## that). A new level, XP or attribute points change the host's copy of the character,
+## which goes home as a new revision, and reach every machine with progress_changed.
+##
 ## Regions (E13): the host's travel() moves the whole session to a region, named by a
 ## RegionTicket. Every machine gets region_changing, builds the region and calls
 ## region_built(); the host holds the simulation until all of them have (or
@@ -47,6 +52,9 @@ signal player_removed(fighter: PlayerFighter)
 signal fighter_changed(fighter: Fighter)
 ## The host changed one of this machine's characters: save the new revision.
 signal character_changed(slot: int, character: CharacterSave)
+## A player's level, XP or attribute points changed (on every peer); `levels_gained`
+## is how many levels it just reached.
+signal progress_changed(fighter: PlayerFighter, levels_gained: int)
 ## The session is moving to `ticket`'s region (on every machine): build it, then call
 ## region_built().
 signal region_changing(ticket: RegionTicket)
@@ -181,6 +189,7 @@ func attach(combat_world: CombatWorld) -> void:
 	world.projectile_removed.connect(_on_projectile_removed)
 	world.hit_landed.connect(_on_world_hit)
 	world.exploded.connect(_on_world_exploded)
+	world.fighter_died.connect(_on_world_fighter_died)
 
 
 ## True for the host and in single-player. A client that is still connecting, or has
@@ -267,6 +276,56 @@ func change_class(slot: int, def: PlayerClassDef) -> void:
 		_apply_change_class(my_peer_id(), slot, def.resource_path)
 	elif _server_ready:
 		_request_change_class.rpc_id(1, slot, def.resource_path)
+
+
+## Puts `points` ({attribute: points}) of the local player in `slot`'s unspent attribute
+## points into those attributes (Q40). Anywhere, not only in safe areas. The host
+## refuses more points than the character has.
+func spend_attribute_points(slot: int, points: Dictionary[StringName, int]) -> void:
+	if is_host():
+		_apply_spend(my_peer_id(), slot, pack_attributes(points))
+	elif _server_ready:
+		_request_spend.rpc_id(1, slot, pack_attributes(points))
+
+
+## Host: gives `fighter`'s character `amount` XP (enemies, and later quests through
+## ProgressionTable.quest_award). Overflow carries over, several levels at once.
+func grant_xp(fighter: PlayerFighter, amount: int) -> void:
+	var key: int = player_key(fighter.owner_peer, fighter.player_slot)
+	var character: CharacterSave = _characters.get(key)
+	if not is_host() or character == null or _players.get(key) != fighter or amount <= 0:
+		return
+	var table: ProgressionTable = ProgressionTable.shared()
+	var progress: ProgressionTable.Progress = table.add_xp(character.level, character.xp, amount)
+	character.level = progress.level
+	character.xp = progress.xp
+	fighter.set_progress(progress.level, progress.xp, character.attributes)
+	if progress.levels_gained > 0 and table.refill_on_level_up and not fighter.dead:
+		fighter.hp = fighter.max_hp
+		fighter.mp = fighter.max_mp
+	_progress_on_host(fighter, character, progress.levels_gained)
+
+
+## {attribute: points} as one whole number per attribute, in Stat.ATTRIBUTES order.
+static func pack_attributes(points: Dictionary[StringName, int]) -> PackedInt32Array:
+	var packed: PackedInt32Array = PackedInt32Array()
+	for attribute: StringName in Stat.ATTRIBUTES:
+		packed.append(points.get(attribute, 0))
+	return packed
+
+
+## pack_attributes() undone; anything that isn't one non-negative number per attribute
+## gives no points.
+static func unpack_attributes(packed: PackedInt32Array) -> Dictionary[StringName, int]:
+	var points: Dictionary[StringName, int] = {}
+	if packed.size() != Stat.ATTRIBUTES.size():
+		return points
+	for i: int in packed.size():
+		if packed[i] < 0:
+			return {}
+		if packed[i] > 0:
+			points[Stat.ATTRIBUTES[i]] = packed[i]
+	return points
 
 
 ## Host: moves the whole session to `ticket`'s region. Every machine builds it; the
@@ -493,11 +552,15 @@ func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 		return
 	_seen_characters[parsed.character.id] = true
 	_characters[key] = parsed.character
+	# A save from an older tuning may hold more XP than its level needs: it carries over.
+	var progress: ProgressionTable.Progress = ProgressionTable.shared().add_xp(parsed.character.level, parsed.character.xp, 0)
+	parsed.character.level = progress.level
+	parsed.character.xp = progress.xp
 	var fighter: PlayerFighter = PlayerFighter.new()
 	fighter.owner_peer = peer
+	fighter.set_progress(progress.level, progress.xp, parsed.character.attributes)
 	fighter.setup(def, slot)
 	fighter.player_name = parsed.character.name
-	fighter.level = parsed.character.level
 	fighter.color_index = _color_for(parsed.character.id)
 	fighter.spawn_point = player_spawn + Vector3(float(_players.size()), 0.0, 0.0)
 	var at: Vector3 = fighter.spawn_point
@@ -553,6 +616,44 @@ func _apply_change_class(peer: int, slot: int, class_path: String) -> void:
 	if character != null:
 		character.class_id = CharacterSave.class_id_of(class_path)
 		_character_changed_on_host(peer, slot, character)
+
+
+func _apply_spend(peer: int, slot: int, packed: PackedInt32Array) -> void:
+	var key: int = player_key(peer, slot)
+	var fighter: PlayerFighter = _players.get(key)
+	var character: CharacterSave = _characters.get(key)
+	var adding: Dictionary[StringName, int] = unpack_attributes(packed)
+	var count: int = ProgressionTable.points_in(adding)
+	if fighter == null or character == null or count <= 0:
+		return
+	if count > ProgressionTable.shared().unspent_attribute_points(character.level, character.attributes):
+		return
+	for attribute: StringName in adding:
+		character.attributes[attribute] = character.attributes.get(attribute, 0) + adding[attribute]
+	fighter.set_progress(character.level, character.xp, character.attributes)
+	_progress_on_host(fighter, character, 0)
+
+
+## Host: every living player gets a defeated enemy's XP (Q39), each through their own
+## level difference (Q40; Q41 is open).
+func _on_world_fighter_died(fighter: Fighter) -> void:
+	var enemy: EnemyFighter = fighter as EnemyFighter
+	if not is_host() or enemy == null:
+		return
+	var table: ProgressionTable = ProgressionTable.shared()
+	for player: PlayerFighter in _players.values():
+		if not player.dead:
+			grant_xp(player, table.enemy_award(enemy.level, enemy.def.xp_multiplier, player.level))
+
+
+## Host: `fighter`'s character progressed: every machine hears, and the character goes
+## home as a new revision.
+func _progress_on_host(fighter: PlayerFighter, character: CharacterSave, levels_gained: int) -> void:
+	progress_changed.emit(fighter, levels_gained)
+	var packed: PackedInt32Array = pack_attributes(fighter.attribute_points)
+	for peer_id: int in _ready_peers:
+		_progress_changed.rpc_id(peer_id, fighter.net_id, fighter.level, fighter.xp, packed, levels_gained)
+	_character_changed_on_host(fighter.owner_peer, fighter.player_slot, character)
 
 
 func _refuse_join(peer: int, slot: int, who: String, reason: String) -> void:
@@ -667,6 +768,12 @@ func _request_leave(slot: int) -> void:
 func _request_change_class(slot: int, class_path: String) -> void:
 	if is_host():
 		_apply_change_class(multiplayer.get_remote_sender_id(), slot, class_path)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_spend(slot: int, packed: PackedInt32Array) -> void:
+	if is_host():
+		_apply_spend(multiplayer.get_remote_sender_id(), slot, packed)
 
 
 ## The newest few inputs, oldest first: per input its view tick and its bytes.
@@ -810,12 +917,12 @@ func _send_spawn(peer: int, id: int) -> void:
 	if node is PlayerFighter:
 		var player: PlayerFighter = node as PlayerFighter
 		kind = Kind.PLAYER
-		info = [player.class_def.resource_path, player.owner_peer, player.player_slot, player.player_name, player.level, player.color_index]
+		info = [player.class_def.resource_path, player.owner_peer, player.player_slot, player.player_name, player.level, player.color_index, player.xp, pack_attributes(player.attribute_points)]
 		player.write_state(state, player.owner_peer == peer)
 	elif node is EnemyFighter:
 		var enemy: EnemyFighter = node as EnemyFighter
 		kind = Kind.ENEMY
-		info = [enemy.def.id]
+		info = [enemy.def.id, enemy.level]
 		enemy.write_state(state)
 	else:
 		var projectile: Projectile = node as Projectile
@@ -974,13 +1081,13 @@ func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> vo
 			var def: PlayerClassDef = _load_class(info[0])
 			if def == null:
 				return
-			if info.size() < 6 or not info[3] is String or not info[4] is int or not info[5] is int:
+			if info.size() < 8 or not info[3] is String or not info[4] is int or not info[5] is int or not info[6] is int or not info[7] is PackedInt32Array:
 				return
 			var player: PlayerFighter = PlayerFighter.new()
 			player.owner_peer = info[1]
+			player.set_progress(info[4], info[6], unpack_attributes(info[7]))
 			player.setup(def, info[2])
 			player.player_name = (info[3] as String).left(CharacterSave.NAME_MAX)
-			player.level = info[4]
 			player.color_index = info[5]
 			node = player
 		Kind.ENEMY:
@@ -988,7 +1095,8 @@ func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> vo
 			if enemy_def == null:
 				return
 			var enemy: EnemyFighter = EnemyFighter.new()
-			enemy.setup(enemy_def, RandomNumberGenerator.new())
+			var enemy_level: int = info[1] if info.size() > 1 and info[1] is int else 1
+			enemy.setup(enemy_def, RandomNumberGenerator.new(), enemy_level)
 			node = enemy
 		Kind.PROJECTILE:
 			var projectile: Projectile = Projectile.new()
@@ -1107,6 +1215,15 @@ func _class_changed(id: int, class_path: String) -> void:
 		return
 	player.apply_class(def)
 	fighter_changed.emit(player)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _progress_changed(id: int, level: int, xp: int, packed: PackedInt32Array, levels_gained: int) -> void:
+	var player: PlayerFighter = _entities.get(id) as PlayerFighter
+	if is_host() or player == null or level < 1 or xp < 0:
+		return
+	player.set_progress(level, xp, unpack_attributes(packed))
+	progress_changed.emit(player, maxi(levels_gained, 0))
 
 
 @rpc("authority", "call_remote", "reliable")

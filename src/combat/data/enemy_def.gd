@@ -5,7 +5,8 @@ extends Resource
 ## same types the classes use.
 ##
 ## Times are in seconds, distances in metres, speeds in metres per second. `color` is
-## sRGB "#rrggbb". The attack has one effect, `melee` or `projectile`.
+## sRGB "#rrggbb". The attack has one effect, `melee` or `projectile`. `xp_multiplier`
+## (default 1) scales the XP it gives at its level (Q40): bosses give more.
 
 enum Behaviour {
 	## Closes to attack range and attacks.
@@ -19,7 +20,7 @@ const FORMAT_VERSION: int = 1
 const FIELDS: Array[String] = [
 	"format_version", "name", "color", "hp", "resistance", "tag_resistances", "speed", "radius", "height",
 	"size_class", "behaviour", "attack_range", "preferred_range", "retreat_range",
-	"first_attack_delay_max", "stun_when_parried", "attack", "guard",
+	"first_attack_delay_max", "stun_when_parried", "attack", "guard", "xp_multiplier",
 ]
 const REQUIRED: Array[String] = ["format_version", "name", "color", "hp", "speed", "radius", "height", "behaviour", "attack_range", "attack"]
 const BEHAVIOURS: Array[String] = ["chase", "keep_distance"]
@@ -67,6 +68,8 @@ static var _cache: Dictionary[String, EnemyDef] = {}
 @export_range(0.0, 10.0, 0.1, "suffix:s") var stun_when_parried: float = 0.0
 ## The first attack after moving waits a random 0..this, so groups don't strike in lockstep.
 @export_range(0.0, 5.0, 0.05, "suffix:s") var first_attack_delay_max: float = 0.6
+## Scales the XP it gives (ProgressionTable.enemy_award): bosses give more.
+@export_range(0.0, 1000.0, 0.1) var xp_multiplier: float = 1.0
 
 
 ## The enemy with this ID from data/enemies/, or null (with an error logged).
@@ -162,6 +165,7 @@ static func parse(enemy_id: String, text: String) -> Result:
 	enemy.retreat_range = _number(data, "retreat_range", 0.0, 50.0, enemy.retreat_range, "", fail)
 	enemy.first_attack_delay_max = _number(data, "first_attack_delay_max", 0.0, 5.0, enemy.first_attack_delay_max, "", fail)
 	enemy.stun_when_parried = _number(data, "stun_when_parried", 0.0, 10.0, 0.0, "", fail)
+	enemy.xp_multiplier = _number(data, "xp_multiplier", 0.0, 1000.0, 1.0, "", fail)
 	enemy.attack = _read_attack(data.attack, fail)
 	if data.has("guard"):
 		enemy.guard = _read_guard(data.guard, fail)
