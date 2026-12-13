@@ -1,6 +1,6 @@
 # Stats
 
-Character attributes, the stats they feed, how modifiers stack, and how damage is dealt and reduced. Settled in D4 (Q37). Items that carry stats are in [items-loot.md](items-loot.md); what a level gives (attribute points, HP growth) is D5 ([progression.md](progression.md)).
+Character attributes, the stats they feed, how modifiers stack, and how damage is dealt and reduced. Settled in D4 (Q37). Items that carry stats are in [items-loot.md](items-loot.md); what a level gives (attribute points, HP growth) is D5 (Q40, [progression.md](progression.md)).
 
 ## Dependencies
 
@@ -25,7 +25,7 @@ Stats every character needs, such as max HP, grow mainly with level, not with on
 | **Wit** (WIT) | Skill cooldown rate | Max MP, shorter skill wind-up |
 | **Arcana** (ARC) | Magic damage | Max MP, jewelry strength, drop rarity |
 
-How much one point gives, how many points a level grants, and starting values are D5. *Open.*
+**Point values** (Q40): where one attribute raises a stat as its major and another as a minor, a point of the major gives about three times as much. *Settled.* Each class starts with its own spread, which mostly hints at where to put points. *Settled.* Points per level and the placeholder values (+3% major, +1% minor, the class spreads) are in [progression.md](progression.md#placeholder-numbers); all of them are tuned in play.
 
 ### Stats that need a definition
 
@@ -66,4 +66,4 @@ Simple, so players can think builds through.
 
 ## Open questions
 
-- How much each attribute point gives, and points per level: D5.
+None. Point values are placeholders to tune in play (Q40).

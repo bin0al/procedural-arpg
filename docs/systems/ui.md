@@ -81,7 +81,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Inputs from D1** ([combat.md](combat.md)):
   - The HUD shows the skill and D-pad item icons. While a player holds the modifier (L1), their HUD shows that it is held and swaps to the modified set (skills 3–6, assigned items). *Settled;* how is Q31 (HUD, above).
   - Start opens inventory and skills, Select opens pause and settings, B opens the map. *Settled* (default mapping).
-  - **Loadout changes only in safe areas:** skills go into slots 1–6, and items onto the modified D-pad, only in towns and checkpoint rooms, so players never manage inventory or spells under pressure. *Settled.* Items are assigned from the inventory (Q32), which enforces the same rule. Where skills are assigned (a loadout screen, or a skills page beside the inventory) is an open detail; skill trees come after M1.
+  - **Loadout changes only in safe areas:** skills go into slots 1–6, and items onto the modified D-pad, only in towns and checkpoint rooms, so players never manage inventory or spells under pressure. *Settled.* Items are assigned from the inventory (Q32), which enforces the same rule. Where skills are assigned (a loadout screen, or a skills page beside the inventory) is an open detail; skill trees come after M1. Spending points after a level-up is below (Q40).
   - **Rebinding:** controls become player-configurable later, once the design of modifier-style buttons settles. *Leaning.*
 
 ### Inventory (Q32)
@@ -104,6 +104,12 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Open details:**
   - Which weapon set a comparison uses (*Proposed:* the active one). Which hand each weapon can go in is Q38.
   - Selling, with economy and crafting after M1.
+
+### Levelling up (Q40)
+
+- **After Champions of Norrath:** when a player opens the character, inventory and skills menu (Start) with unspent attribute points, an attribute screen comes first. Spending the points there leads on to the skills screen. *Settled.*
+- **The skills screen is always available** and doesn't hold the player until they spend their skill points. Until skill trees exist (after M1), skill points only bank. *Settled.*
+- **Open details:** whether a player can leave the attribute screen with points unspent, and whether points can be spent outside safe areas (loadout changes can't).
 
 ### Pausing (Q34)
 

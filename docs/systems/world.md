@@ -11,7 +11,7 @@ The world map is a fixed, hand-authored layout of towns, dungeons and landmarks.
 
 - **Wilds** are generated regions between fixed locations, each behind a load screen. *Settled.*
 - **Dungeons** have one entrance and an unpredictable interior. They can regenerate when appropriate and be shared by seed. *Settled.*
-- **A region definition** gives a mob pool, a challenge level, a themed room set and its required exits. *Settled.*
+- **A region definition** gives a mob pool, a challenge level, a themed room set and its required exits. *Settled.* The challenge level is the level of the region's enemies (Q40); later, endgame scaling or modifiers may derive enemy levels from it instead.
 - **Exit zones:** each exit has a predefined section of the region where its exit room must generate. Only the exits' positions relative to each other matter. *Settled.*
 
 **Example region.** Town A is the starting town. Beginner Forest lies to its north, with exits to Town B on the far north side, Newbie Coast on the north half of the east side, a seaside dungeon entrance on the south half of the east side, and a fairy fountain landmark on the west side.

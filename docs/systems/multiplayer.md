@@ -35,7 +35,7 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 - Accidental imbalance from a strong friend joining a weaker host is Q3.
 - A friend's character takes home what is its own (gear, XP, stats), never the host's campaign progress (Q4).
 - **No friendly fire** (Q39): no player's damage hurts another player. Friendly fire would push some builds towards solo play. *Settled.*
-- **XP** (Q39): every living player gets each enemy's full XP, whatever the party size. *Settled.* Downed players aren't dead, so they get it too. *Proposed.*
+- **XP** (Q39): every living player gets each enemy's full XP, whatever the party size. *Settled.* Downed players aren't dead, so they get it too. *Proposed.* Each player's XP still goes through their own level-difference multiplier (Q40); how far that should cut a high-level friend's XP in a low-level party is Q41, decided with Q3. *Open.*
 
 ### Down, death and revive (Q39)
 
