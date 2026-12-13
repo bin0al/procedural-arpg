@@ -134,7 +134,7 @@ GUT 9.7.1 is vendored in `addons/gut` (the editor plugin is enabled, so tests ca
 ## Docs
 
 Design and system-specific technical rules live in `docs/` ([index](docs/README.md)). Read only what the task touches:
-- **Before working on a system**, read its `docs/systems/<system>.md` (combat, multiplayer, mapgen, world, world-shaping, items-loot, gear-rendering, characters-animation, progression, persistence, ui, art-direction, audio).
+- **Before working on a system**, read its `docs/systems/<system>.md` (combat, multiplayer, mapgen, world, world-shaping, stats, items-loot, gear-rendering, characters-animation, progression, persistence, ui, art-direction, audio).
 - **Choosing what to work on next:** `docs/roadmap.md` (dependency graph, M1 checklist, work-item IDs).
 - **Any decision:** `docs/decisions.md`. Decisions have `Q` IDs and live only there; other docs cite the ID.
 - Keep docs current: when a decision is made, update decisions.md, then the docs that cite it; when a roadmap item finishes, mark it done in the graph.

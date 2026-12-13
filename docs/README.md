@@ -23,7 +23,8 @@ One file per system. Each holds both the design (what the player experiences) an
 | [systems/room-editor.md](systems/room-editor.md) | The web room editor: using it, how it works, running it locally |
 | [systems/world.md](systems/world.md) | World map, regions, dungeons, travel, regeneration |
 | [systems/world-shaping.md](systems/world-shaping.md) | Generation as progression: modifiers, steering, player-designed layouts |
-| [systems/items-loot.md](systems/items-loot.md) | Item data, stats, rarity, drops, co-op loot rules |
+| [systems/stats.md](systems/stats.md) | Attributes, stat stacking, crits, damage and damage reduction |
+| [systems/items-loot.md](systems/items-loot.md) | Gear slots, item data, affixes, rarity, drops, co-op loot rules |
 | [systems/gear-rendering.md](systems/gear-rendering.md) | Gear meshes, materials, weathering, dyes, motifs, inspection screen |
 | [systems/characters-animation.md](systems/characters-animation.md) | Base body, skeleton, animation, enemy shapes |
 | [systems/progression.md](systems/progression.md) | XP, levels, skill trees |

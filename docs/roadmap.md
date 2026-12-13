@@ -33,7 +33,7 @@ flowchart TD
 
   D1["D1 Combat brief ✓"]:::done
   D2["D2 Room authoring spec ✓"]:::done
-  D4["D4 Stats, items,<br/>co-op rules"]:::design
+  D4["D4 Stats, items,<br/>co-op rules ✓"]:::done
   D5["D5 Progression basics"]:::design
   D6["D6 Item set 1 rulebook"]:::design
   D8["D8 UI and session flows ✓"]:::done
@@ -62,6 +62,8 @@ flowchart TD
   E16["E16 UI shell ✓"]:::done
   E17["E17 XP and levels"]:::eng
   E18a["E18a Room editor: 2D ✓"]:::done
+  E19["E19 Stats and<br/>damage model"]:::eng
+  E20["E20 Down, revive<br/>and death"]:::eng
 
   M1(["M1 Engine core:<br/>branch point"]):::ms
 
@@ -105,6 +107,13 @@ flowchart TD
   E3 --> E17
   D4 --> E17
   D5 --> E17
+  D4 --> E19
+  E1 --> E19
+  E19 --> E11
+  E19 --> E17
+  D4 --> E20
+  E3 --> E20
+  E13 --> E20
 
   E4 --> M1
   E7 --> M1
@@ -161,7 +170,6 @@ Ordered by what they unblock. The top of this list is the next design work to do
 
 | ID | Work | Unblocks | Doc |
 |---|---|---|---|
-| D4 | **Stats, items and co-op rules**: damage model, item data, affixes, rarity tiers, death and revive in co-op, friendly fire (per-player drops are settled: Q33). Builds on the rules D1 fixed (baseline character, additive percentage modifiers, threat from gear). | E11, E17 | [items-loot.md](systems/items-loot.md) |
 | D6 | **Item set 1 rulebook**: allowed parts, proportion ranges, material palette, motif library. | E10 | [gear-rendering.md](systems/gear-rendering.md), `content/item-sets/` |
 | D5 | **Progression basics**: XP curve, what a level gives. Skill trees wait for their branch. | E17 | [progression.md](systems/progression.md) |
 | D3 | **Biome 1 content**: room set, mob pool, boss, region definition (Beginner Forest). Q5 is settled (dither), so each biome needs a dither palette (`data/palettes/`), plus any its special tiles need. | Vertical slice | `content/biomes/` |
@@ -171,6 +179,7 @@ Done:
 
 | ID | Work | Finished | Doc |
 |---|---|---|---|
+| D4 | **Stats, items and co-op rules**: seven attributes and how stats stack, crits, damage tags, and damage reduction as multiplied layers, blocks included (Q37); eleven gear slots, light weapons as the only dual-wieldable class, item data, affixes, seven rarities and the drop roll (Q38); no friendly fire, going down, reviving, dying, party wipes and XP in co-op (Q39). Left open: whether the trinket is jewelry, where a wipe returns the party before it reaches a checkpoint, attribute numbers (D5). | 2026-12-13 | [stats.md](systems/stats.md), [items-loot.md](systems/items-loot.md), [multiplayer.md](systems/multiplayer.md#down-death-and-revive-q39) |
 | D8 | **UI and session flows**: session flows, safe areas, local join and leave, and the mixed-session camera (Q21, Q22, Q16); the HUD and player colours (Q31); the inventory and Gear screens, with safe-area-only changes and two local players sharing the screen (Q32); per-player loot (Q33, for D4); pausing (Q34). Split screen gives each pane its own minimap, with no full map while split. Left as open details: buffs and debuffs on the HUD, the weapon-set display, exact gear slots and off-hand rules (D4, D6), where skills are assigned. | 2026-12-12 | [ui.md](systems/ui.md), [multiplayer.md](systems/multiplayer.md) |
 | D2 | **Room authoring spec**: room format v1 (Q17: PNG + JSON sidecar, per-room palette, tile registry, connectors keyed by shape and tiles), with the forest tile registry and four sample rooms in `content/rooms/forest/`. Props, encounters, scatter areas, height and sealed connectors come later. | 2026-12-11 | [room-format.md](systems/room-format.md) |
 | D1 | **Combat brief**: control scheme, feel targets, four test classes (Knight, Barbarian, Scholar, Ranger) and three prototype enemies. Gaps still open are tagged *Open* in combat.md; numbers it left open got E1 placeholders in each content spec. | 2026-12-10 | [combat.md](systems/combat.md), [content/classes/](content/classes/), [content/enemies/](content/enemies/) |
@@ -192,7 +201,9 @@ Done:
 | E14 | Modifier hook: one test modifier end to end through generation | Done (2026-12-11). Modifiers belong to the world, and characters can carry some (Q29). Typed records with neutral-default hooks (`GenModifier`, `GenModifiers`, `src/mapgen/modifiers/`); the first kind, `room_tag_weight`, multiplies the weight of rooms with a tag (new room tags `treasure` and `lair`, also in the room editor) in side branches. Layouts record their modifiers; canonical order makes the set the same whoever hosts. Golden-tested; the main scene and layout sheet take `-- --modifier=room_tag_weight,tag=lair,factor=4`. Carrying modifiers on characters and saving them waits for E12, sending them to joining machines for E13 ([world-shaping.md](systems/world-shaping.md#modifiers-e14)). |
 | E15 | Basic audio: layered samples with randomised pitch and variant | Done (2026-12-11). Sound events in `data/audio/sounds.json`, layered and randomised in pitch, volume and variant, with placeholder clips synthesized from small recipes (Q30). Hits, deaths, explosions, footsteps by tile material, and UI sounds on every button (E16 menus get them for free); one listener over this machine's players; buses with a limiter. Works in the web build ([audio.md](systems/audio.md#basic-audio-e15)). |
 | E16 | UI shell: main menu, settings, pause, HUD frame, gamepad focus everywhere | Done (2026-12-12). `src/main.tscn` opens the main menu (single-player and host pick or start a campaign; join picks a character and types the code on an on-screen keyboard); dev flags skip it. Select (Esc) opens a pause menu owned by that player's device, pausing unless another machine is connected (Q34): open to multiplayer in safe areas with the code, settings (volumes, full screen), dev tools, leaving (Q21). Local players pick or make saved characters to join. The Q31 HUD frame: panels down the left with player colours (assigned by the host in join order), class icon, HP/MP/XP bars and the two + shapes ([ui.md](systems/ui.md#menus-e16)). |
-| E17 | XP and levels | |
+| E17 | XP and levels | Every living player gets each enemy's full XP (Q39). |
+| E19 | Stats and damage model: attributes and derived stats, additive bonuses per stat, crits and supercrits, damage tags, reduction layers with blocks as a layer (Q37). Replaces E1's flattened class stats and its "higher of block and defense" rule. | Unblocked by D4. Feeds E11 (gear stats) and E17 (attribute points). |
+| E20 | Down, revive and death: the death and revive bars, death loss, revival at safe areas, party wipes, and gating travel and boss rooms on downed players (Q39). Replaces E1's respawn timer. | Unblocked by D4. |
 | E18a | Room editor, 2D: client-side web app in plain JS on Pages (Q18). Paints rooms by named tile from the JSON registries, writes the sidecar's palette, places markers with their radii drawn over the tiles, shows cursor coordinates, saves PNG and sidecar straight into a picked folder, and shows the authoritative validator's results through a small page of the web build. | Done (2026-12-11): [room-editor.md](systems/room-editor.md). Came before the rest of E5, since Travis held off on more rooms until it existed. Not needed for M1. |
 | E18b | Room editor, 3D preview: embeds the web build to show the room built in 3D. Props, encounters and scatter areas join the editor as their formats arrive. | Done (2026-12-11): the validator's web build also builds each valid room with E6's realization (`RoomPreview`) and shows in a split of the stage, with an orbit camera ([room-editor.md](systems/room-editor.md)). Props, encounters and scatter areas still join it as their formats arrive. |
 

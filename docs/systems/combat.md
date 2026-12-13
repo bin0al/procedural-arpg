@@ -6,7 +6,7 @@ Action combat from a fixed 3/4 top-down camera, controller-first, with heavy, de
 
 - Needs: D1 (combat brief), done.
 - Unlocks: E1 (combat prototype, done 2026-12-10), E7 (enemies and AI), and E15 (basic audio hooks) through E1.
-- Feeds: D4 (stats model inputs, see [items-loot.md](items-loot.md)), D8 (HUD and loadout screen, see [ui.md](ui.md)).
+- Feeds: D4 (done: stats and damage model in [stats.md](stats.md), items in [items-loot.md](items-loot.md)), D8 (HUD and loadout screen, see [ui.md](ui.md)).
 
 ## Design
 
@@ -65,7 +65,7 @@ The default mapping, in Xbox layout. *Settled* as the default. Players will be a
 
 - Two weapon functions are always available: primary (R2) and secondary (L2). *Settled.*
 - **Primary** is the attack. Each weapon class has a default primary shared across the class; items in a class differ mostly in speed and damage. *Settled.* Examples, not committed: wands fire a short-range projectile, bows a long-range one, and each tome has its own effect (MP restoration, a defence buff). *Proposed.*
-- **Secondary** is the weapon's own secondary only when the offhand is empty. Otherwise L2 triggers the offhand item's primary (a shield's primary is block and parry). Valid dual-wield pairs are an exception, with details to come. *Settled* (rule); dual-wield details *Open*.
+- **Secondary** is the weapon's own secondary only when the offhand is empty. Otherwise L2 triggers the offhand item's primary (a shield's primary is block and parry). Valid dual-wield pairs are an exception: two light weapons of the same class (Q38, [items-loot.md](items-loot.md#hands-and-dual-wielding-q38)). *Settled.* What the offhand weapon's trigger does in a pair is designed with the light weapon classes. *Open.*
 - Secondary functions carry most special and rare weapon abilities. For most weapons the secondary is shared across the class. *Settled.*
 - Each weapon class should change the playstyle and the tempo of combat. *Settled.* Examples: most martial weapons block and parry; rapiers and scimitars parry well and block poorly; greatswords block strongly, so parry timing matters less; a longbow's secondary roots the archer for more damage and range; a crossbow's secondary reloads, which is needed after every shot. *Proposed.*
 - **Costs:** primaries cost nothing, and basic arrows and bolts are unlimited. Secondaries cost MP only for special abilities, most often on caster items (staves, wands, tomes) and rares. This is a rule for common items only; special items may break it, such as a cursed sword whose primary costs HP. *Leaning.*
@@ -79,7 +79,7 @@ The default mapping, in Xbox layout. *Settled* as the default. Players will be a
 - **No limit on blocking:** no guard meter or other cost. *Settled.*
 - **While blocking,** the character can't attack or use skills, and moves at the same penalty as while attacking. *Settled* for the medium shield. Blocking is likely to keep this default. Greatshields may root the character in exchange for more reduction, and medium shields may get a slightly larger penalty so light shields have an edge. *Proposed.*
 - **Block arc:** a block covers only damage arriving from the half the character faces (180°). *Settled.* E1 treats projectiles like any other hit, so a block stops them from the front. *Proposed.*
-- **Block and defense don't stack:** a hit uses whichever reduction is higher. With 50% from armour and a weapon that blocks 30%, blocking still gives 50%. *Settled.*
+- **Block and defense multiply** (Q37, replacing D1's "the higher applies"): a block is one more damage reduction layer. With 40% from armour and a 50% block, a blocked hit is reduced by 70% ([stats.md](stats.md#damage-model-q37)). *Settled.* The test classes' block values were set for the old rule and may need retuning. E1 code still uses the old rule until E19.
 
 ### Feel
 
@@ -147,7 +147,7 @@ Starting values for the average character. *Leaning:* tune in E1.
 - Combat resolves on the host (Q1). Clients predict their own movement; hits, damage and deaths are host decisions. Threat and AI also run on the host.
 - Hit-pause must not desynchronise the simulation: treat it as a presentation effect, or apply it identically on all peers. To be settled in E1/E3. It applies to the attacker and its targets only, never globally, because several players fight at once. *Settled.*
 - **Parry timing under latency:** judge a parry against what the defending player saw (their block press relative to the attack's wind-up on their own screen). Friends-only play means the host can trust the client's timing, and latency won't shrink the window. *Settled.*
-- **Percentage modifiers:** sum them, apply them once, and clamp the result to a floor so stacked penalties never reach zero. *Proposed.*
+- **Percentage modifiers:** sum them, apply them once, and clamp the result to a floor so stacked penalties never reach zero. *Proposed.* Damage reduction is the exception: its layers multiply (Q37).
 - **Enemy AI (E7):** `EnemyFighter` keeps a threat table per character (`ThreatRules` holds the placeholder numbers: 8 threat per witnessed death within 12 m, 0.1 per point of damage, a 5 s hold, then a 4 s half-life). `CombatWorld` tells a fighter's living allies when one of them dies or is hit, through `on_ally_died` and `on_ally_hit`; poison ticks count as damage. In a region an enemy walks a navmesh path for its `size_class` (re-queried every 0.5 s, straight within 2.5 m), and allies closer than both radii plus 0.8 m push it aside, minus any push away from its target. `SpawnPlan` (`src/world/`) places each region's groups from its mob pool on free walkable pixels, deterministically from the region seed.
 - **Test classes are replaceable:** each class is one flattened definition (stats, weapons, armour). Combat code reads stats, weapon functions and timings through a small interface, so the real item, stat and class systems (D4, E11, E17) can replace the test data without changes to combat code.
 

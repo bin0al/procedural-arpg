@@ -92,7 +92,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Sections:** Weapons, Armor, Consumables, Crafting, Misc.
 - **Equipped gear leaves the inventory** and shows on a separate **Gear screen**, in its slot.
 - **Comparing gear:** selecting a piece of gear opens a comparison: the inventory item on the left (labelled Inventory), the equipped one on the right (labelled Equipped), and between them a pane of what equipping it would change (+10% speed, −10% damage, +10% treasure room chance). Since D1's stats are percentages of a baseline, the differences read as percentages too.
-- **Weapons: a button switches the hand** the selected weapon would go to, and the comparison swaps to that hand's equipped weapon and the changes it would bring. *Settled* (2026-12-12) for now; dual wielding and off-hand restrictions come later (D4).
+- **Weapons: a button switches the hand** the selected weapon would go to, and the comparison swaps to that hand's equipped weapon and the changes it would bring. *Settled* (2026-12-12) for now; it applies to light weapons, the only ones that can go in either hand (Q38).
 - **Other items** show an info pane: name, what it does, and flavour text.
 - **Consumables** can be assigned to the modified D-pad's four slots from here; the unmodified D-pad keeps its defaults.
 - **Safe areas only:** assigning items and equipping gear work only in towns and checkpoint rooms. The inventory still opens anywhere, to look, compare and sort, but those changes are refused outside safe areas. *Settled* (D8).
@@ -100,9 +100,9 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Dropping items** is allowed, and a dropped item can be picked up by other players (Q33).
 - **Sorting,** per section: by any single stat, gold value, damage per hit, calculated DPS (weapons) and rarity, plus any other criteria that are cheap to add. The sort menu stays tidy: every stat criterion sits in a collapsible "Stats" submenu.
 - **Several local players** share the screen as in Champions of Norrath. *Settled* (D8). The first player to open their inventory gets it on the left half of the screen and a full-height preview of their character on the right. A second player who opens theirs takes over the right half, so each has half the screen. While both halves are in use, nobody else can open theirs. The halves cover the whole screen, split or not.
-- **Gear screen:** a minimal outline of a human body, with a slot for each piece of gear around it. Selecting a slot shows its name (even when empty) with the gear info pane directly below. **Every slot is unique:** one glove slot, one ring slot, one earring slot. That keeps the screen clear, and balance never has to worry about a unique effect counted twice. *Settled* (D8). The exact slots are open (D4, D6).
+- **Gear screen:** a minimal outline of a human body, with a slot for each piece of gear around it. Selecting a slot shows its name (even when empty) with the gear info pane directly below. **Every slot is unique:** one glove slot, one ring slot, one earring slot. That keeps the screen clear, and balance never has to worry about a unique effect counted twice. *Settled* (D8). The slots are helmet, chest armour, leg armour, gloves, boots, mainhand, offhand, earrings, ring, amulet and trinket (Q38, [items-loot.md](items-loot.md#gear-slots-q38)).
 - **Open details:**
-  - Which weapon set a comparison uses (*Proposed:* the active one), and how dual wielding and off-hand restrictions work, which decides which weapons can go in which hand (D4).
+  - Which weapon set a comparison uses (*Proposed:* the active one). Which hand each weapon can go in is Q38.
   - Selling, with economy and crafting after M1.
 
 ### Pausing (Q34)

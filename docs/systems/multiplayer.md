@@ -34,7 +34,21 @@ Drop-in co-op with friends, local and online in the same session. Online-first a
 
 - Accidental imbalance from a strong friend joining a weaker host is Q3.
 - A friend's character takes home what is its own (gear, XP, stats), never the host's campaign progress (Q4).
-- Death and revive rules in co-op are part of D4.
+- **No friendly fire** (Q39): no player's damage hurts another player. Friendly fire would push some builds towards solo play. *Settled.*
+- **XP** (Q39): every living player gets each enemy's full XP, whatever the party size. *Settled.* Downed players aren't dead, so they get it too. *Proposed.*
+
+### Down, death and revive (Q39)
+
+*Settled* (D4, 2026-12-13). The same rules for the host and everyone else, and for single-player, where a death is a wipe.
+
+- **Going down:** at 0 HP a player goes down. They can't move or use skills, and their threat drops sharply. Enemies can still attack them, but most turn to nearby teammates with more threat.
+- **Death bar:** a downed player's bar drains over 20 s, twice as fast while an enemy has hit them in the past second. When it empties, they die.
+- **Reviving:** another player holds Interact beside them to fill a revive bar. While holding, the reviver can't move or attack; letting go frees them. A revive takes 10 s, and several revivers add up. While someone is reviving, the death bar stops. A revive can only start if the downed player hasn't been hit in the past second, and a hit on a reviver stops their revive (hits only: poison and other effects don't). With nobody reviving, the revive bar drains at the death bar's rate.
+- **Revived** players get up with 20% of max HP and their threat reset.
+- **Dying** costs 30% of the player's current gold and 30% of the XP gained since their last level (never a level). Dead players get no XP and no drops; drops from before they died stay. They come back to life automatically when the party reaches a safe area.
+- **Moving on:** a downed player must be revived or die before the party can travel to another region or enter a boss room (Q22). Dead players don't hold the party back. A dead host can't start travel; while the host is dead, any living player can, since reaching a safe area is the only way to revive. Dead players travel with the party, like the rest of the session. *Proposed.*
+- **Party wipe:** when every player is dead, all of them come back at the last checkpoint. Every enemy killed in that region comes back, every item on the ground disappears (items players dropped on purpose too), and opened chests stay open and empty. The wipe costs nothing beyond each player's own death loss.
+- **Open details:** where "the last checkpoint" is when the party hasn't reached one in the current region (the town it came from, or the region's entrance), since where checkpoint rooms appear is still open ([world.md](world.md#moving-through-the-world)).
 
 ## Technical
 
