@@ -393,6 +393,38 @@ func test_region_tickets_round_trip_and_reject_junk() -> void:
 	assert_null(RegionTicket.parse("forest_test"))
 
 
+func test_players_get_colours_in_join_order_and_keep_them() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	host.session.join_local_player(1, RANGER)
+	var bram: CharacterSave = CharacterSave.create("Bram", "barbarian")
+	bram.level = 3
+	client.session.join_local_character(0, bram)
+	_pump(3)
+	assert_eq(host.session.local_player(0).color_index, 0, "the host's first player first")
+	assert_eq(host.session.local_player(1).color_index, 1)
+	var on_client: PlayerFighter = client.session.local_player(0)
+	assert_eq(on_client.color_index, 2)
+	assert_eq(on_client.player_name, "Bram", "names reach every machine")
+	assert_eq(on_client.level, 3)
+	var hosts_first: Array[PlayerFighter] = client.session.players().filter(func(f: PlayerFighter) -> bool: return not client.session.is_local(f) and f.player_slot == 0)
+	assert_eq(hosts_first.size(), 1)
+	assert_eq(hosts_first[0].color_index, 0, "and colours too")
+	# Bram leaves and the host's second player too; a newcomer takes the lowest free
+	# colour, and Bram comes back to his own.
+	client.session.leave_local_player(0)
+	host.session.leave_local_player(1)
+	_pump(2)
+	client.session.join_local_character(1, CharacterSave.create("Cass", "scholar"))
+	_pump(2)
+	assert_eq(client.session.local_player(1).color_index, 1)
+	client.session.join_local_character(0, bram)
+	_pump(2)
+	assert_eq(client.session.local_player(0).color_index, 2, "a returning character keeps its colour")
+	assert_ne(PlayerColors.of(0), PlayerColors.of(1))
+	assert_eq(PlayerColors.of(8), PlayerColors.of(0), "past eight they repeat")
+
+
 # --- Entities and events ----------------------------------------------------------------
 
 func test_host_entities_appear_and_leave_on_the_client() -> void:

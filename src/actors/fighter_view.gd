@@ -50,7 +50,11 @@ var _flash_color: Color = Color.WHITE
 var _base_glow: Color = Color.BLACK
 
 
-func setup(target: Fighter, color: Color, floating: bool) -> void:
+## `color` is the body's (the class's or the enemy's); a player's ring and aim line take
+## `marker`, their player colour (Q31), when it's given.
+func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.TRANSPARENT) -> void:
+	if marker.a == 0.0:
+		marker = color
 	fighter = target
 	_floating = floating
 	_bob_phase = float(target.get_instance_id() % 628) / 100.0
@@ -87,13 +91,13 @@ func setup(target: Fighter, color: Color, floating: bool) -> void:
 	_bob_root.add_child(nose)
 
 	if target.team == Fighter.Team.PLAYERS:
-		# Players stand on a ring in their class colour, a cue enemies never use.
+		# Players stand on a ring in their player colour, a cue enemies never use.
 		_ring_radius = target.body_radius + 0.15 + RING_WIDTH
 		_ring = GroundOverlay.new()
 		_ring.use(GroundOverlay.ring(target.body_radius + 0.15, _ring_radius))
-		_ring.set_color(Color(color, 0.8))
+		_ring.set_color(Color(marker, 0.85))
 		_bob_root.add_child(_ring)
-		_add_aim_line(color)
+		_add_aim_line(marker)
 
 	_guard = GroundOverlay.new()
 	_guard.use(GroundOverlay.sector(GUARD_RADIUS, 180.0))

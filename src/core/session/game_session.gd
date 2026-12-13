@@ -121,6 +121,8 @@ var _characters: Dictionary[int, CharacterSave] = {}
 ## Host: ids of every character that has played in this session, who may rejoin
 ## anywhere (Q21).
 var _seen_characters: Dictionary[String, bool] = {}
+## Character id -> its player colour this session (Q31): a returning character keeps it.
+var _colors: Dictionary[String, int] = {}
 ## The region the session is in, or null before the first (and in the E1 arena).
 var region: RegionTicket = null
 ## Host: machines still building the region (peer ids, this one included), and ticks
@@ -486,8 +488,26 @@ func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 	var fighter: PlayerFighter = PlayerFighter.new()
 	fighter.owner_peer = peer
 	fighter.setup(def, slot)
+	fighter.player_name = parsed.character.name
+	fighter.level = parsed.character.level
+	fighter.color_index = _color_for(parsed.character.id)
 	fighter.spawn_point = player_spawn + Vector3(float(_players.size()), 0.0, 0.0)
 	world.add_fighter(fighter, fighter.spawn_point)
+
+
+## A character's player colour (Q31, as ui.md proposes): the one it had earlier this
+## session, else the first not in use, so colours go out in join order.
+func _color_for(character_id: String) -> int:
+	if _colors.has(character_id):
+		return _colors[character_id]
+	var used: Dictionary[int, bool] = {}
+	for player: PlayerFighter in _players.values():
+		used[player.color_index] = true
+	var index: int = 0
+	while used.has(index):
+		index += 1
+	_colors[character_id] = index
+	return index
 
 
 func _apply_leave(peer: int, slot: int) -> void:
@@ -766,7 +786,7 @@ func _send_spawn(peer: int, id: int) -> void:
 	if node is PlayerFighter:
 		var player: PlayerFighter = node as PlayerFighter
 		kind = Kind.PLAYER
-		info = [player.class_def.resource_path, player.owner_peer, player.player_slot]
+		info = [player.class_def.resource_path, player.owner_peer, player.player_slot, player.player_name, player.level, player.color_index]
 		player.write_state(state, player.owner_peer == peer)
 	elif node is EnemyFighter:
 		var enemy: EnemyFighter = node as EnemyFighter
@@ -930,9 +950,14 @@ func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> vo
 			var def: PlayerClassDef = _load_class(info[0])
 			if def == null:
 				return
+			if info.size() < 6 or not info[3] is String or not info[4] is int or not info[5] is int:
+				return
 			var player: PlayerFighter = PlayerFighter.new()
 			player.owner_peer = info[1]
 			player.setup(def, info[2])
+			player.player_name = (info[3] as String).left(CharacterSave.NAME_MAX)
+			player.level = info[4]
+			player.color_index = info[5]
 			node = player
 		Kind.ENEMY:
 			var enemy_def: EnemyDef = EnemyDef.load_id(info[0]) if info[0] is String and JsonCheck.is_snake_case(info[0]) else null

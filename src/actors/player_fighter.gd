@@ -24,6 +24,11 @@ var class_def: PlayerClassDef
 ## there: together they identify the player (docs/systems/multiplayer.md).
 var owner_peer: int = 1
 var player_slot: int = 0
+## Who plays it, for the HUD (Q31): the character's name and level, and the player
+## colour the host gave it (PlayerColors).
+var player_name: String = ""
+var level: int = 1
+var color_index: int = 0
 var weapon_set_index: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
 var item_uses: Array[int] = []

@@ -343,7 +343,7 @@ func _join(slot: int, class_index: int) -> void:
 func _on_fighter_added(fighter: Fighter) -> void:
 	var player: PlayerFighter = fighter as PlayerFighter
 	if player != null:
-		_add_view(player, player.class_def.color, false)
+		_add_view(player, player.class_def.color, false, PlayerColors.of(player.color_index))
 	else:
 		var enemy: EnemyFighter = fighter as EnemyFighter
 		_add_view(enemy, enemy.def.color, true)
@@ -351,10 +351,11 @@ func _on_fighter_added(fighter: Fighter) -> void:
 
 func _on_player_added(fighter: PlayerFighter, local: bool) -> void:
 	if not local:
-		_view.add_other(fighter, fighter.class_def.color)
+		_view.add_other(fighter, PlayerColors.of(fighter.color_index))
+		_hud.add_player(fighter, false)
 		return
 	_view.add_local(fighter, fighter.player_slot)
-	_hud.add_player(fighter)
+	_hud.add_player(fighter, true)
 	_update_prompt()
 
 
@@ -371,9 +372,7 @@ func _on_fighter_changed(fighter: Fighter) -> void:
 	for child: Node in player.get_children():
 		if child is FighterView:
 			child.queue_free()
-	_add_view(player, player.class_def.color, false)
-	if not _session.is_local(player):
-		_view.add_other(player, player.class_def.color)  # Its arrow takes the new colour.
+	_add_view(player, player.class_def.color, false, PlayerColors.of(player.color_index))
 
 
 func _cycle_class(slot: int) -> void:
@@ -383,10 +382,10 @@ func _cycle_class(slot: int) -> void:
 	Sfx.play("ui.toggle")
 
 
-func _add_view(fighter: Fighter, color: Color, floating: bool) -> void:
+func _add_view(fighter: Fighter, color: Color, floating: bool, marker: Color = Color.TRANSPARENT) -> void:
 	var view: FighterView = FighterView.new()
 	fighter.add_child(view)
-	view.setup(fighter, color, floating)
+	view.setup(fighter, color, floating, marker)
 
 
 func _update_prompt() -> void:
@@ -748,7 +747,7 @@ func _process(delta: float) -> void:
 		var marker: MapOverlay.Marker = MapOverlay.Marker.new()
 		marker.at = Vector2(fighter.global_position.x, fighter.global_position.z)
 		marker.facing = Vector2(fighter.facing.x, fighter.facing.z)
-		marker.color = fighter.class_def.color
+		marker.color = PlayerColors.of(fighter.color_index)
 		markers.append(marker)
 		if _session.is_local(fighter):
 			sum += marker.at

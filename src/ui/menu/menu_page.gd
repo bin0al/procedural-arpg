@@ -21,7 +21,7 @@ func _init(page_title: String = "", page_note: String = "") -> void:
 	theme = MenuTheme.get_theme()
 	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	custom_minimum_size = Vector2(520.0, 0.0)
+	custom_minimum_size = Vector2(600.0, 0.0)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	add_child(column)
@@ -121,9 +121,23 @@ func first_focus() -> Control:
 
 
 func focus() -> void:
+	_wrap_focus()
 	var target: Control = last_focus if last_focus != null and is_instance_valid(last_focus) and last_focus.is_visible_in_tree() else first_focus()
 	if target != null:
 		target.grab_focus()
+
+
+## Up from the first control goes to the last, and down from the last to the first.
+func _wrap_focus() -> void:
+	var column: Array[Control] = []
+	for child: Node in items.get_children():
+		var control: Control = child as Control
+		if control != null and control.visible and control.focus_mode == Control.FOCUS_ALL:
+			column.append(control)
+	if column.size() < 2:
+		return
+	column[0].focus_neighbor_top = column[0].get_path_to(column[-1])
+	column[-1].focus_neighbor_bottom = column[-1].get_path_to(column[0])
 
 
 func _first_focusable(node: Node) -> Control:

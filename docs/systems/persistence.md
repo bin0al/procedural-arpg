@@ -34,7 +34,9 @@ Built 2026-12-12 (`src/core/save/`, `src/platform/storage/`).
 - **SaveSession** picks and keeps one machine's saves: the campaign it hosts and its local players' characters. It writes a character on each new revision and the campaign every 30 seconds, when the game closes, and never while this machine is a guest in someone else's session. Until the menus (E16) the main scene takes `-- --campaign=NAME` (made if there's none; `--world-seed=N` for a new one) and `--character=NAME` (repeatable, for local players in join order). A campaign's owner always takes the first local player's place. Without them, nothing is saved.
 - **The save tool** (`tools/save-tool/`, plain Node, no dependencies): `node save-tool.js open <file.sav>` prints a save's JSON, `seal <file.json> <out.sav>` makes a save of it. Its tests and the game's open a fixture each sealed, so the two stay in step.
 - **Regions (E13):** `SaveSession` always keeps a campaign, in memory when nothing is saved, and makes each `RegionTicket` from it, so a region keeps its seed and modifiers when the party comes back. The explored map is kept per region and saved on travel.
-- **Not yet:** the pickers (E16), and real XP and gear (E17, E11).
+- **Pickers (E16):** the main menu lists and makes campaigns and characters, and local players joining in game pick or make characters ([ui.md](ui.md#menus-e16)). A menu launch hands SaveSession its campaign (`use_campaign`) and first character (`claim`); `--campaign=` and `--character=` still work.
+- **Settings** aren't saves: `GameSettings` writes `user://settings/settings.json` as plain JSON.
+- **Not yet:** deleting saves from the menus, and real XP and gear (E17, E11).
 
 ## Open questions
 

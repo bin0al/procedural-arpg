@@ -19,6 +19,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Each player gets a colour of their own, not their class's.** It is their identity everywhere: the marker circle under their character, the aim line, the frame of their HUD's class icon, their edge arrow and their map dot. *Settled* (D8).
 - **Colours are as far apart as possible without changing earlier ones:** OKHSL hues in the order 0°, 180°, 270°, 90°, 45°, 225°, 135°, 315°, so each new player halves the largest gap left. *Leaning* (proposed in D8). Lightness and saturation are to choose so all eight read well on the ground and the HUD.
 - **Open details:** who gets which colour (*Proposed:* the session assigns them in join order, host's first player first, and a player who reconnects keeps theirs), and what a ninth player gets, if sessions can hold more than eight (no session size is set yet).
+- **Built as proposed** (E16): `PlayerColors` (`src/ui/`) gives the hues above at OKHSL saturation 0.85, lightness 0.68 (placeholders). The host hands out the lowest colour not in use when a character joins, which is join order while nobody leaves, and a character that comes back this session gets its own again. Past eight the colours repeat. Every machine gets each player's colour, name and level with the player. The ring under a character, its aim line, edge arrow, map dot and HUD frame use it; the body keeps its class colour.
 
 ### HUD (Q31)
 
@@ -41,7 +42,8 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **The active weapon set** shows on the character model as the sets swap, which may be hard to read. *Proposed:* the active set's primary and secondary function icons sit beside the two + shapes.
 - **Open details:**
   - **Buffs and debuffs:** their number varies, so showing them on the HUD would make it shift. Travis may limit how they stack and show them as identifiable effects on the character model instead. To decide with testing.
-  - MP costs, the aim lock and low-HP warnings aren't placed yet. The prototype (`PlayerHudPanel`) shows weapon set, buffs, and HP/MP numbers as text.
+  - MP costs, the aim lock and low-HP warnings aren't placed yet.
+- **Built** (E16, 2026-12-12): `CombatHud` and `PlayerHudPanel` (`src/ui/`) lay panels out as above: this machine's down from the top-left, other machines' up from the bottom-left without their + shapes (no move to the right side yet). The class icon is a placeholder (the class's initial in white) in a ring of the player's colour, with the level; HP, MP and XP bars are fixed-length, over black (XP stays empty until E17). `PlusPad` draws the + shapes: items on the D-pad, skills 1–2 on X and Y with Use and Map on A and B, or items 5–8 and skills 3–6 with the modifier, which tints both. Icons are initials until there's art; a skill's goes grey when it can't be used, with a sweep for its cooldown, and items show their counts. A dim line under the panel keeps the prototype's text: weapon set, being down, aim lock and buffs. The active set's function icons aren't shown yet. A small dev line (region, build, network) sits at the bottom right.
 
 ### Map
 
@@ -50,7 +52,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Only walkable ground, in flat translucent white:** no walls, fill or void, and no tile colours; the map is a high-level navigation guide and colour distracts. Neither map has a frame. *Settled.*
 - **Split screen: a minimap per pane,** each centred on that pane's players. While the screen is split, the map button only toggles the minimap on and off: there isn't room for the full map. *Settled* (Travis, 2026-12-12); may change after playtests. *Proposed:* a player who had the full map open when the screen splits drops to the minimap.
 - **The full map sits on the player:** it is laid over the screen so the player's marker lies on the player's character, at a scale that fits the region on screen. *Settled* (after Champions of Norrath).
-- **Prototype** (`MapOverlay`, `src/ui/`): the minimap is an unframed square area in the top-right corner, about 144 m across, centred on this machine's players. The full map is scaled to fit the region's active chunks and placed so the local players' markers sit on them on screen (on their average, with several). Both draw walkable ground white at 30% opacity, from the tile codes in a shader (`MapImage`), so nothing loops over pixels. Players are dots in their class colour with a facing tick (their player colour once Q31 is built).
+- **Prototype** (`MapOverlay`, `src/ui/`): the minimap is an unframed square area in the top-right corner, about 144 m across, centred on this machine's players. The full map is scaled to fit the region's active chunks and placed so the local players' markers sit on them on screen (on their average, with several). Both draw walkable ground white at 30% opacity, from the tile codes in a shader (`MapImage`), so nothing loops over pixels. Players are dots in their player colour with a facing tick.
   - `ExploredMap` (`src/world/`) reveals 4 m cells within 18 m of every player each machine sees, so co-op needs no network traffic for it. It isn't saved yet; it belongs in the world save's deltas once there is one.
   - Split screen still has one map for the whole screen; a minimap per pane is still to build.
   - Dev tools on the full map: the aim stick or the mouse moves a cursor, A (E, or a click) teleports that player to the nearest walkable pixel (host only), and Y (2) toggles showing the whole map, explored or not. While the full map is open, those buttons and aiming act on the map, not in combat. `-- --map=off|mini|full` picks the starting mode.
@@ -106,7 +108,20 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 ### Pausing (Q34)
 
 - **Single-player and local co-op pause; online sessions don't.** *Settled* (D8). On one shared screen, everyone sees that the game is paused and knows when it will resume; across machines that awareness is missing. This covers the menus that pause (the pause menu, the inventory).
-- *Proposed:* "online" means another machine is connected, so a host who has opened to multiplayer but has nobody connected still pauses.
+- *Proposed:* "online" means another machine is connected, so a host who has opened to multiplayer but has nobody connected still pauses. Built that way (E16): a machine that connects while the game is paused unpauses it.
+
+### Menus (E16)
+
+Built 2026-12-12, on Q21's flows. Placeholder look (`MenuTheme`): dark panels, and a bright frame on the focused control.
+
+- **Main** (`src/main.tscn`, the main scene) shows the main menu and starts the game with a `GameLaunch`; leaving the game comes back to it. Dev flags that start the game (`GameLaunch.GAME_FLAGS`: `--play`, `--demo`, `--campaign=`, `--host`, `--join=`, `--region=` and so on) skip the menu.
+- **Main menu** (`MainMenu`): Single-player lists the saved campaigns (name, owner, region) and "New campaign": choose or make the character who starts it, then name it. Multiplayer → Host is the same with the game opened to friends at once; Join picks a character, then the host's code. Settings. Quit (not on the web). The web build greys out Multiplayer: ENet isn't available in browsers. The device that makes the last choice plays first. Character and campaign names are unique (case ignored). A character can start several campaigns, since Q4 leaves that open. Saves can't be deleted from the menus yet.
+- **Typing** (`TextEntry`): an on-screen keyboard page for names and codes. Codes take only Crockford letters and show in groups of four. The keyboard types too (Backspace, Enter for Done, Ctrl+V pastes), but in game only when the menu is the keyboard player's.
+- **Pause menu** (Select, Esc): Resume; Open to multiplayer (host, desktop only; greyed out outside safe areas), then the join code with a copy button; Settings; dev tools (change class, respawn enemies); and leaving. The host's player (the first local player on the host's machine) gets Leave Game and End Session, with a confirmation; it saves and goes back to the main menu. Everyone else gets Leave Game ("Name"). A guest machine whose last player leaves goes back to the main menu (the proposed rule in Session flows), and so does a guest from the menu whose join fails or whose host leaves, with the reason.
+- **Joining on one machine** (Q21): in a game from the main menu, Start (Enter) on an unclaimed device opens a picker of saved characters not in the session, or "New character"; the player joins once they've chosen. From dev flags, players still join at once as stand-ins.
+- **One menu at a time, owned by one device** (`GameMenus`, `LocalInputRouter.menu_device`): other devices can't move its focus or join meanwhile, but their players' input is still tracked. The owner's character stands still while the menu is open, and presses made in a menu don't act after it closes. Several players in menus at once (Q32's halves) comes with the inventory.
+- **Settings** (`GameSettings`, the `Settings` autoload): volume (Master, Effects, Menus buses) and full screen, applied at once and written as plain JSON to `user://settings/settings.json` when the page is left. Bad values fall back to defaults. The web build doesn't go full screen at start, since browsers need a click.
+- **Focus:** every page starts on its first enabled control, comes back to where it was, wraps from the bottom to the top, and refocuses on any direction if focus was lost (a mouse click elsewhere).
 
 ## Technical
 

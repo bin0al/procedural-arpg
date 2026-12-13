@@ -152,7 +152,7 @@ func _input(event: InputEvent) -> void:
 		var allowed: String = CODE_KEYS if kind == Kind.CODE else NAME_KEYS + NAME_KEYS.to_upper() + " "
 		if not allowed.contains(character.to_upper() if kind == Kind.CODE else character):
 			return
-		_type(character)
+		_type(character.to_upper() if kind == Kind.NAME and _upper else character)
 	else:
 		return
 	get_viewport().set_input_as_handled()

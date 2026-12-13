@@ -91,7 +91,7 @@ Still to do in E4:
 
 - **Joining only in safe areas** (Q21, built with E13): the host refuses a character that hasn't been in this session while its first local player isn't in a town or checkpoint room, with a message on both machines (the joiner gets the reason, the host learns who tried). It checks each character as it joins rather than the connection, so a machine with a returning character still gets in; a machine left with nobody in the game drops back to single-player. The same rule holds for the host's own local players.
 - **Reconnecting** (Q21): a friend who drops, or a local player who left, can rejoin anywhere, but only as a character already in the game this session: outside a safe area the host refuses any other, so rejoining can't swap characters mid-dungeon. The host remembers every character id that has played in the session (E12's stable ids), and those rejoin anywhere. Not yet: holding a dropped player's place (their slot, position and health) for their return; a returning character starts at the party's spawn point.
-- **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. These are E16, on top of SessionNetwork and E12's saves (`SaveStore` lists campaigns and characters).
+- **Session menus** (Q21): campaign and character pickers, "open to multiplayer", code entry, leave. Built with E16 ([ui.md](ui.md#menus-e16)); `--host` and `--join=CODE` still work from the command line.
 - **Browser players in desktop-hosted sessions:** `MixedHostTransport` with WebRTC, once desktop builds ship webrtc-native (Q11's open detail: LFS or a CI fetch).
 - **Friends who can't connect directly** (no UPnP, strict NAT): the serverless fallback mentioned under the E2 findings.
 
