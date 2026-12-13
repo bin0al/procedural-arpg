@@ -459,6 +459,10 @@ func _on_hit_landed(result: HitResult) -> void:
 		color = Color(0.5, 1.0, 0.4)
 	elif result.target.team == Fighter.Team.PLAYERS:
 		color = Color(1.0, 0.45, 0.4)
+	elif result.crit_tier > 0:
+		color = Color(1.0, 0.85, 0.3)
+	if result.crit_tier > 0 and not result.parried:
+		text += "!".repeat(result.crit_tier)
 	number.setup(text, color)
 	add_child(number)
 	# Spread numbers that land together; presentation only, so no seeded stream needed.

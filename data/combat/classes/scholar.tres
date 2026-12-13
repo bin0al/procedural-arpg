@@ -29,6 +29,8 @@ effect = SubResource("Resource_vnl4n")
 [sub_resource type="Resource" id="Resource_2uj8p"]
 script = ExtResource("5_2qcnf")
 damage = 55.0
+tags = Array[StringName]([&"magic"])
+base_crit_rate = 0.0
 speed = 16.0
 max_range = 18.0
 radius = 0.2
@@ -48,6 +50,8 @@ effect = SubResource("Resource_2uj8p")
 [sub_resource type="Resource" id="Resource_4jnmn"]
 script = ExtResource("5_2qcnf")
 damage = 220.0
+tags = Array[StringName]([&"magic"])
+base_crit_rate = 0.0
 speed = 12.0
 max_range = 16.0
 radius = 0.35

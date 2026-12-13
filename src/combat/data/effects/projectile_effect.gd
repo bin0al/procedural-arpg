@@ -12,6 +12,11 @@ extends ActionEffect
 @export_range(0.0, 10.0, 0.1, "suffix:m") var explode_radius: float = 0.0
 ## Freeze on the target only; shooters never pause.
 @export_range(0.0, 1.0, 0.01, "suffix:s") var target_hit_stop: float = 0.05
+## Damage tags (DamageTag): ranged for arrows and bolts, magic for spells.
+@export var tags: Array[StringName] = [DamageTag.RANGED]
+## The weapon's or skill's base crit rate, before the user's crit rate (Q37). A skill
+## without a weapon has 0 unless it says otherwise.
+@export_range(0.0, 1.0, 0.01) var base_crit_rate: float = 0.05
 ## Needs a loaded weapon and empties it (crossbows).
 @export var uses_load: bool = false
 @export var color: Color = Color(1.0, 0.85, 0.4)

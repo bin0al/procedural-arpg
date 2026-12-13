@@ -28,6 +28,7 @@ var fighters: Array[Fighter] = []
 var projectiles: Array[Projectile] = []
 ## Held hits: [due time, landed time, attacker, target, Hit] (see deliver_hit).
 var _held_hits: Array[Array] = []
+var _crit_rng: RandomNumberGenerator = null
 
 
 ## The floor's height under (x, z).
@@ -88,6 +89,14 @@ func step(dt: float) -> void:
 ## A random stream for one concern, derived from world_seed.
 func rng_for(stream_name: String) -> RandomNumberGenerator:
 	return Seeds.make_rng(Seeds.derive_named(world_seed, stream_name))
+
+
+## A uniform roll in 0..1 for a crit. Only the host rolls, in the fixed order fighters
+## step, so a run replays.
+func crit_roll() -> float:
+	if _crit_rng == null:
+		_crit_rng = rng_for("combat.crits")
+	return _crit_rng.randf()
 
 
 func players() -> Array[PlayerFighter]:
@@ -206,8 +215,9 @@ func deliver_periodic_damage(source: Fighter, target: Fighter, amount: float) ->
 			source.on_kill(target)
 
 
-## Hits every opponent of `team` within `radius` of `center`. Returns how many it hit.
-func explode(attacker: Fighter, team: Fighter.Team, center: Vector3, radius: float, damage: float, stop: float) -> int:
+## Hits every opponent of `team` within `radius` of `center` with a copy of `hit`.
+## Returns how many it hit.
+func explode(attacker: Fighter, team: Fighter.Team, center: Vector3, radius: float, hit: Hit) -> int:
 	exploded.emit(center, radius)
 	var landed: int = 0
 	for target: Fighter in living(opposing(team)):
@@ -216,7 +226,7 @@ func explode(attacker: Fighter, team: Fighter.Team, center: Vector3, radius: flo
 		if offset.length() > radius + target.body_radius:
 			continue
 		var source: Fighter = attacker if is_instance_valid(attacker) else null
-		if deliver_hit(source, target, Hit.new(source, damage, center, stop)) != null:
+		if deliver_hit(source, target, hit.copy_from(center, source)) != null:
 			landed += 1
 	return landed
 

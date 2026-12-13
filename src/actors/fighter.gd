@@ -80,6 +80,9 @@ var guard_started_at: float = 0.0
 var hit_stop_left: float = 0.0
 var invulnerable: bool = false
 var buffs: Array[Buff] = []
+## Stat bonuses from attributes and the class (Q37), without buffs: current_stats()
+## adds those. Enemies have none.
+var stats: StatSheet = StatSheet.new()
 
 ## Wanted movement, length 0..1, and wanted facing (zero keeps the current one).
 var _desired_move: Vector3 = Vector3.ZERO
@@ -257,11 +260,25 @@ func defense() -> float:
 	return clampf(value, 0.0, 1.0)
 
 
-func attack_multiplier() -> float:
-	var value: float = 1.0
+## The stat sheet with active buffs added.
+func current_stats() -> StatSheet:
+	var sheet: StatSheet = stats.copy()
 	for buff: Buff in buffs:
-		value += buff.attack_bonus
-	return maxf(value, 0.0)
+		sheet.add(Stat.DAMAGE, buff.attack_bonus)
+	return sheet
+
+
+## A hit this fighter deals: `base_damage` scaled by its bonuses for `tags`, and a crit
+## rolled from `base_crit_rate` (Q37). Each crit tier applies the crit damage again.
+func make_hit(base_damage: float, tags: Array[StringName], base_crit_rate: float, source: Vector3, stop: float) -> Hit:
+	var sheet: StatSheet = current_stats()
+	var hit: Hit = Hit.new(self, base_damage * sheet.damage_multiplier(tags), source, stop)
+	hit.tags = tags
+	var chance: float = sheet.crit_chance(base_crit_rate)
+	if chance > 0.0 and world != null:
+		hit.crit_tier = DamageRules.crit_tier(chance, world.crit_roll())
+		hit.damage *= DamageRules.crit_multiplier(hit.crit_tier, sheet.crit_damage())
+	return hit
 
 
 ## Enemies target by threat; only player characters have any.
@@ -296,6 +313,7 @@ func receive_hit(hit: Hit, landed_at: float = -1.0) -> HitResult:
 		return null
 	var result: HitResult = HitResult.new()
 	result.target = self
+	result.crit_tier = hit.crit_tier
 	var at: float = landed_at if landed_at >= 0.0 else world.time
 	var candidate: GuardSpec = null
 	var since: float = 0.0

@@ -12,8 +12,8 @@ var net_id: int = 0
 var attacker: Fighter
 var team: Fighter.Team
 var effect: ProjectileEffect
-## Damage with the attacker's attack bonus at the moment of firing.
-var damage: float = 0.0
+## The hit it carries: damage with the attacker's bonuses and crit at the moment of firing.
+var hit: Hit = null
 var velocity: Vector3 = Vector3.ZERO
 var homing: Fighter = null
 var travelled: float = 0.0
@@ -24,7 +24,7 @@ func setup(combat_world: CombatWorld, user: Fighter, spec: ProjectileEffect, dir
 	attacker = user
 	team = user.team
 	effect = spec
-	damage = spec.damage * user.attack_multiplier()
+	hit = user.make_hit(spec.damage, spec.tags, spec.base_crit_rate, Vector3.ZERO, spec.target_hit_stop)
 	var flat: Vector3 = Vector3(direction.x, 0.0, direction.z).normalized()
 	velocity = flat * spec.speed
 	homing = homing_target
@@ -91,15 +91,15 @@ func _impact(target: Fighter) -> void:
 		_explode()
 		return
 	var source: Fighter = attacker if is_instance_valid(attacker) else null
-	var hit: Hit = Hit.new(source, damage, position - velocity.normalized(), effect.target_hit_stop)
+	var landing: Hit = hit.copy_from(position - velocity.normalized(), source)
 	if source != null:
-		hit.add_poison(source.consume_poison_charge())
-	world.deliver_hit(source, target, hit)
+		landing.add_poison(source.consume_poison_charge())
+	world.deliver_hit(source, target, landing)
 
 
 func _explode() -> void:
 	var source: Fighter = attacker if is_instance_valid(attacker) else null
-	world.explode(source, team, position, effect.explode_radius, damage, effect.target_hit_stop)
+	world.explode(source, team, position, effect.explode_radius, hit)
 
 
 static func _flat_distance_to_segment(point: Vector3, from: Vector3, to: Vector3) -> float:

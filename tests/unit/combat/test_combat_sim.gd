@@ -299,8 +299,75 @@ func test_righteous_oath_raises_defense_and_attack() -> void:
 	_command(knight, CombatInput.skill_command(1))
 	_hold(knight, 1.0, _nothing)
 	assert_almost_eq(knight.defense(), 0.4, 0.0001)
-	assert_almost_eq(knight.attack_multiplier(), 1.2, 0.0001)
+	# +20% damage on top of Might's +9% melee damage (3 points).
+	assert_almost_eq(knight.current_stats().damage_multiplier([DamageTag.MELEE]), 1.29, 0.0001)
 	assert_almost_eq(knight.mp, 60.0, 0.0001)
+
+
+# --- Stats (Q37) ------------------------------------------------------------------------
+
+func test_attributes_raise_damage_with_the_hits_tags() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	# The Knight starts with Might 3 and Finesse 2: +9% melee, +6% ranged.
+	var sword: Hit = knight.make_hit(100.0, [DamageTag.MELEE], 0.0, Vector3.ZERO, 0.0)
+	var bolt: Hit = knight.make_hit(100.0, [DamageTag.RANGED], 0.0, Vector3.ZERO, 0.0)
+	var spell: Hit = knight.make_hit(100.0, [DamageTag.MAGIC], 0.0, Vector3.ZERO, 0.0)
+	assert_almost_eq(sword.damage, 109.0, 0.001)
+	assert_almost_eq(bolt.damage, 106.0, 0.001)
+	assert_almost_eq(spell.damage, 100.0, 0.001)
+
+
+func test_a_crit_adds_half_the_hit() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.stats = StatSheet.new()
+	knight.stats.add(Stat.CRIT_RATE, 19.0)  # 5% base x 20 = 100%
+	var dummy: EnemyFighter = _dummy(Vector3(0.0, 0.0, -1.5))
+	_hold(knight, 0.5, _primary)
+	assert_eq(results.size(), 1)
+	assert_eq(results[0].crit_tier, 1)
+	assert_almost_eq(results[0].damage, 150.0, 0.001)
+	assert_almost_eq(dummy.hp, dummy.max_hp - 150.0, 0.001)
+
+
+func test_crit_rate_past_100_percent_supercrits() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.stats = StatSheet.new()
+	knight.stats.add(Stat.CRIT_RATE, 29.0)  # 150%: always a crit, half the time a supercrit
+	var tiers: Dictionary[int, int] = {}
+	for i: int in 200:
+		var hit: Hit = knight.make_hit(100.0, [DamageTag.MELEE], 0.05, Vector3.ZERO, 0.0)
+		tiers[hit.crit_tier] = tiers.get(hit.crit_tier, 0) + 1
+		assert_almost_eq(hit.damage, 100.0 * pow(1.5, hit.crit_tier), 0.001)
+	assert_eq(tiers.keys().size(), 2, "only crits and supercrits")
+	assert_between(tiers.get(2, 0), 70, 130, "about half supercrit")
+
+
+func test_crits_replay_from_the_world_seed() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.stats.add(Stat.CRIT_RATE, 9.0)  # 50%
+	var first: Array[int] = []
+	for i: int in 20:
+		first.append(knight.make_hit(100.0, [DamageTag.MELEE], 0.05, Vector3.ZERO, 0.0).crit_tier)
+	var again: CombatWorld = CombatWorld.new()
+	again.world_seed = world.world_seed
+	add_child_autofree(again)
+	var copy: PlayerFighter = PlayerFighter.new()
+	copy.setup(KNIGHT, 0)
+	again.add_fighter(copy, Vector3.ZERO)
+	copy.stats.add(Stat.CRIT_RATE, 9.0)
+	var second: Array[int] = []
+	for i: int in 20:
+		second.append(copy.make_hit(100.0, [DamageTag.MELEE], 0.05, Vector3.ZERO, 0.0).crit_tier)
+	assert_eq(second, first)
+	assert_true(first.has(0) and first.has(1))
+
+
+func test_spells_are_magic_and_never_crit() -> void:
+	# Magic Missile and Fireball are skills without a weapon: no base crit rate (Q37).
+	for skill: ActionSpec in SCHOLAR.skills:
+		var spell: ProjectileEffect = skill.effect as ProjectileEffect
+		assert_eq(spell.tags, [DamageTag.MAGIC] as Array[StringName], skill.display_name)
+		assert_eq(spell.base_crit_rate, 0.0, skill.display_name)
 
 
 func test_escape_plan_leaps_back_untouchable() -> void:

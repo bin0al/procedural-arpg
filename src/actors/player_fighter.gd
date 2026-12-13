@@ -75,6 +75,7 @@ func setup(def: PlayerClassDef, slot: int) -> void:
 func apply_class(def: PlayerClassDef) -> void:
 	class_def = def
 	display_name = def.display_name
+	stats = StatTable.shared().sheet_for(StatTable.shared().spread_for(CharacterSave.class_id_of(def.resource_path)))
 	max_hp = def.max_hp
 	max_mp = def.max_mp
 	base_defense = def.defense

@@ -191,6 +191,7 @@ static func _read_melee(data: Variant, fail: Callable) -> MeleeEffect:
 	for key: String in JsonCheck.unknown_keys(entry, MELEE_FIELDS):
 		fail.call("attack.melee: unknown field \"%s\"" % key)
 	var melee: MeleeEffect = MeleeEffect.new()
+	melee.base_crit_rate = 0.0  # Enemies don't crit.
 	melee.damage = _number(entry, "damage", 0.0, 1e6, melee.damage, "attack.melee: ", fail)
 	melee.reach = _number(entry, "reach", 0.1, 10.0, melee.reach, "attack.melee: ", fail)
 	melee.arc_degrees = _number(entry, "arc", 1.0, 360.0, melee.arc_degrees, "attack.melee: ", fail)
@@ -205,6 +206,7 @@ static func _read_projectile(data: Variant, fail: Callable) -> ProjectileEffect:
 	for key: String in JsonCheck.unknown_keys(entry, PROJECTILE_FIELDS):
 		fail.call("attack.projectile: unknown field \"%s\"" % key)
 	var projectile: ProjectileEffect = ProjectileEffect.new()
+	projectile.base_crit_rate = 0.0
 	projectile.damage = _number(entry, "damage", 0.0, 1e6, projectile.damage, "attack.projectile: ", fail)
 	projectile.speed = _number(entry, "speed", 1.0, 100.0, projectile.speed, "attack.projectile: ", fail)
 	projectile.max_range = _number(entry, "max_range", 1.0, 100.0, projectile.max_range, "attack.projectile: ", fail)

@@ -899,7 +899,7 @@ func _on_world_hit(result: HitResult) -> void:
 	if _ready_peers.is_empty() or result.target.net_id == 0:
 		return
 	var flags: int = (1 if result.blocked else 0) | (2 if result.parried else 0) \
-			| (4 if result.killed else 0) | (8 if result.periodic else 0)
+			| (4 if result.killed else 0) | (8 if result.periodic else 0) | (mini(result.crit_tier, 3) << 4)
 	for peer: int in _ready_peers:
 		_hit.rpc_id(peer, result.target.net_id, result.damage, flags)
 
@@ -1121,6 +1121,7 @@ func _hit(target_id: int, damage: float, flags: int) -> void:
 	result.parried = (flags & 2) != 0
 	result.killed = (flags & 4) != 0
 	result.periodic = (flags & 8) != 0
+	result.crit_tier = (flags >> 4) & 3
 	hit_landed.emit(result)
 
 
