@@ -88,7 +88,9 @@ static func open(bytes: PackedByteArray) -> Result:
 	if _sha256(packed) != checksum:
 		result.error = "save file is damaged (checksum)"
 		return result
-	var json: PackedByteArray = packed.decompress(json_size, FileAccess.COMPRESSION_DEFLATE)
+	# The sizes aren't under the checksum: inflating into a buffer of the stated size
+	# would log an engine error when an edited size is too small.
+	var json: PackedByteArray = packed.decompress_dynamic(MAX_JSON_SIZE, FileAccess.COMPRESSION_DEFLATE)
 	if json.size() != json_size:
 		result.error = "save file is damaged (size)"
 		return result
