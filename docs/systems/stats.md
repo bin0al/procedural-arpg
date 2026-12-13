@@ -61,8 +61,20 @@ Simple, so players can think builds through.
 ## Technical
 
 - Damage reduction is computed on the host, like all combat (Q1).
-- E1 still uses the D1 rules: `DamageRules.reduction` takes the higher of defense and guard, and `BuffEffect.defense_bonus` adds to defense as points. E19 replaces both with layers.
 - Stats are character data, saved with the character and portable between worlds.
+
+### Stats and damage (E19)
+
+Done (2026-12-13). Code in `src/combat/stats/`, tests in `tests/unit/combat/test_stats.gd` and `test_combat_sim.gd`.
+
+- **Data:** `data/stats.json` (Q19) holds what a point of each attribute gives each stat (major and minor), caps on what attributes alone can give a stat (skill wind-up: 60%), and each class's starting spread. `StatTable` loads and validates it.
+- **`StatSheet`** sums bonuses per stat from every source and applies them once (`multiplier()`, floored at 0.1 so penalties never reach zero). Its helpers combine stats where they meet: damage for a hit's tags (the generic `damage` bonus plus each tag's own stat, summed), attack speed (plus melee attack speed for melee), crit chance as a share of a base rate, crit damage (0.5 plus bonuses, added as points), and the wind-up factor. A fighter's `stats` holds its attribute and class bonuses; `current_stats()` adds active buffs. `PlayerFighter.apply_stats()` sets the sheet and what follows from it (max HP, max MP, move speed); E17's attribute points and E11's gear go through it.
+- **Hits** carry damage tags (`DamageTag`: melee, ranged, magic) and a crit tier. `Fighter.make_hit()` scales the base damage and rolls the crit from the effect's `base_crit_rate` on the world's `combat.crits` stream, so a run replays from its seed. Only the host rolls; the tier replicates with the hit and damage numbers show it ("!" per tier). Projectiles carry the hit they were fired with. Test-class weapons have a 5% base crit rate as a placeholder until E11 sets one per weapon class; the Scholar's spells are skills without a weapon, so 0%; enemies don't crit.
+- **Reduction:** `DamageRules.reduce()` multiplies `ReductionLayer`s, each with optional tag modifiers. A player's layers are its armour (the class's `defense` as one layer until gear gives each piece its own), each defensive buff (`BuffEffect.damage_reduction`), the current action's `defense_change` (negative takes more damage) and a block or parry. An enemy has one layer: `resistance` with `tag_resistances` in its JSON.
+- **Timing stats:** weapon actions run at attack speed and skills' wind-ups at the wind-up factor, through rates on `ActionTimeline`. Hit-stop never speeds up. The timeline counts `elapsed` in the action's own seconds, so clients show progress from the replicated phase and time without knowing the rates. Cooldown rate speeds cooldowns, parry window scales each guard's window, projectile speed each projectile.
+- **Resources:** MP regen scales the class's own MP sources (per hit, per kill, blocks, parries, regen below half MP); consumable effectiveness scales potions (a `RestoreEffect` used without an action); buff strength scales the buffs a character casts.
+- Jewelry strength and drop rarity are on the sheet but wait for E11.
+- **Tuning note:** starting spreads are real bonuses, so a new character is no longer exactly D1's baseline (combat.md, Feel). A new Knight swings about 8% faster and moves 2% faster than the D1 timings; tests that pin D1's numbers use a character with no bonuses. Whether the baseline should be the class with its spread or with none is a tuning question for play.
 
 ## Open questions
 

@@ -58,7 +58,7 @@ After Champions of Norrath. When a player opens the character, inventory and ski
 
 ### Placeholder numbers
 
-Starting values, to tune in play. E17 puts them in `data/progression.json` so they change without code, and from then on the data file is the authority.
+Starting values, to tune in play. They live in data files so they change without code, and from then on the data files are the authority: the attribute point values and class starting spreads are in `data/stats.json` (E19), and E17 puts the rest in `data/progression.json`.
 
 - **XP to go from level L to L+1:** `100 × L²` (100 at level 1, 10,000 at 10, 1,000,000 at 100).
 - **An enemy's base XP at level L:** `10 × L^1.5` (10 at level 1, 316 at 10, 10,000 at 100). Kills per level at level-appropriate content grow as `10 × √L`: about 10 at level 1, 32 at 10, 100 at 100. Bosses multiply it; the multiplier is set per enemy.

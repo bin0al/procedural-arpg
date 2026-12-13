@@ -79,7 +79,7 @@ The default mapping, in Xbox layout. *Settled* as the default. Players will be a
 - **No limit on blocking:** no guard meter or other cost. *Settled.*
 - **While blocking,** the character can't attack or use skills, and moves at the same penalty as while attacking. *Settled* for the medium shield. Blocking is likely to keep this default. Greatshields may root the character in exchange for more reduction, and medium shields may get a slightly larger penalty so light shields have an edge. *Proposed.*
 - **Block arc:** a block covers only damage arriving from the half the character faces (180°). *Settled.* E1 treats projectiles like any other hit, so a block stops them from the front. *Proposed.*
-- **Block and defense multiply** (Q37, replacing D1's "the higher applies"): a block is one more damage reduction layer. With 40% from armour and a 50% block, a blocked hit is reduced by 70% ([stats.md](stats.md#damage-model-q37)). *Settled.* The test classes' block values were set for the old rule and may need retuning. E1 code still uses the old rule until E19.
+- **Block and defense multiply** (Q37, replacing D1's "the higher applies"): a block is one more damage reduction layer. With 40% from armour and a 50% block, a blocked hit is reduced by 70% ([stats.md](stats.md#damage-model-q37)). *Settled.* The test classes' block values were set for the old rule and may need retuning: the Knight's 80% block on 30% armour now takes 86% off. E19 implements it.
 
 ### Feel
 
