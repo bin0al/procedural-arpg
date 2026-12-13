@@ -1,11 +1,11 @@
 # Progression
 
-Character progression: XP, levels and skill trees. D5 (done 2026-12-13) settled XP and levels (Q40). Skill trees come after M1.
+Character progression: XP, levels and skill trees. D5 (done 2026-12-13) settled XP and levels (Q40), and E17 (done 2026-12-13) built them. Skill trees come after M1.
 
 ## Dependencies
 
 - Needs: D5 (done), D4 (stats model, done: attributes in [stats.md](stats.md), XP in co-op and the death penalty in [multiplayer.md](multiplayer.md#down-death-and-revive-q39)).
-- Unlocks: E17 (XP and levels); skill trees branch after M1.
+- Unlocks: E17 (XP and levels, done); skill trees branch after M1.
 
 ## Design
 
@@ -37,6 +37,7 @@ Every number here is a placeholder to tune in play (Q40). Until the curve is loc
 
 - **Attributes** have no caps, for now; this may change after testing. *Settled* (for now).
 - **Max HP grows with level** (Q37); attributes add a little. *Settled.*
+- **A level-up refills HP and MP.** *Settled for now* (Travis, 2026-12-13): it could be gamed by timing a level-up for a boss fight, which seems unlikely once levels take long; `refill_on_level_up` in the data turns it off.
 - **Max MP doesn't grow with level.** Skill upgrades don't cost more MP, which would punish upgrading a favourite skill, so MP grows only through attributes and gear. Level requirements on skill upgrades keep players from pouring everything into one skill too early. *Leaning.*
 - **Enemy level is the region's level** (world.md's challenge level). *Settled* (for now). Later, endgame content that revisits earlier regions with other scaling, or modifiers, may derive enemy levels from the region's.
 
@@ -58,11 +59,11 @@ After Champions of Norrath. When a player opens the character, inventory and ski
 
 ### Placeholder numbers
 
-Starting values, to tune in play. They live in data files so they change without code, and from then on the data files are the authority: the attribute point values and class starting spreads are in `data/stats.json` (E19), and E17 puts the rest in `data/progression.json`.
+Starting values, to tune in play. They live in data files so they change without code, and from then on the data files are the authority: the attribute point values and class starting spreads are in `data/stats.json` (E19), and the rest in `data/progression.json` (E17).
 
 - **XP to go from level L to L+1:** `100 × L²` (100 at level 1, 10,000 at 10, 1,000,000 at 100).
 - **An enemy's base XP at level L:** `10 × L^1.5` (10 at level 1, 316 at 10, 10,000 at 100). Kills per level at level-appropriate content grow as `10 × √L`: about 10 at level 1, 32 at 10, 100 at 100. Bosses multiply it; the multiplier is set per enemy.
-- **Global XP multiplier:** 2 for early builds, which halves the kills per level.
+- **Global XP multiplier:** 2 for early builds, which halves the kills per level. It applies to every award, quests included.
 - **Level-difference multiplier** by `enemy level − player level`:
 
 | Difference | −2 or more | −3 | −4 | −5 | −6 | −7 | −8 or less |
@@ -82,7 +83,8 @@ Starting values, to tune in play. They live in data files so they change without
 | Ranger | 1 | 2 | 2 | 4 | 0 | 1 | 0 |
 | Scholar | 0 | 0 | 1 | 0 | 3 | 2 | 4 |
 
-- **Enemy stats per level:** not set by D5. Until it's settled, an enemy's HP and damage grow like player HP, by 10% of its base per level. *Proposed.*
+- **Enemy stats per level:** not set by D5. Until it's settled, an enemy's HP and damage grow like player HP, by 10% of its base per level. *Proposed;* built so (E17), as `enemy_growth_per_level`.
+- **Region levels:** villages 1, the forest test region 2.
 
 ## Technical
 
@@ -91,6 +93,19 @@ Starting values, to tune in play. They live in data files so they change without
 - **The character save records how points were spent:** the points put into each attribute, apart from the class's starting spread and from gear, so a respec can be added later. Unspent points follow from the level and what was spent. Skill points will be recorded per skill the same way.
 - XP and levels are whole numbers. The curve is polynomial, not exponential, so with no level cap the totals stay far inside 64-bit integers.
 - Until the curve is locked, a save from an older tuning may be refused or reset rather than upgraded (Q35's upgrade steps are for released formats).
+
+### XP and levels (E17)
+
+Done (2026-12-13). Code in `src/core/progression/`, `src/core/session/game_session.gd` and `src/ui/character_menus.gd`; tests in `tests/unit/core/test_progression.gd`, `test_game_session.gd` (Progression) and `tests/unit/ui/test_menus.gd`.
+
+- **Data:** `data/progression.json` (Q19): the XP curve and enemy XP as `scale × L^power`, the global multiplier, the level-difference table (`full_within`, one step per level below that, then a floor), points per level in bands (the last goes on forever), `hp_per_level`, `enemy_growth_per_level` and `refill_on_level_up`. `ProgressionTable` loads and validates it and holds every rule: `xp_to_next`, `enemy_award`, `quest_award`, `add_xp` (overflow carries over), points granted and unspent, and the HP and enemy factors.
+- **Levels in data:** a region's `level` (default 1) is its enemies' level; an enemy's `xp_multiplier` (default 1) is for bosses. `EnemyFighter.setup()` takes the level and scales HP and damage; replicas get the level with their spawn.
+- **Awards:** when an enemy dies, the host's `GameSession` gives every living player its XP, each at their own level (Q39; Q41 open), through `grant_xp()`, which quests will use later with `quest_award()`. A level-up refills HP and MP. XP counts from the start of the level; a save holding more than its level needs (older tuning) carries it over on joining.
+- **The character save** is version 2: `attributes` holds the points spent per attribute (version 1 upgrades with none). Unspent points follow from the level. Skill points aren't recorded: they bank until skill trees exist. The host changes its copy and sends each revision home (E12); `SaveSession` writes a character at most every 5 seconds, since XP changes it with every kill, and flushes when the game closes.
+- **Every machine** gets a player's level, XP and spent points with its spawn and whenever they change (`progress_changed`), so max HP, move speed (for prediction) and the HUD's level and XP bar agree everywhere.
+- **Stats:** `PlayerFighter.set_progress()` applies the class spread plus the points spent through `StatTable` and `apply_stats()`; max HP is the class's base × `hp_factor(level)` × the max HP bonus.
+- **Spending** (`GameSession.spend_attribute_points()`, a command): the host refuses more points than the character has. Anywhere, not only in safe areas.
+- **Menus:** Start (Tab) opens the character menu: the attribute screen first while points are unspent, and Confirm leads on to the skills screen (skill points, banked); otherwise a summary (level, XP) that reaches both. On the attribute screen A (or right) adds a point to the focused attribute, left takes one back, and the note says what a point gives. Backing out keeps points banked. The game pauses as for the pause menu (Q34). The pause menu's dev tools gain "Gain a level" (host).
 
 ## Open questions
 

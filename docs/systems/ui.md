@@ -43,7 +43,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 - **Open details:**
   - **Buffs and debuffs:** their number varies, so showing them on the HUD would make it shift. Travis may limit how they stack and show them as identifiable effects on the character model instead. To decide with testing.
   - MP costs, the aim lock and low-HP warnings aren't placed yet.
-- **Built** (E16, 2026-12-12): `CombatHud` and `PlayerHudPanel` (`src/ui/`) lay panels out as above: this machine's down from the top-left, other machines' up from the bottom-left without their + shapes (no move to the right side yet). The class icon is a placeholder (the class's initial in white) in a ring of the player's colour, with the level; HP, MP and XP bars are fixed-length, over black (XP stays empty until E17). `PlusPad` draws the + shapes: items on the D-pad, skills 1–2 on X and Y with Use and Map on A and B, or items 5–8 and skills 3–6 with the modifier, which tints both. Icons are initials until there's art; a skill's goes grey when it can't be used, with a sweep for its cooldown, and items show their counts. A dim line under the panel keeps the prototype's text: weapon set, being down, aim lock and buffs. The active set's function icons aren't shown yet. A small dev line (region, build, network) sits at the bottom right.
+- **Built** (E16, 2026-12-12): `CombatHud` and `PlayerHudPanel` (`src/ui/`) lay panels out as above: this machine's down from the top-left, other machines' up from the bottom-left without their + shapes (no move to the right side yet). The class icon is a placeholder (the class's initial in white) in a ring of the player's colour, with the level; HP, MP and XP bars are fixed-length, over black (XP fills with E17). `PlusPad` draws the + shapes: items on the D-pad, skills 1–2 on X and Y with Use and Map on A and B, or items 5–8 and skills 3–6 with the modifier, which tints both. Icons are initials until there's art; a skill's goes grey when it can't be used, with a sweep for its cooldown, and items show their counts. A dim line under the panel keeps the prototype's text: weapon set, being down, aim lock and buffs. The active set's function icons aren't shown yet. A small dev line (region, build, network) sits at the bottom right.
 
 ### Map
 
@@ -109,7 +109,8 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 
 - **After Champions of Norrath:** when a player opens the character, inventory and skills menu (Start) with unspent attribute points, an attribute screen comes first. Spending the points there leads on to the skills screen. *Settled.*
 - **The skills screen is always available** and doesn't hold the player until they spend their skill points. Until skill trees exist (after M1), skill points only bank. *Settled.*
-- **Open details:** whether a player can leave the attribute screen with points unspent, and whether points can be spent outside safe areas (loadout changes can't).
+- **Leaving with points unspent** is allowed: they stay banked, and the attribute screen comes first again on the next Start. **Points can be spent anywhere,** not only in safe areas. *Settled* (Travis, 2026-12-13).
+- **Built** (E17): `CharacterMenus` ([progression.md](progression.md#xp-and-levels-e17)). The HUD's XP bar fills with progress into the level.
 
 ### Pausing (Q34)
 
