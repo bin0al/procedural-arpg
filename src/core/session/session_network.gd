@@ -21,7 +21,7 @@ extends Node
 
 ## A session the host opens or the joiner joins speaks this version of the protocol;
 ## bump it whenever messages or state encodings change.
-const PROTOCOL_VERSION: int = 1
+const PROTOCOL_VERSION: int = 2
 const AUTH_TIMEOUT: float = 5.0
 
 enum State {OFFLINE, OPENING, HOSTING, JOINING, JOINED}
