@@ -1,0 +1,47 @@
+{
+  "format_version": 1,
+  "attributes": {
+    "mgt": {
+      "name": "Might",
+      "major": { "melee_damage": 0.03 },
+      "minor": { "max_hp": 0.01, "melee_attack_speed": 0.01, "base_threat": 0.01 }
+    },
+    "alc": {
+      "name": "Alacrity",
+      "major": { "attack_speed": 0.03 },
+      "minor": { "cooldown_rate": 0.01, "move_speed": 0.01, "crit_damage": 0.01 }
+    },
+    "cng": {
+      "name": "Cunning",
+      "major": { "crit_rate": 0.03 },
+      "minor": { "crit_damage": 0.01, "parry_window": 0.01, "move_speed": 0.01, "base_threat": -0.01 }
+    },
+    "fns": {
+      "name": "Finesse",
+      "major": { "ranged_damage": 0.03 },
+      "minor": { "attack_speed": 0.01, "projectile_speed": 0.01, "base_threat": -0.01 }
+    },
+    "spi": {
+      "name": "Spirit",
+      "major": { "mp_regen": 0.03 },
+      "minor": { "max_mp": 0.01, "consumable_effect": 0.01, "buff_strength": 0.01 }
+    },
+    "wit": {
+      "name": "Wit",
+      "major": { "cooldown_rate": 0.03 },
+      "minor": { "max_mp": 0.01, "skill_wind_up": 0.01 }
+    },
+    "arc": {
+      "name": "Arcana",
+      "major": { "magic_damage": 0.03 },
+      "minor": { "max_mp": 0.01, "jewelry_strength": 0.01, "drop_rarity": 0.01 }
+    }
+  },
+  "attribute_caps": { "skill_wind_up": 0.6 },
+  "class_spreads": {
+    "knight":    { "mgt": 3, "alc": 1, "cng": 1, "fns": 2, "spi": 2, "wit": 1, "arc": 0 },
+    "barbarian": { "mgt": 4, "alc": 3, "cng": 1, "fns": 0, "spi": 1, "wit": 1, "arc": 0 },
+    "ranger":    { "mgt": 1, "alc": 2, "cng": 2, "fns": 4, "spi": 0, "wit": 1, "arc": 0 },
+    "scholar":   { "mgt": 0, "alc": 0, "cng": 1, "fns": 0, "spi": 3, "wit": 2, "arc": 4 }
+  }
+}
