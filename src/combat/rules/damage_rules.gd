@@ -3,14 +3,6 @@ extends RefCounted
 ## Damage math (docs/systems/combat.md, Block and parry). Pure functions.
 
 
-## Fraction of damage removed. Defense and a block don't stack: the higher one applies.
-static func reduction(defense: float, guard: GuardSpec, parried: bool) -> float:
-	var result: float = clampf(defense, 0.0, 1.0)
-	if guard != null:
-		result = maxf(result, guard.parry_reduction if parried else guard.block_reduction)
-	return clampf(result, 0.0, 1.0)
-
-
 ## Damage left after every layer (Q37): layers multiply, never add, so they can't reach
 ## 100% together. 100 through 20% and 10% leaves 72.
 static func reduce(damage: float, layers: Array[ReductionLayer], tags: Array[StringName]) -> float:

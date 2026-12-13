@@ -65,7 +65,7 @@ func setup(enemy: EnemyDef, rng: RandomNumberGenerator) -> void:
 	display_name = enemy.display_name
 	max_hp = enemy.max_hp
 	hp = enemy.max_hp
-	base_defense = enemy.defense
+	armour = [ReductionLayer.new(enemy.resistance, enemy.tag_resistances)]
 	move_speed = enemy.move_speed
 	turn_rate = TURN_RATE
 	setup_body(enemy.body_radius, enemy.body_height, Fighter.LAYER_ENEMIES,

@@ -62,6 +62,12 @@ func test_speed_bonus_is_movement_only() -> void:
 	assert_almost_eq(barbarian.velocity.length(), PlayerFighter.BASE_MOVE_SPEED * 1.1, 0.05)
 
 
+func test_attributes_add_to_the_class_speed_bonus() -> void:
+	var barbarian: PlayerFighter = _player_with_spread(BARBARIAN)
+	# The class's +10% plus Alacrity 3 and Cunning 1 as minors (+4%).
+	assert_almost_eq(barbarian.move_speed, PlayerFighter.BASE_MOVE_SPEED * 1.14, 0.0001)
+
+
 func test_facing_follows_movement_unless_aiming() -> void:
 	var knight: PlayerFighter = _player(KNIGHT)
 	_hold(knight, 0.5, func(input: CombatInput) -> void: input.move = Vector2.RIGHT)
@@ -141,18 +147,18 @@ func test_aim_line_length_stops_at_the_first_enemy() -> void:
 
 # --- Block and parry -------------------------------------------------------------------
 
-func test_block_uses_the_higher_reduction_and_covers_the_front_only() -> void:
+func test_a_block_is_a_layer_on_armour_and_covers_the_front_only() -> void:
 	var knight: PlayerFighter = _player(KNIGHT)
 	knight.mp = 0.0
 	_hold(knight, 0.5, _secondary)
 	var front: HitResult = knight.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
 	assert_true(front.blocked)
 	assert_false(front.parried, "guard held longer than the parry window")
-	assert_almost_eq(front.damage, 20.0, 0.001, "80% block beats 30% defense")
+	assert_almost_eq(front.damage, 14.0, 0.001, "an 80% block on 30% armour (Q37)")
 	assert_almost_eq(knight.mp, 3.0, 0.001, "blocking restores the Knight's MP")
 	var back: HitResult = knight.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, 2.0), 0.0))
 	assert_false(back.blocked)
-	assert_almost_eq(back.damage, 70.0, 0.001, "defense only from behind")
+	assert_almost_eq(back.damage, 70.0, 0.001, "armour only from behind")
 
 
 func test_a_fresh_guard_parries() -> void:
@@ -202,7 +208,7 @@ func test_the_stoic_soul_guards_its_front() -> void:
 	assert_not_null(stoic.guard)
 	var front: HitResult = stoic.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
 	var back: HitResult = stoic.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, 2.0), 0.0))
-	assert_almost_eq(front.damage, 10.0, 0.001)
+	assert_almost_eq(front.damage, 9.0, 0.001, "a 90% block on 10% resistance")
 	assert_almost_eq(back.damage, 90.0, 0.001, "flanking works")
 
 
@@ -272,7 +278,7 @@ func test_a_guard_dropped_after_the_hit_still_blocks_it() -> void:
 	assert_null(knight.guard, "dropped before the hit resolved")
 	assert_true(results[0].blocked, "but it was up when the hit landed")
 	assert_false(results[0].parried)
-	assert_almost_eq(results[0].damage, 20.0, 0.001)
+	assert_almost_eq(results[0].damage, 14.0, 0.001)
 
 
 # --- Class kits ------------------------------------------------------------------------
@@ -298,16 +304,16 @@ func test_righteous_oath_raises_defense_and_attack() -> void:
 	var knight: PlayerFighter = _player(KNIGHT)
 	_command(knight, CombatInput.skill_command(1))
 	_hold(knight, 1.0, _nothing)
-	assert_almost_eq(knight.defense(), 0.4, 0.0001)
-	# +20% damage on top of Might's +9% melee damage (3 points).
-	assert_almost_eq(knight.current_stats().damage_multiplier([DamageTag.MELEE]), 1.29, 0.0001)
+	# Its 10% is a layer of its own: 30% armour, then 10% of the rest.
+	assert_almost_eq(DamageRules.reduce(100.0, knight.reduction_layers(), [DamageTag.MELEE]), 63.0, 0.0001)
+	assert_almost_eq(knight.current_stats().damage_multiplier([DamageTag.MELEE]), 1.2, 0.0001)
 	assert_almost_eq(knight.mp, 60.0, 0.0001)
 
 
 # --- Stats (Q37) ------------------------------------------------------------------------
 
 func test_attributes_raise_damage_with_the_hits_tags() -> void:
-	var knight: PlayerFighter = _player(KNIGHT)
+	var knight: PlayerFighter = _player_with_spread(KNIGHT)
 	# The Knight starts with Might 3 and Finesse 2: +9% melee, +6% ranged.
 	var sword: Hit = knight.make_hit(100.0, [DamageTag.MELEE], 0.0, Vector3.ZERO, 0.0)
 	var bolt: Hit = knight.make_hit(100.0, [DamageTag.RANGED], 0.0, Vector3.ZERO, 0.0)
@@ -368,6 +374,71 @@ func test_spells_are_magic_and_never_crit() -> void:
 		var spell: ProjectileEffect = skill.effect as ProjectileEffect
 		assert_eq(spell.tags, [DamageTag.MAGIC] as Array[StringName], skill.display_name)
 		assert_eq(spell.base_crit_rate, 0.0, skill.display_name)
+
+
+func test_attributes_raise_max_hp_and_mp() -> void:
+	var knight: PlayerFighter = _player_with_spread(KNIGHT)
+	assert_almost_eq(knight.max_hp, 1030.0, 0.001, "Might 3 as a minor")
+	assert_almost_eq(knight.hp, knight.max_hp, 0.001, "starts full")
+	var scholar: PlayerFighter = _player_with_spread(SCHOLAR)
+	# Spirit 3, Wit 2 and Arcana 4 all raise max MP as minors.
+	assert_almost_eq(scholar.max_mp, SCHOLAR.max_mp * 1.09, 0.001)
+
+
+func test_attack_speed_shortens_everything_but_hit_stop() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.stats = StatSheet.new()
+	knight.stats.add(Stat.ATTACK_SPEED, 0.25)
+	_dummy(Vector3(0.0, 0.0, -1.5))
+	_hold(knight, 1.5, _primary)
+	# Wind-up and active 0.45 s become 0.36; each held swing 0.55 + 0.1 hit-stop -> 0.54.
+	var expected: Array[float] = [0.36, 0.90, 1.44]
+	assert_eq(hit_times.size(), expected.size())
+	for i: int in mini(hit_times.size(), expected.size()):
+		assert_almost_eq(hit_times[i], expected[i], STEP * 1.01, "hit %d" % i)
+
+
+func test_shorter_skill_wind_up() -> void:
+	var scholar: PlayerFighter = _player(SCHOLAR)
+	scholar.stats.add(Stat.SKILL_WIND_UP, 0.5)
+	scholar.mp = scholar.max_mp
+	_command(scholar, CombatInput.skill_command(2))
+	assert_eq(scholar.timeline.spec.display_name, "Fireball")
+	_hold(scholar, 0.45, _nothing)
+	assert_eq(scholar.timeline.phase, ActionTimeline.Phase.WIND_UP)
+	_hold(scholar, 0.1, _nothing)
+	assert_ne(scholar.timeline.phase, ActionTimeline.Phase.WIND_UP, "a 1 s wind-up took 0.5 s")
+
+
+func test_buff_strength_scales_cast_buffs() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.stats.add(Stat.BUFF_STRENGTH, 0.5)
+	_command(knight, CombatInput.skill_command(1))
+	_hold(knight, 1.0, _nothing)
+	assert_almost_eq(knight.current_stats().damage_multiplier([DamageTag.MELEE]), 1.3, 0.0001, "+20% x 1.5")
+
+
+func test_mp_regen_scales_the_class_way_of_regaining_mp() -> void:
+	var knight: PlayerFighter = _player(KNIGHT)
+	knight.stats.add(Stat.MP_REGEN, 0.5)
+	knight.mp = 0.0
+	_hold(knight, 0.5, _secondary)
+	knight.receive_hit(Hit.new(null, 100.0, Vector3(0.0, 0.0, -2.0), 0.0))
+	assert_almost_eq(knight.mp, 4.5, 0.001, "3 MP per block x 1.5")
+
+
+func test_tag_resistance_on_an_enemy() -> void:
+	var def: EnemyDef = EnemyDef.new()
+	def.max_hp = 1000.0
+	def.resistance = 0.2
+	def.tag_resistances = {DamageTag.MAGIC: -0.3}
+	var enemy: EnemyFighter = _enemy(def, Vector3(0.0, 0.0, -3.0))
+	var sword: Hit = Hit.new(null, 100.0, Vector3.ZERO, 0.0)
+	sword.tags = [DamageTag.MELEE]
+	assert_almost_eq(enemy.receive_hit(sword).damage, 80.0, 0.001)
+	var spell: Hit = Hit.new(null, 100.0, Vector3.ZERO, 0.0)
+	spell.tags = [DamageTag.MAGIC]
+	assert_almost_eq(enemy.receive_hit(spell).damage, 110.0, 0.001, "weak to magic")
 
 
 func test_escape_plan_leaps_back_untouchable() -> void:
@@ -445,7 +516,16 @@ func test_dead_player_respawns() -> void:
 
 # --- Helpers ---------------------------------------------------------------------------
 
+## A player with no attribute bonuses, so the D1 rules show their own numbers.
 func _player(def: PlayerClassDef, at: Vector3 = Vector3.ZERO) -> PlayerFighter:
+	var fighter: PlayerFighter = _player_with_spread(def, at)
+	fighter.apply_stats(StatSheet.new())
+	fighter.revive(at)
+	return fighter
+
+
+## A player with the class's starting attribute spread, as the game makes them.
+func _player_with_spread(def: PlayerClassDef, at: Vector3 = Vector3.ZERO) -> PlayerFighter:
 	var fighter: PlayerFighter = PlayerFighter.new()
 	fighter.setup(def, 0)
 	fighter.spawn_point = at

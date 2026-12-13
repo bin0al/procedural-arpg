@@ -1,15 +1,6 @@
 extends GutTest
 
 
-func test_block_and_defense_use_the_higher_reduction() -> void:
-	var guard: GuardSpec = _guard(0.3, 1.0)
-	assert_almost_eq(DamageRules.reduction(0.5, guard, false), 0.5, 0.0001, "armour beats a weak block")
-	assert_almost_eq(DamageRules.reduction(0.3, _guard(0.8, 1.0), false), 0.8, 0.0001, "a strong block beats armour")
-	assert_almost_eq(DamageRules.reduction(0.3, guard, true), 1.0, 0.0001, "parry")
-	assert_almost_eq(DamageRules.reduction(0.3, null, false), 0.3, 0.0001, "no guard")
-	assert_almost_eq(DamageRules.reduction(1.4, null, false), 1.0, 0.0001, "clamped")
-
-
 func test_guard_covers_the_facing_half() -> void:
 	var facing: Vector3 = Vector3.FORWARD
 	assert_true(DamageRules.is_in_front(facing, Vector3(0.0, 0.0, -3.0), 180.0), "ahead")

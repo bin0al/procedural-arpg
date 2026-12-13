@@ -15,6 +15,11 @@ var spec: ActionSpec = null
 var elapsed: float = 0.0
 ## Targets hit as the active phase ended.
 var hits: int = 0
+## How fast the action runs, from attack speed (Q37): 1.25 takes 80% of the time. The
+## wind-up also runs at wind_up_rate; hit-stop always runs at 1. `elapsed` counts in
+## the spec's own seconds, so clients show progress without knowing either rate.
+var rate: float = 1.0
+var wind_up_rate: float = 1.0
 
 
 func is_idle() -> bool:
@@ -28,6 +33,8 @@ func start(action: ActionSpec, skip_wind_up: bool = false) -> void:
 	phase = Phase.WIND_UP
 	elapsed = action.wind_up if skip_wind_up else 0.0
 	hits = 0
+	rate = 1.0
+	wind_up_rate = 1.0
 
 
 func cancel() -> void:
@@ -64,13 +71,23 @@ func advance(dt: float, on_begin: Callable, on_release: Callable) -> float:
 	var remaining: float = dt
 	while phase != Phase.IDLE:
 		var length: float = phase_length()
-		if elapsed + remaining < length - EPSILON:
-			elapsed += remaining
+		var speed: float = _phase_rate()
+		if elapsed + remaining * speed < length - EPSILON:
+			elapsed += remaining * speed
 			return -1.0
-		remaining = maxf(remaining - (length - elapsed), 0.0)
+		remaining = maxf(remaining - (length - elapsed) / speed, 0.0)
 		elapsed = 0.0
 		_finish_phase(on_begin, on_release)
 	return remaining
+
+
+func _phase_rate() -> float:
+	match phase:
+		Phase.HIT_STOP:
+			return 1.0
+		Phase.WIND_UP:
+			return maxf(rate * wind_up_rate, 0.001)
+	return maxf(rate, 0.001)
 
 
 func _finish_phase(on_begin: Callable, on_release: Callable) -> void:

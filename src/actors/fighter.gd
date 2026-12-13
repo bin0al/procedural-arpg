@@ -48,7 +48,9 @@ var max_hp: float = 100.0
 var hp: float = 100.0
 var max_mp: float = 0.0
 var mp: float = 0.0
-var base_defense: float = 0.0
+## Standing damage reduction (Q37): a player's armour, an enemy's inherent resistance.
+## Buffs, the current action and a guard add their own layers per hit.
+var armour: Array[ReductionLayer] = []
 var move_speed: float = 6.0
 ## Radians per second.
 var turn_rate: float = 14.0
@@ -239,6 +241,8 @@ func start_action(spec: ActionSpec, skip_wind_up: bool = false) -> bool:
 	if spec.cooldown > 0.0:
 		_cooldowns[spec] = spec.cooldown
 	timeline.start(spec, skip_wind_up and spec.held_repeat_skips_wind_up)
+	timeline.rate = _attack_rate(spec)
+	timeline.wind_up_rate = _wind_up_rate(spec)
 	return true
 
 
@@ -251,13 +255,23 @@ func cooldown_left(spec: ActionSpec) -> float:
 	return _cooldowns.get(spec, 0.0)
 
 
-func defense() -> float:
-	var value: float = base_defense
+## Every layer a hit passes through now (Q37), with `guard_layer` (a block or parry)
+## last if there is one. Layers multiply, so their order doesn't matter.
+func reduction_layers(guard_layer: ReductionLayer = null) -> Array[ReductionLayer]:
+	var layers: Array[ReductionLayer] = armour.duplicate()
 	for buff: Buff in buffs:
-		value += buff.defense_bonus
-	if not timeline.is_idle():
-		value += timeline.spec.defense_change
-	return clampf(value, 0.0, 1.0)
+		if buff.damage_reduction != 0.0:
+			layers.append(ReductionLayer.new(buff.damage_reduction))
+	if not timeline.is_idle() and timeline.spec.defense_change != 0.0:
+		layers.append(ReductionLayer.new(timeline.spec.defense_change))
+	if guard_layer != null:
+		layers.append(guard_layer)
+	return layers
+
+
+## Seconds after raising `guard` in which a block is a parry, after PARRY_WINDOW.
+func parry_window(guard_spec: GuardSpec) -> float:
+	return guard_spec.parry_window * stats.multiplier(Stat.PARRY_WINDOW)
 
 
 ## The stat sheet with active buffs added.
@@ -326,10 +340,12 @@ func receive_hit(hit: Hit, landed_at: float = -1.0) -> HitResult:
 		since = at - _previous_guard_from
 	if candidate != null and DamageRules.is_in_front(facing, hit.source - global_position, candidate.arc_degrees):
 		result.blocked = true
-		result.parried = DamageRules.is_parry(since, candidate.parry_window)
+		result.parried = DamageRules.is_parry(since, parry_window(candidate))
 		result.guard = candidate
-	var used_guard: GuardSpec = result.guard
-	result.damage = hit.damage * (1.0 - DamageRules.reduction(defense(), used_guard, result.parried))
+	var guard_layer: ReductionLayer = null
+	if result.guard != null:
+		guard_layer = ReductionLayer.new(result.guard.parry_reduction if result.parried else result.guard.block_reduction)
+	result.damage = DamageRules.reduce(hit.damage, reduction_layers(guard_layer), hit.tags)
 	hp -= result.damage
 	hit_stop_left = maxf(hit_stop_left, hit.hit_stop)
 	if result.damage > 0.0:
@@ -422,6 +438,16 @@ func flat_distance_to(other: Node3D) -> float:
 	return offset.length()
 
 
+## How fast `spec` runs outside its wind-up and hit-stop (attack speed); 1 by default.
+func _attack_rate(_spec: ActionSpec) -> float:
+	return 1.0
+
+
+## How fast its wind-up runs on top of that (shorter skill wind-up); 1 by default.
+func _wind_up_rate(_spec: ActionSpec) -> float:
+	return 1.0
+
+
 ## Hooks for subclasses.
 func _think(_dt: float) -> void:
 	pass
@@ -509,8 +535,9 @@ func _tick_effects(dt: float) -> void:
 			buff.remaining -= dt
 		if buff.expired():
 			buffs.remove_at(i)
+	var cooldown_step: float = dt * stats.multiplier(Stat.COOLDOWN_RATE)
 	for spec: ActionSpec in _cooldowns.keys():
-		var left: float = _cooldowns[spec] - dt
+		var left: float = _cooldowns[spec] - cooldown_step
 		if left <= 0.0:
 			_cooldowns.erase(spec)
 		else:

@@ -3,7 +3,7 @@
   "name": "Stoic Soul",
   "color": "#d9d9cc",
   "hp": 700,
-  "defense": 0.1,
+  "resistance": 0.1,
   "speed": 2.6,
   "radius": 0.6,
   "height": 2.4,

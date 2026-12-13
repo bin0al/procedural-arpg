@@ -75,15 +75,25 @@ func setup(def: PlayerClassDef, slot: int) -> void:
 func apply_class(def: PlayerClassDef) -> void:
 	class_def = def
 	display_name = def.display_name
-	stats = StatTable.shared().sheet_for(StatTable.shared().spread_for(CharacterSave.class_id_of(def.resource_path)))
-	max_hp = def.max_hp
-	max_mp = def.max_mp
-	base_defense = def.defense
-	move_speed = BASE_MOVE_SPEED * maxf(1.0 + def.move_speed_bonus, 0.1)
+	armour = [ReductionLayer.new(def.defense)]
+	var table: StatTable = StatTable.shared()
+	apply_stats(table.sheet_for(table.spread_for(CharacterSave.class_id_of(def.resource_path))))
 	weapon_set_index = 0
 	cancel_action()
 	guard = null
 	revive(position)
+
+
+## Sets the stat bonuses from attributes (and later gear) and the values that follow
+## from them. The class's own move speed bonus is added here.
+func apply_stats(sheet: StatSheet) -> void:
+	stats = sheet.copy()
+	stats.add(Stat.MOVE_SPEED, class_def.move_speed_bonus)
+	max_hp = class_def.max_hp * stats.multiplier(Stat.MAX_HP)
+	max_mp = class_def.max_mp * stats.multiplier(Stat.MAX_MP)
+	move_speed = BASE_MOVE_SPEED * stats.multiplier(Stat.MOVE_SPEED)
+	hp = minf(hp, max_hp)
+	mp = minf(mp, max_mp)
 
 
 func revive(at: Vector3) -> void:
@@ -230,7 +240,7 @@ func threat() -> float:
 	var multiplier: float = 1.0
 	for buff: Buff in buffs:
 		multiplier *= buff.threat_multiplier
-	return class_def.base_threat * multiplier
+	return class_def.base_threat * stats.multiplier(Stat.BASE_THREAT) * multiplier
 
 
 func is_loaded() -> bool:
@@ -250,18 +260,46 @@ func item(slot: int) -> ConsumableDef:
 
 
 func on_hit_landed(_result: HitResult) -> void:
-	mp = minf(mp + class_def.mp_per_hit, max_mp)
+	_gain_mp(class_def.mp_per_hit)
 
 
 func on_kill(_victim: Fighter) -> void:
-	mp = minf(mp + class_def.mp_per_kill, max_mp)
+	_gain_mp(class_def.mp_per_kill)
 
 
 func _on_hit_taken(_hit: Hit, result: HitResult) -> void:
 	if result.parried:
-		mp = minf(mp + result.guard.mp_on_parry, max_mp)
+		_gain_mp(result.guard.mp_on_parry)
 	elif result.blocked:
-		mp = minf(mp + result.guard.mp_on_block, max_mp)
+		_gain_mp(result.guard.mp_on_block)
+
+
+## MP from the class's own way of regaining it, scaled by MP regen (Q37).
+func _gain_mp(amount: float) -> void:
+	mp = minf(mp + amount * stats.multiplier(Stat.MP_REGEN), max_mp)
+
+
+## Weapon actions run at attack speed for their damage tags.
+func _attack_rate(spec: ActionSpec) -> float:
+	for weapon: WeaponSet in class_def.weapon_sets:
+		if spec == weapon.primary or spec == weapon.secondary:
+			return stats.attack_speed(_tags_of(spec))
+	return 1.0
+
+
+## Skills wind up faster with SKILL_WIND_UP.
+func _wind_up_rate(spec: ActionSpec) -> float:
+	if not class_def.skills.has(spec):
+		return 1.0
+	return 1.0 / maxf(stats.wind_up_factor(), 0.001)
+
+
+static func _tags_of(spec: ActionSpec) -> Array[StringName]:
+	if spec.effect is MeleeEffect:
+		return (spec.effect as MeleeEffect).tags
+	if spec.effect is ProjectileEffect:
+		return (spec.effect as ProjectileEffect).tags
+	return []
 
 
 ## What this player was looking at when they gave the current input.
@@ -496,5 +534,5 @@ func _regenerate_mp(dt: float) -> void:
 	for buff: Buff in buffs:
 		rate += buff.mp_per_second
 	if mp < max_mp * 0.5:
-		rate += class_def.mp_regen_below_half
+		rate += class_def.mp_regen_below_half * stats.multiplier(Stat.MP_REGEN)
 	mp = minf(mp + rate * dt, max_mp)

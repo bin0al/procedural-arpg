@@ -21,7 +21,7 @@ extends Resource
 @export_range(0.0, 60.0, 0.1, "suffix:s") var cooldown: float = 0.0
 ## Taking damage during the wind-up cancels the action.
 @export var interrupted_by_damage: bool = false
-## Added to the user's defense while the action runs.
+## A damage reduction layer while the action runs (Q37); negative takes more damage.
 @export_range(-1.0, 1.0, 0.01) var defense_change: float = 0.0
 @export var effect: ActionEffect
 

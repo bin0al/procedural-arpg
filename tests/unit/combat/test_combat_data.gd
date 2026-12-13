@@ -22,7 +22,7 @@ func test_knight_is_the_average_character() -> void:
 	assert_true(crossbow.secondary.effect is ReloadEffect)
 	var oath: BuffEffect = knight.skills[0].effect as BuffEffect
 	assert_almost_eq(oath.attack_bonus, 0.2, 0.0001)
-	assert_almost_eq(oath.defense_bonus, 0.1, 0.0001)
+	assert_almost_eq(oath.damage_reduction, 0.1, 0.0001)
 	assert_almost_eq(oath.duration, 20.0, 0.0001)
 
 
@@ -122,6 +122,11 @@ func test_enemy_json_errors() -> void:
 	assert_not_null(parsed)
 	assert_eq(parsed.id, "test_enemy")
 	assert_true(parsed.attack.effect is MeleeEffect)
+	var resistant: Dictionary = valid.duplicate(true)
+	resistant.merge({"resistance": 0.2, "tag_resistances": {"magic": -0.1}})
+	var tagged: EnemyDef = EnemyDef.parse("test_enemy", JSON.stringify(resistant)).enemy
+	assert_almost_eq(tagged.resistance, 0.2, 0.0001)
+	assert_almost_eq(tagged.tag_resistances.get(&"magic", 0.0), -0.1, 0.0001)
 	for case: Array in [
 		[{"extra": 1}, "unknown field \"extra\""],
 		[{"color": "#FF0000"}, "color"],
@@ -132,6 +137,8 @@ func test_enemy_json_errors() -> void:
 		[{"attack": {"name": "Hit", "melee": {"damage": 5}, "projectile": {"damage": 5}}}, "exactly one of"],
 		[{"attack": {"name": "Hit", "melee": {"dmg": 5}}}, "attack.melee: unknown field"],
 		[{"guard": {"block": 2}}, "guard: \"block\""],
+		[{"defense": 0.1}, "unknown field \"defense\""],
+		[{"tag_resistances": {"magic": 2}}, "tag_resistances.magic"],
 	]:
 		var data: Dictionary = valid.duplicate(true)
 		data.merge(case[0], true)

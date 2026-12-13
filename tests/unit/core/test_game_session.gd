@@ -535,7 +535,7 @@ func test_hits_reach_the_client() -> void:
 	_pump(GameSession.SNAPSHOT_EVERY)
 	assert_eq(results.size(), 1)
 	assert_eq(results[0].target, client.session.entity(enemy.net_id))
-	assert_almost_eq(results[0].damage, 25.0 * (1.0 - furious_def.defense), 0.01)
+	assert_almost_eq(results[0].damage, 25.0 * (1.0 - furious_def.resistance), 0.01)
 	assert_almost_eq((results[0].target as Fighter).hp, enemy.hp, 0.01, "the snapshot carried the new hp")
 
 

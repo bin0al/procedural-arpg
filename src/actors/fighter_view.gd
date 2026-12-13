@@ -164,7 +164,7 @@ func _update_guard() -> void:
 	_guard.visible = guard != null and not fighter.dead
 	if guard == null:
 		return
-	var parry_ready: bool = DamageRules.is_parry(fighter.guard_age(), guard.parry_window)
+	var parry_ready: bool = DamageRules.is_parry(fighter.guard_age(), fighter.parry_window(guard))
 	_guard.set_color(Color(0.4, 1.0, 1.0, 0.6) if parry_ready else Color(0.3, 0.5, 1.0, 0.3))
 	_guard.conform(fighter.world)
 

@@ -17,6 +17,8 @@ var hit: Hit = null
 var velocity: Vector3 = Vector3.ZERO
 var homing: Fighter = null
 var travelled: float = 0.0
+## Metres per second, after the attacker's projectile speed.
+var speed: float = 0.0
 
 
 func setup(combat_world: CombatWorld, user: Fighter, spec: ProjectileEffect, direction: Vector3, homing_target: Fighter) -> void:
@@ -26,7 +28,8 @@ func setup(combat_world: CombatWorld, user: Fighter, spec: ProjectileEffect, dir
 	effect = spec
 	hit = user.make_hit(spec.damage, spec.tags, spec.base_crit_rate, Vector3.ZERO, spec.target_hit_stop)
 	var flat: Vector3 = Vector3(direction.x, 0.0, direction.z).normalized()
-	velocity = flat * spec.speed
+	speed = spec.speed * user.stats.multiplier(Stat.PROJECTILE_SPEED)
+	velocity = flat * speed
 	homing = homing_target
 	setup_visual(spec.color, spec.radius)
 
@@ -68,7 +71,7 @@ func sim_step(dt: float) -> bool:
 		wanted.y = 0.0
 		if wanted.length() > 0.01:
 			var turn: float = clampf(HOMING_TURN_RATE * dt, 0.0, 1.0)
-			velocity = velocity.normalized().slerp(wanted.normalized(), turn) * effect.speed
+			velocity = velocity.normalized().slerp(wanted.normalized(), turn) * speed
 	var from: Vector3 = position
 	var to: Vector3 = from + velocity * dt
 	# Walls are checked at the old height, so a ledge taller than aim height stops it;

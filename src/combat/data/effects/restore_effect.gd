@@ -8,6 +8,8 @@ extends ActionEffect
 @export_range(0.0, 1.0, 0.01) var mp_fraction: float = 0.0
 
 
-func release(user: Fighter, _spec: ActionSpec) -> int:
-	user.restore(hp, mp + mp_fraction * user.max_mp)
+## Without a spec it came from a consumable, scaled by consumable effectiveness.
+func release(user: Fighter, spec: ActionSpec) -> int:
+	var scale: float = user.stats.multiplier(Stat.CONSUMABLE_EFFECT) if spec == null else 1.0
+	user.restore(hp * scale, (mp + mp_fraction * user.max_mp) * scale)
 	return 0

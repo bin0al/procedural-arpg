@@ -10,7 +10,8 @@ var label: String
 ## Seconds left, or UNTIL_SPENT.
 var remaining: float
 var attack_bonus: float = 0.0
-var defense_bonus: float = 0.0
+## A damage reduction layer of its own while it lasts (Q37).
+var damage_reduction: float = 0.0
 var mp_per_second: float = 0.0
 var threat_multiplier: float = 1.0
 var poison_charges: int = 0

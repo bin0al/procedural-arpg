@@ -17,7 +17,7 @@ enum Behaviour {
 const ROOT: String = "res://data/enemies"
 const FORMAT_VERSION: int = 1
 const FIELDS: Array[String] = [
-	"format_version", "name", "color", "hp", "defense", "speed", "radius", "height",
+	"format_version", "name", "color", "hp", "resistance", "tag_resistances", "speed", "radius", "height",
 	"size_class", "behaviour", "attack_range", "preferred_range", "retreat_range",
 	"first_attack_delay_max", "stun_when_parried", "attack", "guard",
 ]
@@ -46,7 +46,10 @@ static var _cache: Dictionary[String, EnemyDef] = {}
 @export var display_name: String = ""
 @export var color: Color = Color.WHITE
 @export var max_hp: float = 100.0
-@export_range(0.0, 1.0, 0.01) var defense: float = 0.0
+## Inherent damage reduction, 0..1: an enemy's one layer (Q37).
+@export_range(0.0, 1.0, 0.01) var resistance: float = 0.0
+## Damage tag -> added to `resistance` against hits with that tag; negative is weaker.
+@export var tag_resistances: Dictionary[StringName, float] = {}
 @export_range(0.0, 20.0, 0.1, "suffix:m/s") var move_speed: float = 4.0
 @export_range(0.1, 3.0, 0.05, "suffix:m") var body_radius: float = 0.4
 @export_range(0.2, 5.0, 0.05, "suffix:m") var body_height: float = 1.6
@@ -130,7 +133,17 @@ static func parse(enemy_id: String, text: String) -> Result:
 	else:
 		fail.call("\"color\" must be \"#rrggbb\" in lowercase")
 	enemy.max_hp = _number(data, "hp", 1.0, 1e6, enemy.max_hp, "", fail)
-	enemy.defense = _number(data, "defense", 0.0, 1.0, 0.0, "", fail)
+	enemy.resistance = _number(data, "resistance", 0.0, 1.0, 0.0, "", fail)
+	var tag_resistances: Variant = data.get("tag_resistances", {})
+	if tag_resistances is Dictionary:
+		for tag: Variant in tag_resistances:
+			var value: Variant = tag_resistances[tag]
+			if value is float and float(value) >= -1.0 and float(value) <= 1.0:
+				enemy.tag_resistances[StringName(str(tag))] = float(value)
+			else:
+				fail.call("tag_resistances.%s must be a number from -1 to 1" % tag)
+	else:
+		fail.call("\"tag_resistances\" must be an object")
 	enemy.move_speed = _number(data, "speed", 0.0, 50.0, enemy.move_speed, "", fail)
 	enemy.body_radius = _number(data, "radius", 0.1, 3.0, enemy.body_radius, "", fail)
 	enemy.body_height = _number(data, "height", 0.2, 5.0, enemy.body_height, "", fail)
