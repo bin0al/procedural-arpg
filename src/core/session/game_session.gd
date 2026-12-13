@@ -123,6 +123,13 @@ var _characters: Dictionary[int, CharacterSave] = {}
 var _seen_characters: Dictionary[String, bool] = {}
 ## Character id -> its player colour this session (Q31): a returning character keeps it.
 var _colors: Dictionary[String, int] = {}
+## Host: character id -> how a player who left was (E4, Q21), and the region visit
+## they left in. They come back as they were, where they were if the party hasn't
+## travelled since, else at the party's entrance.
+var _held: Dictionary[String, PlayerFighter.Held] = {}
+var _held_visit: Dictionary[String, int] = {}
+## Host: counts regions entered, so a held place is only kept within one visit.
+var _region_visit: int = 0
 ## The region the session is in, or null before the first (and in the E1 arena).
 var region: RegionTicket = null
 ## Host: machines still building the region (peer ids, this one included), and ticks
@@ -268,6 +275,7 @@ func travel(ticket: RegionTicket) -> void:
 	if not is_host():
 		return
 	region = ticket
+	_region_visit += 1
 	_loading = {my_peer_id(): true}
 	_loading_ticks = 0
 	for peer: int in _ready_peers:
@@ -492,7 +500,14 @@ func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 	fighter.level = parsed.character.level
 	fighter.color_index = _color_for(parsed.character.id)
 	fighter.spawn_point = player_spawn + Vector3(float(_players.size()), 0.0, 0.0)
-	world.add_fighter(fighter, fighter.spawn_point)
+	var at: Vector3 = fighter.spawn_point
+	var held: PlayerFighter.Held = _held.get(parsed.character.id)
+	if held != null and fighter.restore_held(held) and _held_visit[parsed.character.id] == _region_visit:
+		at = held.position
+		fighter.spawn_point = held.spawn_point
+	_held.erase(parsed.character.id)
+	_held_visit.erase(parsed.character.id)
+	world.add_fighter(fighter, at)
 
 
 ## A character's player colour (Q31, as ui.md proposes): the one it had earlier this
@@ -513,7 +528,16 @@ func _color_for(character_id: String) -> int:
 func _apply_leave(peer: int, slot: int) -> void:
 	var fighter: PlayerFighter = _players.get(player_key(peer, slot))
 	if fighter != null:
-		world.remove_fighter(fighter)
+		_remove_player(player_key(peer, slot), fighter)
+
+
+## Host: takes a player out of the world, keeping how they were for their return.
+func _remove_player(key: int, fighter: PlayerFighter) -> void:
+	var character: CharacterSave = _characters.get(key)
+	if character != null:
+		_held[character.id] = fighter.hold()
+		_held_visit[character.id] = _region_visit
+	world.remove_fighter(fighter)
 
 
 func _apply_change_class(peer: int, slot: int, class_path: String) -> void:
@@ -909,7 +933,7 @@ func _on_peer_disconnected(peer: int) -> void:
 	for key: int in _players.keys():
 		var player: PlayerFighter = _players.get(key)
 		if player != null and player.owner_peer == peer:
-			world.remove_fighter(player)
+			_remove_player(key, player)
 
 
 # --- Client: replicas -------------------------------------------------------------------

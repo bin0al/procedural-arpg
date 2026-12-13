@@ -425,6 +425,90 @@ func test_players_get_colours_in_join_order_and_keep_them() -> void:
 	assert_eq(PlayerColors.of(8), PlayerColors.of(0), "past eight they repeat")
 
 
+## The host's copy of the first player another machine brought.
+func _remote_on_host() -> PlayerFighter:
+	for player: PlayerFighter in host.session.players():
+		if player.owner_peer != host.session.my_peer_id():
+			return player
+	return null
+
+
+## Bram, worn down: hurt, short of mana and a potion, a skill cooling down, a buff up.
+func _wear_down(fighter: PlayerFighter) -> void:
+	fighter.hp = 420.0
+	fighter.mp = 30.0
+	fighter.item_uses[0] = 2
+	fighter._cooldowns[fighter.skill(1)] = 6.0
+	fighter.buffs.append(Buff.new(null, "Oath", 20.0))
+	fighter.position = Vector3(12.0, 0.0, -7.0)
+
+
+func test_a_dropped_player_comes_back_as_they_were() -> void:
+	_connect_client()
+	var bram: CharacterSave = CharacterSave.create("Bram", "knight")
+	client.session.join_local_character(0, bram)
+	_pump(3)
+	_wear_down(_remote_on_host())
+	_pump(2)
+	host_peer.disconnect_peer(client_peer.get_unique_id())
+	_pump(2)
+	assert_null(_remote_on_host())
+	_connect_client()
+	client.session.join_local_character(0, bram)
+	_pump(3)
+	var back: PlayerFighter = _remote_on_host()
+	assert_not_null(back, "Bram rejoined")
+	if back == null:
+		return
+	assert_almost_eq(back.hp, 420.0, 0.01, "health kept")
+	assert_almost_eq(back.mp, 30.0, 0.5, "mana kept (and regenerating again)")
+	assert_eq(back.item_uses[0], 2, "potions kept")
+	assert_gt(back.cooldown_left(back.skill(1)), 5.0, "the cooldown waited for him")
+	assert_eq(back.buffs.size(), 0, "buffs are dropped")
+	assert_almost_eq(Vector2(back.position.x, back.position.z), Vector2(12.0, -7.0), Vector2(0.2, 0.2), "where he was")
+	var mine: PlayerFighter = client.session.local_player(0)
+	assert_almost_eq(mine.hp, 420.0, 1.0, "and his own machine sees it")
+	assert_eq(mine.item_uses[0], 2)
+
+
+func test_after_travel_a_returning_player_arrives_at_the_entrance() -> void:
+	_connect_client()
+	var bram: CharacterSave = CharacterSave.create("Bram", "knight")
+	client.session.join_local_character(0, bram)
+	_pump(3)
+	_wear_down(_remote_on_host())
+	client.session.leave_local_player(0)
+	_pump(2)
+	host.session.travel(_ticket("village_b", 5))
+	host.session.region_built()
+	client.session.region_built()
+	host.session.gather_players(Vector3(30.0, 0.0, 50.0))
+	_pump(2)
+	client.session.join_local_character(0, bram)
+	_pump(3)
+	var back: PlayerFighter = _remote_on_host()
+	assert_almost_eq(Vector2(back.position.x, back.position.z), Vector2(30.0, 50.0), Vector2(1.5, 1.5), "at the entrance the party used")
+	assert_almost_eq(back.hp, 420.0, 0.01, "still as hurt as he left")
+
+
+func test_a_player_who_left_while_down_is_still_down() -> void:
+	host.session.join_local_character(0, CharacterSave.create("Ada", "knight"))
+	var cass: CharacterSave = CharacterSave.create("Cass", "scholar")
+	host.session.join_local_character(1, cass)
+	var fighter: PlayerFighter = host.session.local_player(1)
+	fighter._die()  # Down, without staging a fight.
+	assert_true(fighter.dead)
+	fighter.respawn_left = 4.0
+	host.session.leave_local_player(1)
+	host.session.join_local_character(1, cass)
+	var back: PlayerFighter = host.session.local_player(1)
+	assert_true(back.dead, "leaving doesn't skip the wait")
+	assert_almost_eq(back.respawn_left, 4.0, 0.01)
+	assert_eq(back.collision_layer, 0, "and nothing can hit him meanwhile")
+	_pump(1)
+	assert_true(back.dead)
+
+
 # --- Entities and events ----------------------------------------------------------------
 
 func test_host_entities_appear_and_leave_on_the_client() -> void:

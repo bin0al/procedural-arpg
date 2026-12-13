@@ -275,6 +275,72 @@ func _die() -> void:
 	respawn_left = RESPAWN_TIME
 
 
+## What a player keeps while away from the session (E4, Q21), so leaving and rejoining
+## never helps: health, mana, being down, cooldowns, potions, the weapon set and a
+## poison. Buffs are dropped, since a buff paused while away would last longer.
+class Held:
+	var class_path: String = ""
+	var position: Vector3 = Vector3.ZERO
+	var spawn_point: Vector3 = Vector3.ZERO
+	var facing: Vector3 = Vector3.FORWARD
+	var hp: float = 0.0
+	var mp: float = 0.0
+	var dead: bool = false
+	var respawn_left: float = 0.0
+	var weapon_set_index: int = 0
+	var item_uses: Array[int] = []
+	var loaded: Array[bool] = []
+	var cooldowns: Dictionary[ActionSpec, float] = {}
+	var poison_dps: float = 0.0
+	var poison_left: float = 0.0
+
+
+func hold() -> Held:
+	var held: Held = Held.new()
+	held.class_path = class_def.resource_path
+	held.position = position
+	held.spawn_point = spawn_point
+	held.facing = facing
+	held.hp = hp
+	held.mp = mp
+	held.dead = dead
+	held.respawn_left = respawn_left
+	held.weapon_set_index = weapon_set_index
+	held.item_uses = item_uses.duplicate()
+	held.loaded = _loaded.duplicate()
+	held.cooldowns = _cooldowns.duplicate()
+	held.poison_dps = _poison_dps
+	held.poison_left = _poison_left
+	return held
+
+
+## Puts back what `held` kept, before the player is added to the world. Returns false
+## (changing nothing) if they now play another class.
+func restore_held(held: Held) -> bool:
+	if held.class_path != class_def.resource_path:
+		return false
+	facing = held.facing
+	hp = clampf(held.hp, 0.0, max_hp)
+	mp = clampf(held.mp, 0.0, max_mp)
+	weapon_set_index = clampi(held.weapon_set_index, 0, maxi(class_def.weapon_sets.size() - 1, 0))
+	if held.item_uses.size() == item_uses.size():
+		item_uses = held.item_uses.duplicate()
+	if held.loaded.size() == _loaded.size():
+		_loaded = held.loaded.duplicate()
+	_cooldowns = held.cooldowns.duplicate()
+	_poison_dps = held.poison_dps
+	_poison_left = held.poison_left
+	_poisoner = null
+	if held.dead:
+		# Down, as they left: _die()'s state without announcing a death again.
+		dead = true
+		hp = 0.0
+		collision_layer = 0
+		collision_mask = 0
+		respawn_left = held.respawn_left
+	return true
+
+
 func _dead_step(dt: float) -> void:
 	respawn_left -= dt
 	if respawn_left <= 0.0:

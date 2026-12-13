@@ -47,7 +47,7 @@ flowchart TD
   E1["E1 Combat prototype ✓"]:::done
   E2["E2 Transport spike ✓"]:::done
   E3["E3 Game state core ✓"]:::done
-  E4["E4 Sessions and joining"]:::eng
+  E4["E4 Sessions and joining ✓"]:::done
   E5["E5 Mapgen layout ✓"]:::done
   E6["E6 World realization ✓"]:::done
   E7["E7 Enemies and AI ✓"]:::done
@@ -179,7 +179,7 @@ Done:
 
 | ID | Work | Notes |
 |---|---|---|
-| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | In progress: `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; and the split-screen camera with edge arrows (Q16) frames each machine's players; joining only in safe areas and rejoining as a character already in the session (Q21) came with E13; menus came with E16; still to do: holding a dropped player's place for their return ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
+| E4 | Sessions and joining: host, join by code, drop-in and drop-out, mixed local and remote players | Done (2026-12-13). `SessionNetwork` opens a running session over ENet with UPnP, joins by code with a password and version check, and falls back to single-player; and the split-screen camera with edge arrows (Q16) frames each machine's players; joining only in safe areas and rejoining as a character already in the session (Q21) came with E13; menus came with E16; and a returning player comes back as they left (Q36) ([multiplayer.md](systems/multiplayer.md#sessions-and-joining-e4)). |
 | E6 | World realization: layout to 3D, height, occlusion fade, navigation, spawn points | Done (2026-12-11). The height layer and relative heights (Q25), basic heightmaps for the forest rooms, `RegionMap` (tiles, heights, void fill, spawns, arrivals; golden-tested), chunked meshes and one-sided collision with ledges, fighters and projectiles following the floor, a Recast navmesh per size class, the dithered wall fade (Q26), and the main scene playing a generated region ([world.md](systems/world.md#realization-e6)). The E1 arena is behind `-- --arena`. |
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Done (2026-12-11). Pure data, golden-tested, contact sheet. The room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Layout, first part: region definitions (`data/regions/`), orientations (Q23), critical paths between exit zones with backtracking and attempt retries, branches, a loop closing with curved or straight generated corridors and their spawn groups (Q24), a contact sheet and golden tests ([mapgen.md](systems/mapgen.md)). `Placeholder_Exit_B` (a copy of Village A's exit, leading to `village_b`) stands in for the second exit until D3. |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Done (2026-12-11). Enemies notice and lose interest through threat alone (Q28): damage and witnessed deaths raise an enemy's threat toward the party, it holds while fighting continues nearby, then decays until the enemy goes home, keeping its damage. Enemies walk the region's navmesh by size class and spread around their target. Enemy definitions are JSON in `data/enemies/` (Q19), and a region's `mob_pool` and `group_size` drive `SpawnPlan` (golden-tested). Specs in `docs/content/enemies/`. Threat numbers, group sizes and spawn spacing are placeholders to tune in play. |
