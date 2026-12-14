@@ -83,7 +83,7 @@ Each enemy defines its **item drop chance**, its **gold range** and which rariti
 
 *Settled* (decided during D8, 2026-12-12).
 
-- **Drops are instanced per player:** each player gets and sees their own drops, so nobody competes for loot. Dead players get none (Q39).
+- **Drops are instanced per player:** each player gets and sees their own drops, so nobody competes for loot. Dead players get none (Q39): `PlayerFighter.dead`, while downed players aren't dead. Characters carry `gold` since E20 (save version 3), with no source until E11.
 - **Party bonuses add up for everyone.** Drop bonuses from gear, skills and attributes (gold found, rarity chances such as ARC's drop rarity, and the like) are summed across the party and apply to every player: with a 20% and a 40% gold bonus in the party, both players get +60%.
 - **World bonuses count once.** A bonus from the world, such as an NPC service that raises gold drops by 40% for an hour, adds 40% for the whole party however many players there are, and still adds to the gear and skill bonuses.
 - **Gold drops are per player** too.
