@@ -20,6 +20,38 @@ class RegionRecord:
 	func to_data() -> Dictionary:
 		return {"seed": str(seed_value), "modifiers": modifiers.to_data(), "explored": explored}
 
+## Where a party that wipes comes back (Q39): the last town it visited, and the last
+## checkpoint room it reached (an index into that region's RegionMap.safe_rooms, which
+## the region's seed makes the same every time).
+class Respawn:
+	## The town's region id and the exit there the party arrived at, or "".
+	var town: String = ""
+	var town_arrival: String = ""
+	## The checkpoint's region id, or "" for none, and its room.
+	var checkpoint_region: String = ""
+	var checkpoint: int = -1
+
+	func to_data() -> Dictionary:
+		return {"town": town, "town_arrival": town_arrival, "checkpoint_region": checkpoint_region, "checkpoint": checkpoint}
+
+	## A Respawn from to_data(), or an error.
+	static func parse(value: Variant) -> Variant:
+		if not value is Dictionary:
+			return "must be an object"
+		var fields: Dictionary = value
+		for key: Variant in fields:
+			if not key in ["town", "town_arrival", "checkpoint_region", "checkpoint"]:
+				return "unknown field \"%s\"" % key
+		var out: Respawn = Respawn.new()
+		for key: String in ["town", "town_arrival", "checkpoint_region"]:
+			if not fields.get(key) is String:
+				return "\"%s\" must be text" % key
+			out.set(key, fields[key])
+		if not SaveFormat.is_whole(fields.get("checkpoint")) or float(fields["checkpoint"]) < -1.0:
+			return "\"checkpoint\" must be a room index, or -1"
+		out.checkpoint = int(fields["checkpoint"])
+		return out
+
 class Result:
 	## Null when there are errors.
 	var campaign: CampaignSave = null
@@ -42,6 +74,7 @@ var regions: Dictionary[String, RegionRecord] = {}
 ## travel points unlocked.
 var quests: Dictionary = {}
 var fast_travel: PackedStringArray = PackedStringArray()
+var respawn: Respawn = Respawn.new()
 var revision: int = 0
 
 
@@ -90,6 +123,7 @@ func to_data() -> Dictionary:
 		"regions": region_data,
 		"quests": quests.duplicate(true),
 		"fast_travel": Array(fast_travel),
+		"respawn": respawn.to_data(),
 		"revision": revision,
 	}
 
@@ -101,7 +135,7 @@ static func parse(source: Dictionary) -> Result:
 	if not upgraded.is_empty():
 		result.error = upgraded
 		return result
-	var known: Array[String] = ["format", "version", "id", "name", "owner", "world_seed", "modifiers", "region", "arrival", "regions", "quests", "fast_travel", "revision"]
+	var known: Array[String] = ["format", "version", "id", "name", "owner", "world_seed", "modifiers", "region", "arrival", "regions", "quests", "fast_travel", "respawn", "revision"]
 	for key: String in data:
 		if not key in known:
 			result.error = "campaign: unknown field \"%s\"" % key
@@ -159,6 +193,11 @@ static func parse(source: Dictionary) -> Result:
 			result.error = "campaign: \"fast_travel\" must list names"
 			return result
 		out.fast_travel.append(point)
+	var respawn_value: Variant = Respawn.parse(data.get("respawn"))
+	if respawn_value is String:
+		result.error = "campaign: respawn: %s" % respawn_value
+		return result
+	out.respawn = respawn_value
 	var revision_value: Variant = data.get("revision")
 	if not SaveFormat.is_whole(revision_value) or float(revision_value) < 0.0:
 		result.error = "campaign: \"revision\" must be a whole number, at least 0"

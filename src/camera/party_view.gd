@@ -130,11 +130,20 @@ func listener_transform() -> Transform3D:
 	return Transform3D(view_basis, middle / count + Vector3.UP * LISTENER_HEIGHT)
 
 
+## Whether the panes follow a local player now (a dead player's body isn't followed,
+## Q39), or null to follow them all. While none is followed, they all are.
+var follows: Callable = Callable()
+
+
 ## One of this machine's players, framed by the panes. `id` must be stable (its slot).
 func add_local(target: Node3D, id: int) -> void:
 	remove_local(target)
 	_locals.append(target)
 	_local_ids.append(id)
+
+
+func _followed(target: Node3D) -> bool:
+	return not follows.is_valid() or follows.call(target)
 
 
 func remove_local(target: Node3D) -> void:
@@ -202,8 +211,11 @@ func _process(delta: float) -> void:
 	var points: Array[Vector3] = []
 	var ids: Array[int] = []
 	_heights.clear()
+	var any_followed: bool = false
+	for target: Node3D in _locals:
+		any_followed = any_followed or (is_instance_valid(target) and _followed(target))
 	for i: int in _locals.size():
-		if is_instance_valid(_locals[i]):
+		if is_instance_valid(_locals[i]) and (not any_followed or _followed(_locals[i])):
 			points.append(_locals[i].global_position)
 			ids.append(_local_ids[i])
 			_heights[_local_ids[i]] = _locals[i].global_position.y

@@ -508,16 +508,24 @@ func revive(at: Vector3) -> void:
 	velocity = Vector3.ZERO
 
 
+## At 0 HP. An enemy dies; a player goes down first (PlayerFighter).
 func _die() -> void:
+	_fall()
 	dead = true
+	died.emit(self)
+
+
+## Stops everything a fighter at 0 HP was doing, and takes it out of collisions.
+func _fall() -> void:
 	hp = 0.0
 	cancel_action()
 	guard = null
 	velocity = Vector3.ZERO
+	buffs.clear()
 	_poison_left = 0.0
+	hit_stop_left = 0.0
 	collision_layer = 0
 	collision_mask = 0
-	died.emit(self)
 
 
 func _move_factor() -> float:

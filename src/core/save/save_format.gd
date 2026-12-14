@@ -8,7 +8,7 @@ extends RefCounted
 
 const CHARACTER: String = "character"
 const CAMPAIGN: String = "campaign"
-const CURRENT: Dictionary[String, int] = {CHARACTER: 2, CAMPAIGN: 1}
+const CURRENT: Dictionary[String, int] = {CHARACTER: 3, CAMPAIGN: 2}
 
 
 ## The upgrade steps for `kind`: step i takes version i + 1 to version i + 2. Each is a
@@ -16,13 +16,27 @@ const CURRENT: Dictionary[String, int] = {CHARACTER: 2, CAMPAIGN: 1}
 static func steps_for(kind: String) -> Array[Callable]:
 	match kind:
 		CHARACTER:
-			return [_character_1_to_2]
+			return [_character_1_to_2, _character_2_to_3]
+		CAMPAIGN:
+			return [_campaign_1_to_2]
 	return []
 
 
 ## Version 2 (E17) records the attribute points spent, none yet.
 static func _character_1_to_2(data: Dictionary) -> String:
 	data["attributes"] = {}
+	return ""
+
+
+## Version 3 (E20) carries gold, which dying costs a share of (Q39): none yet.
+static func _character_2_to_3(data: Dictionary) -> String:
+	data["gold"] = 0
+	return ""
+
+
+## Version 2 (E20) remembers where a wiped party comes back (Q39): nowhere reached yet.
+static func _campaign_1_to_2(data: Dictionary) -> String:
+	data["respawn"] = CampaignSave.Respawn.new().to_data()
 	return ""
 
 

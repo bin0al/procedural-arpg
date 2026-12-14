@@ -32,6 +32,9 @@ var aim_point: Vector3 = Vector3.ZERO
 var primary: bool = false
 var secondary: bool = false
 var modifier: bool = false
+## Interact (A, E) is held: reviving a downed teammate takes a hold (Q39). Its press is
+## also the INTERACT command.
+var interact: bool = false
 ## Skill slots (1-6) whose buttons are held, for hold-to-repeat.
 var held_skills: Array[int] = []
 ## One-shot commands from this tick's presses, in order.
@@ -95,6 +98,7 @@ func copy_state() -> CombatInput:
 	copy.primary = primary
 	copy.secondary = secondary
 	copy.modifier = modifier
+	copy.interact = interact
 	copy.held_skills = held_skills.duplicate()
 	copy.view_time = view_time
 	return copy
@@ -120,6 +124,8 @@ func encode_state() -> PackedByteArray:
 		flags |= 8
 	if has_aim_point:
 		flags |= 16
+	if interact:
+		flags |= 32
 	out.put_u8(flags)
 	var held: int = 0
 	for slot: int in held_skills:
@@ -149,6 +155,7 @@ static func decode_state(bytes: PackedByteArray) -> CombatInput:
 	input.modifier = (flags & 4) != 0
 	input.uses_pointer = (flags & 8) != 0
 	input.has_aim_point = (flags & 16) != 0
+	input.interact = (flags & 32) != 0
 	var held: int = data.get_u8()
 	for slot: int in range(1, SKILL_SLOTS + 1):
 		if (held & (1 << (slot - 1))) != 0:

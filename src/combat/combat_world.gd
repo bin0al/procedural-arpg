@@ -80,7 +80,7 @@ func step(dt: float) -> void:
 	for projectile: Projectile in projectiles.duplicate():
 		if not projectile.sim_step(dt):
 			remove_projectile(projectile)
-	# Dead enemies leave; dead players wait to respawn.
+	# Dead enemies leave; dead players stay until the party brings them back (Q39).
 	for fighter: Fighter in fighters.duplicate():
 		if fighter.dead and fighter.team == Fighter.Team.ENEMIES:
 			remove_fighter(fighter)

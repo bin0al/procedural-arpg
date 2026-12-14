@@ -90,7 +90,7 @@ func _process(delta: float) -> void:
 		return
 	_notice_left -= delta
 	var color: Color = PlayerColors.of(fighter.color_index)
-	_icon.set_look(fighter.class_def.display_name.left(1), color, fighter.level, fighter.dead)
+	_icon.set_look(fighter.class_def.display_name.left(1), color, fighter.level, fighter.dead or fighter.downed)
 	_name.text = fighter.player_name if not fighter.player_name.is_empty() else fighter.class_def.display_name
 	_hp.max_value = maxf(fighter.max_hp, 1.0)
 	_hp.value = fighter.hp
@@ -145,7 +145,14 @@ func _status_text() -> String:
 	if _notice_left > 0.0:
 		parts.append(_notice)
 	if fighter.dead:
-		parts.append("Down, back in %.1fs" % maxf(fighter.respawn_left, 0.0))
+		parts.append("Dead: back at the next town or checkpoint")
+	elif fighter.downed:
+		var down: String = "DOWN %d%%" % roundi(fighter.death_bar * 100.0)
+		if fighter.revive_bar > 0.0:
+			down += ", revived %d%%" % roundi(fighter.revive_bar * 100.0)
+		parts.append(down)
+	elif fighter.reviving_id != 0:
+		parts.append("Reviving")
 	var weapon: WeaponSet = fighter.current_weapon()
 	var text: String = "Set %d: %s" % [fighter.weapon_set_index + 1, weapon.display_name]
 	if weapon.primary != null and weapon.primary.effect is ProjectileEffect and (weapon.primary.effect as ProjectileEffect).uses_load:

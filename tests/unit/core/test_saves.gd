@@ -4,7 +4,7 @@ extends GutTest
 ## handing out characters and keeping a campaign's regions.
 
 const IV: PackedByteArray = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-const GOLDEN_ENVELOPE: String = "6a87f73cf7e940425bb697520cb98ad5158dbba77481eaff0d3c8117b453c3b2"
+const GOLDEN_ENVELOPE: String = "e06eba1dc7b78c77735919ca89af5042b822258aefbc3071261634e5d79a1a09"
 ## tools/save-tool/test/ reads this same file, so the two decoders agree.
 const FIXTURE: String = "res://tests/support/fixture_character.sav"
 ## The same character, sealed by tools/save-tool/.
@@ -18,6 +18,7 @@ func _fixture_character() -> CharacterSave:
 	character.level = 3
 	character.xp = 250
 	character.attributes = {Stat.MIGHT: 1, Stat.SPIRIT: 1}
+	character.gold = 120
 	character.revision = 7
 	return character
 
@@ -77,7 +78,8 @@ func test_a_character_round_trips() -> void:
 func test_character_errors() -> void:
 	var good: Dictionary = _fixture_character().to_data()
 	var cases: Dictionary[String, Callable] = {
-		"unknown field": func(d: Dictionary) -> void: d["gold"] = 9999,
+		"unknown field": func(d: Dictionary) -> void: d["silver"] = 9999,
+		"\"gold\" must be": func(d: Dictionary) -> void: d["gold"] = -5,
 		"\"id\" must be": func(d: Dictionary) -> void: d["id"] = "../../etc",
 		"\"name\" must be": func(d: Dictionary) -> void: d["name"] = "x".repeat(40),
 		"\"class\" must name": func(d: Dictionary) -> void: d["class"] = "../knight",
@@ -107,7 +109,18 @@ func test_a_version_1_character_has_spent_no_points() -> void:
 	var result: CharacterSave.Result = CharacterSave.parse(data)
 	assert_eq(result.error, "")
 	assert_eq(result.character.attributes, {} as Dictionary[StringName, int])
-	assert_eq(result.character.to_data()["version"], 2)
+	assert_eq(result.character.gold, 0, "and carries no gold")
+	assert_eq(result.character.to_data()["version"], 3)
+
+
+func test_a_version_2_character_carries_no_gold() -> void:
+	var data: Dictionary = _fixture_character().to_data()
+	data["version"] = 2
+	data.erase("gold")
+	var result: CharacterSave.Result = CharacterSave.parse(data)
+	assert_eq(result.error, "")
+	assert_eq(result.character.gold, 0)
+	assert_eq(result.character.level, 3, "the rest stays")
 
 
 func test_old_versions_upgrade_step_by_step() -> void:
@@ -133,11 +146,30 @@ func test_a_campaign_round_trips_with_full_seeds() -> void:
 	campaign.fast_travel.append("village_a")
 	var record: CampaignSave.RegionRecord = campaign.region_record("forest_test", GenModifiers.new())
 	record.explored = "abc="
+	campaign.respawn.town = "village_a"
+	campaign.respawn.town_arrival = "forest_test"
+	campaign.respawn.checkpoint_region = "forest_test"
+	campaign.respawn.checkpoint = 2
 	var back: CampaignSave.Result = CampaignSave.parse(SaveEnvelope.open(SaveEnvelope.seal(campaign.to_data())).data)
 	assert_eq(back.error, "")
 	assert_eq(back.campaign.world_seed, 0x7FFF_FFFF_FFFF_FFF1, "63-bit seeds survive JSON")
 	assert_eq(back.campaign.regions["forest_test"].seed_value, record.seed_value)
+	assert_eq(back.campaign.respawn.checkpoint, 2)
 	assert_eq(back.campaign.to_data(), campaign.to_data())
+
+
+func test_a_version_1_campaign_has_reached_nowhere_to_respawn() -> void:
+	var data: Dictionary = CampaignSave.create("Old Road", 9, "forest_test", "village_a").to_data()
+	data["version"] = 1
+	data.erase("respawn")
+	var result: CampaignSave.Result = CampaignSave.parse(data)
+	assert_eq(result.error, "")
+	assert_eq(result.campaign.respawn.town, "")
+	assert_eq(result.campaign.respawn.checkpoint, -1)
+	assert_eq(result.campaign.to_data()["version"], 2)
+	data["version"] = 2
+	data["respawn"] = {"town": "village_a", "town_arrival": "", "checkpoint_region": "", "checkpoint": -3}
+	assert_string_contains(CampaignSave.parse(data).error, "respawn: \"checkpoint\" must be")
 
 
 func test_a_regions_seed_derives_from_the_world_and_stays() -> void:

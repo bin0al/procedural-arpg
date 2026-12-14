@@ -3,7 +3,11 @@ extends Node3D
 ## prototype spirits waiting at their spawn points. The party starts in Village A, a
 ## placeholder town (a safe area); its exit leads to the forest, and the forest's far
 ## exit to Village B. At an exit the host presses Interact (E, A) twice to travel; the
-## whole session goes, through a load screen (E13). Press Start on a controller, or
+## whole session goes, through a load screen (E13). A player at 0 HP goes down; holding
+## Interact beside them revives them. Nobody travels while a player is down, and while
+## the host's player is dead anyone standing may lead. The dead come back when the party
+## reaches a town or checkpoint room, and a party that wipes comes back at its last
+## checkpoint, or its last town (E20, Q39). Press Start on a controller, or
 ## Enter on the keyboard, to join; up to four local players. `-- --arena` plays the E1
 ## arena instead: an open floor with a few pillars. `-- --region=forest_test` starts
 ## elsewhere, `-- --region-seed=N` gives the starting region another layout, and
@@ -11,7 +15,7 @@ extends Node3D
 ## (Q29). Joining machines get the host's region, seed and modifiers.
 ##
 ## Select (Esc) opens the pause menu (E16): settings, opening to friends, leaving, and
-## dev tools (change class, respawn every enemy group, gain a level). Start (Tab) opens
+## dev tools (change class, respawn every enemy group, gain a level, go down). Start (Tab) opens
 ## the character menu (E17): attribute points after a level-up, then skills. It pauses the game unless
 ## another machine is connected (Q34). Run with `-- --demo` for a bot Knight
 ## that walks into the nearest group and fights, for visual checks without input; it
@@ -110,6 +114,10 @@ var _confirm_left: float = 0.0
 var _last_hit: Dictionary[PlayerFighter, int] = {}
 var _message_text: String = ""
 var _message_left: float = 0.0
+## Host: the party reached a checkpoint room in the region it's in, this visit (Q39).
+var _checkpoint_this_visit: bool = false
+## Host: the travel in progress brings a wiped party back: revive it on arrival.
+var _wipe_travel: bool = false
 var _schemes: Dictionary[int, ControlScheme] = {}
 var _class_index: Dictionary[int, int] = {}
 var _wave: int = 0
@@ -136,6 +144,7 @@ func _ready() -> void:
 	_world.world_seed = arena_seed
 	_view = PartyView.new()
 	_view.name = "View"
+	_view.follows = func(target: Node3D) -> bool: return not (target as Fighter).dead
 	add_child(_view)
 	_style = WorldStyle.new()
 	_style.environment = ($WorldEnvironment as WorldEnvironment).environment
@@ -181,6 +190,16 @@ func _ready() -> void:
 		var hurt: PlayerFighter = result.target as PlayerFighter
 		if hurt != null:
 			_last_hit[hurt] = Time.get_ticks_msec())
+	_session.player_downed.connect(func(fighter: PlayerFighter) -> void:
+		_message("%s is down: hold Interact (E / A) beside them to revive" % _who(fighter)))
+	_session.player_revived.connect(func(fighter: PlayerFighter) -> void:
+		_message("%s is back on their feet" % _who(fighter)))
+	_session.player_died.connect(func(fighter: PlayerFighter, xp_lost: int, gold_lost: int) -> void:
+		_message("%s died (lost %d XP and %d gold): back at the next town or checkpoint" % [_who(fighter), xp_lost, gold_lost]))
+	_session.party_fell.connect(func() -> void: _message("The party has fallen"))
+	_session.party_wiped.connect(_respawn_party)
+	_session.travel_requested.connect(_on_travel_requested)
+	_session.told.connect(_message)
 	_load_screen = LoadScreen.new()
 	add_child(_load_screen)
 	_menus = GameMenus.new()
@@ -254,6 +273,8 @@ func _physics_process(delta: float) -> void:
 	if _explored != null and Engine.get_physics_frames() % 4 == 0:
 		for fighter: PlayerFighter in _session.players():
 			_explored.reveal(Vector2(fighter.global_position.x, fighter.global_position.z))
+	if Engine.get_physics_frames() % 15 == 0:
+		_track_checkpoint()
 	var bot: PlayerFighter = _session.local_player(DEMO_SLOT) if _demo else null
 	if bot != null:
 		if not _demo_placed:
@@ -446,10 +467,17 @@ func _spawn_enemy(enemy_id: String, at: Vector3, index: int) -> void:
 
 
 func _respawn_groups() -> void:
+	_wave += 1
+	_reset_groups()
+
+
+## Every enemy group back as it started this wave: the ones killed come back (Q39).
+func _reset_groups() -> void:
 	for fighter: Fighter in _world.fighters.duplicate():
 		if fighter.team == Fighter.Team.ENEMIES:
 			_world.remove_fighter(fighter)
-	_wave += 1
+	for projectile: Projectile in _world.projectiles.duplicate():
+		_world.remove_projectile(projectile)
 	_spawn_groups()
 
 
@@ -557,11 +585,15 @@ func _enter_region(ticket: RegionTicket) -> void:
 	_world.navigation = null
 	_travel_to = ""
 	_confirm_left = 0.0
+	_checkpoint_this_visit = false
 	_last_hit.clear()  # Fights stay in the region they were in.
 	var errors: PackedStringArray = _stage.build(ticket, _world)
 	if not errors.is_empty():
 		push_error("Region %s: %s" % [ticket.region_id, "; ".join(errors)])
 		_map = null
+		if _wipe_travel and _session.is_host():
+			_wipe_travel = false
+			_session.revive_party(_session.player_spawn)
 		_session.region_built()
 		return
 	_map = _stage.map
@@ -577,7 +609,16 @@ func _enter_region(ticket: RegionTicket) -> void:
 	_build_map()
 	_saves.track_explored(ticket.region_id if _session.is_host() else "", _explored)
 	if _session.is_host():
-		_session.gather_players(_stage.arrival_point())
+		var arrival: Vector3 = _stage.arrival_point()
+		if ticket.checkpoint >= 0 and _map.checkpoint_point(ticket.checkpoint) != null:
+			arrival = _map.checkpoint_point(ticket.checkpoint)
+		_session.gather_players(arrival)
+		if _wipe_travel:
+			_wipe_travel = false
+			_session.revive_party(arrival)
+		if _region.safe:
+			_saves.campaign.respawn.town = ticket.region_id
+			_saves.campaign.respawn.town_arrival = ticket.arrival
 		_wave = 0
 		_spawn_groups()
 		_saves.save_campaign()
@@ -590,7 +631,9 @@ func _enter_region(ticket: RegionTicket) -> void:
 # --- Travel (E13, Q22) -------------------------------------------------------------------
 
 ## Interact at an exit: the host asks to travel, then confirms with a second press.
-## Others are told only the host can.
+## Others are told only the host can, except while the host's player is dead (Q39);
+## nobody can while a player is down. A guest's confirmed press asks the host, who
+## checks it again.
 func _travel_input(slot: int, input: CombatInput) -> void:
 	var fighter: PlayerFighter = _session.local_player(slot)
 	if _map == null or fighter == null or (_map_overlay != null and _map_overlay.mode == MapOverlay.Mode.FULL):
@@ -599,25 +642,105 @@ func _travel_input(slot: int, input: CombatInput) -> void:
 	if destination.is_empty():
 		return
 	input.commands.erase(CombatInput.INTERACT)
-	if not _session.is_host():
-		_message("Only the host can lead the party on")
-		return
-	if not RegionStage.has_region(destination):
-		_message("Nothing lies beyond yet (%s)" % destination.capitalize())
-		return
-	var fighting: String = _fight_blocking_travel(fighter)
-	if not fighting.is_empty():
-		_message(fighting)
+	var problem: String = _session.travel_refusal(fighter)
+	if problem.is_empty() and not RegionStage.has_region(destination):
+		problem = "Nothing lies beyond yet (%s)" % destination.capitalize()
+	if problem.is_empty() and _session.is_host():
+		problem = _fight_blocking_travel(fighter)
+	if not problem.is_empty():
+		_message(problem)
 		return
 	if _travel_to == destination and _confirm_left > 0.0:
 		_travel_to = ""
 		_confirm_left = 0.0
 		Sfx.play("ui.press")
-		_session.travel(_saves.travel_ticket(destination, _session.region.region_id, _generation_modifiers()))
+		_session.request_travel(slot, destination)
 		return
 	_travel_to = destination
 	_confirm_left = CONFIRM_SECONDS
 	Sfx.play("ui.toggle")
+
+
+## Host: `fighter` confirmed travel toward `destination`: checked again here, since a
+## guest's request left their machine a moment ago.
+func _on_travel_requested(fighter: PlayerFighter, destination: String) -> void:
+	var problem: String = _session.travel_refusal(fighter)
+	if _map == null or _map.exit_near(fighter.global_position, EXIT_RADIUS + 1.0) != destination:
+		problem = "Too far from the way to %s" % destination.capitalize()
+	elif problem.is_empty() and not RegionStage.has_region(destination):
+		problem = "Nothing lies beyond yet (%s)" % destination.capitalize()
+	elif problem.is_empty():
+		problem = _fight_blocking_travel(fighter)
+	if not problem.is_empty():
+		_session.tell(fighter.owner_peer, problem)
+		return
+	_session.travel(_saves.travel_ticket(destination, _session.region.region_id, _generation_modifiers()))
+
+
+# --- Down, death and wipes (E20, Q39) ----------------------------------------------------
+
+## A player's name for messages.
+static func _who(fighter: PlayerFighter) -> String:
+	if fighter == null:
+		return "Someone"
+	return fighter.player_name if not fighter.player_name.is_empty() else fighter.class_def.display_name
+
+
+## Host: a standing player in a checkpoint room makes it where a wiped party comes back.
+func _track_checkpoint() -> void:
+	if not _session.is_host() or _map == null or _session.region == null:
+		return
+	for fighter: PlayerFighter in _session.players():
+		if fighter.dead or fighter.downed:
+			continue
+		var room: int = _map.checkpoint_at(fighter.global_position)
+		if room >= 0:
+			_saves.campaign.respawn.checkpoint_region = _session.region.region_id
+			_saves.campaign.respawn.checkpoint = room
+			_checkpoint_this_visit = true
+			return
+
+
+## Host: the whole party died. It comes back at the checkpoint reached in this region;
+## failing that, at the last town it visited; failing that, at the last checkpoint in an
+## earlier region; and if it has reached none of those, where it arrived in this
+## region. The region's killed enemies come back; travelling regenerates them anyway.
+func _respawn_party() -> void:
+	var here: RegionTicket = _session.region
+	if _map == null or here == null:
+		_session.revive_party(_session.player_spawn)  # The E1 arena.
+		_reset_groups()
+		return
+	var respawn: CampaignSave.Respawn = _saves.campaign.respawn
+	if _checkpoint_this_visit and respawn.checkpoint_region == here.region_id:
+		var point: Variant = _map.checkpoint_point(respawn.checkpoint)
+		if point != null:
+			_session.revive_party(point)
+			_reset_groups()
+			return
+	if not respawn.town.is_empty() and RegionStage.has_region(respawn.town):
+		_wipe_travel = true
+		_session.travel(_saves.travel_ticket(respawn.town, respawn.town_arrival, _generation_modifiers()))
+		return
+	if not respawn.checkpoint_region.is_empty() and RegionStage.has_region(respawn.checkpoint_region):
+		_wipe_travel = true
+		var ticket: RegionTicket = _saves.travel_ticket(respawn.checkpoint_region, "", _generation_modifiers())
+		ticket.checkpoint = respawn.checkpoint
+		_session.travel(ticket)
+		return
+	_session.revive_party(_stage.arrival_point())
+	_reset_groups()
+
+
+## The downed teammate `fighter` could start reviving now, or null.
+func _revivable_near(fighter: PlayerFighter) -> PlayerFighter:
+	if fighter.dead or fighter.downed or fighter.reviving_id != 0:
+		return null
+	for other: PlayerFighter in _session.players():
+		if other != fighter and other.downed and not other.dead \
+				and fighter.flat_distance_to(other) <= DownRules.shared().revive_reach:
+			return other
+	return null
 
 
 ## Why `fighter` can't travel now, or "": an enemy is fighting them, or they were hit
@@ -642,14 +765,20 @@ func _refresh_prompt(delta: float) -> void:
 		text = _message_text
 	elif _confirm_left > 0.0:
 		text = "Travel to %s? Press Interact (E / A) again to go" % _travel_to.capitalize()
-	elif _map != null and _session.is_host():
+	else:
 		for slot: int in _schemes:
 			var fighter: PlayerFighter = _session.local_player(slot)
-			if fighter != null:
+			if fighter == null:
+				continue
+			var downed: PlayerFighter = _revivable_near(fighter)
+			if downed != null:
+				text = "Hold Interact (E / A) to revive %s" % _who(downed)
+				break
+			if _map != null and _session.travel_refusal(fighter).is_empty():
 				var destination: String = _map.exit_near(fighter.global_position, EXIT_RADIUS)
 				if not destination.is_empty():
 					text = "Interact (E / A): travel to %s" % destination.capitalize()
-				break
+					break
 	if text.is_empty():
 		_update_prompt()
 	else:
@@ -722,6 +851,7 @@ func _map_input(slot: int, input: CombatInput, delta: float) -> void:
 	if input.has_command(CombatInput.skill_command(2)):
 		input.commands.erase(CombatInput.skill_command(2))
 		_map_overlay.show_all = not _map_overlay.show_all
+	input.interact = false
 	if input.has_command(CombatInput.INTERACT) and _map_overlay.cursor_visible:
 		input.commands.erase(CombatInput.INTERACT)
 		go = true
@@ -856,7 +986,7 @@ func _demo_input(fighter: PlayerFighter) -> CombatInput:
 	if not fighter.aim_locked and not fighter.dead:
 		input.commands.append(CombatInput.AIM_LOCK)
 	var target: Fighter = _world.closest_opponent(fighter, 80.0 if _map == null else 2000.0)
-	if target == null or fighter.dead:
+	if target == null or fighter.dead or fighter.downed:
 		return input
 	var offset: Vector3 = target.global_position - fighter.global_position
 	var toward: Vector2 = Vector2(offset.x, offset.z).normalized()
@@ -959,6 +1089,11 @@ func _pause_page(slot: int) -> MenuPage:
 			var fighter: PlayerFighter = _session.local_player(slot)
 			if fighter != null:
 				_session.grant_xp(fighter, ProgressionTable.shared().xp_to_next(fighter.level) - fighter.xp)
+			_menus.close())
+		page.add_button("Go down", func() -> void:
+			var fighter: PlayerFighter = _session.local_player(slot)
+			if fighter != null and not fighter.downed and not fighter.dead:
+				fighter.receive_periodic_damage(fighter.hp + fighter.max_hp)
 			_menus.close())
 	if _session.is_host() and slot == _host_slot():
 		page.add_button("Leave Game and End Session", func() -> void: _menus.push(_confirm_end_page()))

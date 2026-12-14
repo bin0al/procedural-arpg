@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "death_seconds": 20,
+  "hit_speedup": 2,
+  "recent_hit_seconds": 1,
+  "revive_seconds": 10,
+  "revive_reach": 2,
+  "revive_hp": 0.2,
+  "downed_threat": 0.1,
+  "xp_loss": 0.3,
+  "gold_loss": 0.3,
+  "wipe_seconds": 4
+}

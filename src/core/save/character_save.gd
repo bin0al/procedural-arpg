@@ -8,7 +8,8 @@ extends RefCounted
 ## the level. `attributes` holds the points the player spent per attribute, apart from
 ## the class's starting spread (and later gear), so a respec can come later; unspent
 ## points follow from the level and what was spent. Skill points bank until skill trees
-## exist. Gear is a placeholder until E11.
+## exist. Gold (E20) has no source until E11; dying costs a share of it (Q39). Gear is a
+## placeholder until E11.
 
 const NAME_MAX: int = 24
 const CLASS_DIR: String = "res://data/combat/classes"
@@ -22,6 +23,7 @@ var level: int = 1
 var xp: int = 0
 ## Attribute (Stat.ATTRIBUTES) -> points spent on it.
 var attributes: Dictionary[StringName, int] = {}
+var gold: int = 0
 ## Placeholder for E11's gear records.
 var gear: Array = []
 ## Generation modifiers the character's gear and skills carry (Q29).
@@ -74,6 +76,7 @@ func to_data() -> Dictionary:
 		"level": level,
 		"xp": xp,
 		"attributes": spent,
+		"gold": gold,
 		"gear": gear.duplicate(true),
 		"modifiers": modifiers.to_data(),
 		"revision": revision,
@@ -94,7 +97,7 @@ static func parse(source: Dictionary) -> Result:
 		result.error = upgraded
 		return result
 	for key: String in data:
-		if not key in ["format", "version", "id", "name", "class", "level", "xp", "attributes", "gear", "modifiers", "revision"]:
+		if not key in ["format", "version", "id", "name", "class", "level", "xp", "attributes", "gold", "gear", "modifiers", "revision"]:
 			result.error = "character: unknown field \"%s\"" % key
 			return result
 	var out: CharacterSave = CharacterSave.new()
@@ -112,13 +115,14 @@ static func parse(source: Dictionary) -> Result:
 		result.error = "character: \"class\" must name a class"
 		return result
 	out.class_id = class_value
-	for field: String in ["level", "xp", "revision"]:
+	for field: String in ["level", "xp", "gold", "revision"]:
 		var value: Variant = data.get(field)
 		if not SaveFormat.is_whole(value) or float(value) < (1.0 if field == "level" else 0.0):
 			result.error = "character: \"%s\" must be a whole number, at least %d" % [field, 1 if field == "level" else 0]
 			return result
 	out.level = int(data["level"])
 	out.xp = int(data["xp"])
+	out.gold = int(data["gold"])
 	out.revision = int(data["revision"])
 	var spent: Variant = data.get("attributes")
 	if not spent is Dictionary:

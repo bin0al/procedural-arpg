@@ -119,6 +119,90 @@ func test_no_travel_mid_fight() -> void:
 	assert_eq(session.region.region_id, "village_a")
 
 
+# --- Down, revive and death (E20, Q39) ---------------------------------------------------
+
+## Down, then the death bar runs out.
+func _kill(player: PlayerFighter) -> void:
+	player.receive_periodic_damage(player.hp + player.max_hp)
+	player._expire()
+
+
+func test_a_downed_player_holds_the_party_and_town_brings_the_dead_back() -> void:
+	var arena: Node3D = _arena()
+	await wait_physics_frames(3)
+	var world: CombatWorld = arena.get_node("World") as CombatWorld
+	var session: GameSession = arena.get_node("Session") as GameSession
+	(arena.get("_router") as LocalInputRouter).players.join(LocalPlayers.KEYBOARD_MOUSE)
+	await wait_physics_frames(5)
+	session.join_local_player(1, preload("res://data/combat/classes/ranger.tres"))
+	var friend: PlayerFighter = session.local_player(1)
+	friend.receive_periodic_damage(friend.max_hp * 10.0)
+	assert_true(friend.downed)
+	_interact(arena)
+	_interact(arena)
+	assert_eq(session.region.region_id, "village_a", "nobody leaves while a player is down")
+	assert_string_contains(arena.get("_message_text"), "is down")
+	friend._expire()
+	await wait_physics_frames(2)
+	assert_false(friend.dead, "standing in a town brings the dead back at once")
+	assert_eq(world.players().size(), 2)
+	_interact(arena)
+	_interact(arena)
+	assert_eq(session.region.region_id, "forest_test")
+
+
+func test_a_wiped_party_comes_back_in_the_last_town() -> void:
+	var arena: Node3D = _arena()
+	await wait_physics_frames(3)
+	var world: CombatWorld = arena.get_node("World") as CombatWorld
+	var session: GameSession = arena.get_node("Session") as GameSession
+	var saves: SaveSession = arena.get("_saves") as SaveSession
+	(arena.get("_router") as LocalInputRouter).players.join(LocalPlayers.KEYBOARD_MOUSE)
+	await wait_physics_frames(5)
+	assert_eq(saves.campaign.respawn.town, "village_a", "the town is remembered")
+	_interact(arena)
+	_interact(arena)
+	await wait_process_frames(4)
+	await wait_physics_frames(3)
+	assert_eq(session.region.region_id, "forest_test")
+	var player: PlayerFighter = world.players()[0]
+	_kill(player)
+	session.party_wiped.emit()
+	await wait_process_frames(4)
+	await wait_physics_frames(3)
+	assert_eq(session.region.region_id, "village_a", "back in town")
+	assert_false(player.dead)
+	assert_almost_eq(player.hp, player.max_hp, 0.01)
+	var arrival: Vector3 = world.terrain.arrivals["forest_test"]
+	assert_lt(Vector2(player.position.x - arrival.x, player.position.z - arrival.z).length(), 2.0, "where the party arrived in town")
+
+
+func test_a_wiped_party_comes_back_at_the_checkpoint_it_reached() -> void:
+	var arena: Node3D = _arena("forest_test", "village_a")
+	await wait_physics_frames(3)
+	var world: CombatWorld = arena.get_node("World") as CombatWorld
+	var session: GameSession = arena.get_node("Session") as GameSession
+	var saves: SaveSession = arena.get("_saves") as SaveSession
+	(arena.get("_router") as LocalInputRouter).players.join(LocalPlayers.KEYBOARD_MOUSE)
+	await wait_physics_frames(5)
+	# No forest room is a checkpoint yet: make the arrival's surroundings one.
+	var arrival: Vector3 = world.terrain.arrivals["village_a"]
+	world.terrain.safe_rooms.append(Rect2i(floori(arrival.x) - 5, floori(arrival.z) - 5, 10, 10))
+	await wait_physics_frames(20)
+	assert_eq(saves.campaign.respawn.checkpoint_region, "forest_test", "reaching it is remembered")
+	var groups: int = world.living(Fighter.Team.ENEMIES).size()
+	world.remove_fighter(world.living(Fighter.Team.ENEMIES)[0])
+	var player: PlayerFighter = world.players()[0]
+	player.global_position = world.terrain.spawns[0].position
+	_kill(player)
+	session.party_wiped.emit()
+	await wait_physics_frames(2)
+	assert_eq(session.region.region_id, "forest_test", "no travel")
+	assert_false(player.dead)
+	assert_lt(Vector2(player.position.x - arrival.x, player.position.z - arrival.z).length(), 3.0, "back at the checkpoint")
+	assert_eq(world.living(Fighter.Team.ENEMIES).size(), groups, "the killed enemies are back")
+
+
 # --- Menus (E16) --------------------------------------------------------------------------
 
 ## A game started from the main menu: Bram's campaign, saved in memory, played from the

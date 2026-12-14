@@ -6,7 +6,9 @@ extends Node3D
 ## would land), hit flashes and a shake during hit-stop. Until there are animations, a
 ## bar over each fighter fills through its wind-up and recovery. A player's aim lock
 ## shows as a line from their ring to the first enemy it meets. Ground cues (ring, aim
-## line, guard arc, swing) are GroundOverlays, so they lie on slopes.
+## line, guard arc, swing) are GroundOverlays, so they lie on slopes. A downed player
+## lies on the ground under their death bar (crimson) and revive bar (white, while it
+## fills); a dead one lies there greyed out until the party brings them back (Q39).
 
 const FLASH_TIME: float = 0.15
 const GUARD_RADIUS: float = 1.2
@@ -24,6 +26,11 @@ const PHASE_BAR_SIZE: Vector2 = Vector2(1.2, 0.17)
 const PHASE_BAR_MIN_TIME: float = 0.1
 const PLAYER_WIND_UP_COLOR: Color = Color(1.0, 0.8, 0.3)
 const RECOVERY_COLOR: Color = Color(0.6, 0.7, 0.85)
+const DEATH_BAR_COLOR: Color = Color(0.85, 0.12, 0.15)
+const REVIVE_BAR_COLOR: Color = Color(0.95, 0.95, 0.9)
+const DEAD_TINT: Color = Color(0.35, 0.35, 0.38)
+## A downed player's bars float this high over them, the revive bar just above on screen.
+const DOWN_BAR_HEIGHT: float = 1.3
 
 static var _bar_back_material: StandardMaterial3D
 static var _bar_fill_materials: Dictionary[Color, StandardMaterial3D] = {}
@@ -35,6 +42,9 @@ var _bob_phase: float = 0.0
 var _time: float = 0.0
 var _facing_root: Node3D
 var _bob_root: Node3D
+## The body and its nose: they lie down when a player is down or dead.
+var _body_root: Node3D
+var _color: Color = Color.WHITE
 var _material: StandardMaterial3D
 var _guard: GroundOverlay
 var _swing: GroundOverlay
@@ -45,6 +55,8 @@ var _ring: GroundOverlay
 var _aim_line: GroundOverlay
 var _phase_bar: Node3D
 var _phase_fill: MeshInstance3D
+var _death_bar: Node3D
+var _revive_bar: Node3D
 var _flash_left: float = 0.0
 var _flash_color: Color = Color.WHITE
 var _base_glow: Color = Color.BLACK
@@ -62,6 +74,9 @@ func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.
 	add_child(_facing_root)
 	_bob_root = Node3D.new()
 	_facing_root.add_child(_bob_root)
+	_body_root = Node3D.new()
+	_bob_root.add_child(_body_root)
+	_color = color
 
 	var capsule: CapsuleMesh = CapsuleMesh.new()
 	capsule.radius = target.body_radius
@@ -77,7 +92,7 @@ func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.
 	var body: MeshInstance3D = MeshInstance3D.new()
 	body.mesh = capsule
 	body.position.y = target.body_height * 0.5
-	_bob_root.add_child(body)
+	_body_root.add_child(body)
 
 	var nose_mesh: BoxMesh = BoxMesh.new()
 	nose_mesh.size = Vector3(0.16, 0.16, 0.4)
@@ -88,7 +103,7 @@ func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.
 	var nose: MeshInstance3D = MeshInstance3D.new()
 	nose.mesh = nose_mesh
 	nose.position = Vector3(0.0, target.body_height * 0.75, -target.body_radius - 0.1)
-	_bob_root.add_child(nose)
+	_body_root.add_child(nose)
 
 	if target.team == Fighter.Team.PLAYERS:
 		# Players stand on a ring in their player colour, a cue enemies never use.
@@ -121,6 +136,9 @@ func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.
 	add_child(_status)
 
 	_add_phase_bar(target.body_height + 0.45 + (FLOAT_HEIGHT if floating else 0.0))
+	if target is PlayerFighter:
+		_death_bar = _new_bar(DOWN_BAR_HEIGHT, _bar_fill_material(DEATH_BAR_COLOR))
+		_revive_bar = _new_bar(DOWN_BAR_HEIGHT, _bar_fill_material(REVIVE_BAR_COLOR))
 
 	target.hit_taken.connect(_on_hit_taken)
 
@@ -130,7 +148,9 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	position = fighter.render_offset
-	_bob_root.visible = not fighter.dead
+	var player: PlayerFighter = fighter as PlayerFighter
+	_bob_root.visible = not fighter.dead or player != null
+	_update_fallen(player)
 	_facing_root.basis = Basis.looking_at(fighter.facing, Vector3.UP)
 	var lift: float = FLOAT_HEIGHT + 0.08 * sin(_time * 2.4 + _bob_phase) if _floating else 0.0
 	var frozen: bool = fighter.hit_stop_left > 0.0 or fighter.timeline.phase == ActionTimeline.Phase.HIT_STOP
@@ -188,8 +208,12 @@ func _update_status() -> void:
 	var text: String = ""
 	var enemy: EnemyFighter = fighter as EnemyFighter
 	var player: PlayerFighter = fighter as PlayerFighter
-	if fighter.dead and player != null:
-		text = "Down %.1f" % maxf(player.respawn_left, 0.0)
+	if player != null and player.dead:
+		text = "Dead"
+	elif player != null and player.downed:
+		text = "Down"
+	elif player != null and player.reviving_id != 0:
+		text = "Reviving"
 	elif enemy != null and enemy.stun_left > 0.0:
 		text = "Stunned"
 	elif fighter.is_poisoned():
@@ -225,27 +249,62 @@ func _update_aim_line() -> void:
 
 
 func _add_phase_bar(height: float) -> void:
+	_phase_bar = _new_bar(height, null)
+	_phase_fill = _phase_bar.get_child(1) as MeshInstance3D
+
+
+## A hidden bar at `height`: its back, then its fill (child 1), growing from the left.
+func _new_bar(height: float, fill_material: StandardMaterial3D) -> Node3D:
 	if _bar_back_material == null:
 		_bar_back_material = _overlay_material(Color(0.05, 0.05, 0.08, 0.6), 1)
-	_phase_bar = Node3D.new()
-	_phase_bar.position.y = height
-	_phase_bar.visible = false
-	add_child(_phase_bar)
+	var bar: Node3D = Node3D.new()
+	bar.position.y = height
+	bar.visible = false
+	add_child(bar)
 	var back_mesh: QuadMesh = QuadMesh.new()
 	back_mesh.size = PHASE_BAR_SIZE + Vector2(0.06, 0.06)
 	var back: MeshInstance3D = MeshInstance3D.new()
 	back.mesh = back_mesh
 	back.material_override = _bar_back_material
 	back.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_phase_bar.add_child(back)
+	bar.add_child(back)
 	var fill_mesh: QuadMesh = QuadMesh.new()
 	fill_mesh.size = Vector2.ONE
 	fill_mesh.center_offset = Vector3(0.5, 0.0, 0.0)
-	_phase_fill = MeshInstance3D.new()
-	_phase_fill.mesh = fill_mesh
-	_phase_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_phase_fill.position.x = -PHASE_BAR_SIZE.x * 0.5
-	_phase_bar.add_child(_phase_fill)
+	var fill: MeshInstance3D = MeshInstance3D.new()
+	fill.mesh = fill_mesh
+	fill.material_override = fill_material
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fill.position.x = -PHASE_BAR_SIZE.x * 0.5
+	bar.add_child(fill)
+	return bar
+
+
+## A downed or dead player lies on the ground (falling forward); the dead are greyed
+## out. A downed player's bars float over them.
+func _update_fallen(player: PlayerFighter) -> void:
+	if player == null:
+		return
+	var lying: bool = player.downed or player.dead
+	_body_root.rotation.x = -PI * 0.5 if lying else 0.0
+	_body_root.position.y = fighter.body_radius if lying else 0.0
+	_material.albedo_color = _color.lerp(DEAD_TINT, 0.75) if player.dead else _color
+	_death_bar.visible = player.downed
+	_revive_bar.visible = player.downed and player.revive_bar > 0.0
+	if not player.downed:
+		return
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	var facing: Basis = camera.global_basis if camera != null else PartyView.view_basis
+	_fill_bar(_death_bar, facing, player.death_bar)
+	_fill_bar(_revive_bar, facing, player.revive_bar)
+	# Above on screen, whatever the camera's pitch.
+	_revive_bar.position = Vector3(0.0, DOWN_BAR_HEIGHT, 0.0) + facing.y * (PHASE_BAR_SIZE.y + 0.12)
+
+
+static func _fill_bar(bar: Node3D, facing: Basis, share: float) -> void:
+	bar.global_basis = facing
+	var fill: MeshInstance3D = bar.get_child(1) as MeshInstance3D
+	fill.scale = Vector3(maxf(clampf(share, 0.0, 1.0) * PHASE_BAR_SIZE.x, 0.001), PHASE_BAR_SIZE.y, 1.0)
 
 
 ## Fills through wind-up and recovery, and hides once the phase is over.

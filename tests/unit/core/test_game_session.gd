@@ -391,6 +391,9 @@ func test_region_tickets_round_trip_and_reject_junk() -> void:
 	assert_null(RegionTicket.parse({"region": "../secrets", "seed": "1", "modifiers": [], "arrival": ""}))
 	assert_null(RegionTicket.parse({"region": "forest_test", "seed": 1, "modifiers": [], "arrival": ""}))
 	assert_null(RegionTicket.parse("forest_test"))
+	ticket.checkpoint = 3
+	assert_eq(RegionTicket.parse(ticket.to_data()).checkpoint, 3, "a wiped party's checkpoint arrival")
+	assert_eq(back.checkpoint, -1, "none by default")
 
 
 func test_players_get_colours_in_join_order_and_keep_them() -> void:
@@ -497,16 +500,17 @@ func test_a_player_who_left_while_down_is_still_down() -> void:
 	host.session.join_local_character(1, cass)
 	var fighter: PlayerFighter = host.session.local_player(1)
 	fighter._die()  # Down, without staging a fight.
-	assert_true(fighter.dead)
-	fighter.respawn_left = 4.0
+	assert_true(fighter.downed)
+	fighter.death_bar = 0.4
 	host.session.leave_local_player(1)
 	host.session.join_local_character(1, cass)
 	var back: PlayerFighter = host.session.local_player(1)
-	assert_true(back.dead, "leaving doesn't skip the wait")
-	assert_almost_eq(back.respawn_left, 4.0, 0.01)
-	assert_eq(back.collision_layer, 0, "and nothing can hit him meanwhile")
+	assert_true(back.downed, "leaving doesn't get him up")
+	assert_almost_eq(back.death_bar, 0.4, 0.01, "or refill his death bar")
+	assert_eq(back.collision_layer, 0)
 	_pump(1)
-	assert_true(back.dead)
+	assert_true(back.downed)
+	assert_lt(back.death_bar, 0.4, "the bar runs on")
 
 
 # --- Entities and events ----------------------------------------------------------------
@@ -821,17 +825,21 @@ func test_every_living_player_gets_a_kills_xp() -> void:
 	host.session.join_local_player(1, KNIGHT)
 	client.session.join_local_player(0, RANGER)
 	_pump(4)
+	host.session.join_local_player(2, KNIGHT)
 	var mine: PlayerFighter = host.session.local_player(0)
 	var down: PlayerFighter = host.session.local_player(1)
+	var gone: PlayerFighter = host.session.local_player(2)
 	var guest: PlayerFighter = _remote_on_host()
 	down.receive_periodic_damage(down.max_hp * 10.0)
+	_kill_player(gone)
 	var enemy: EnemyFighter = _enemy(Vector3(5.0, 0.0, 5.0))
 	_kill(enemy, mine)
 	var expected: int = ProgressionTable.shared().enemy_award(1, 1.0, 1)
 	assert_gt(expected, 0)
 	assert_eq(mine.xp, expected, "the killer")
 	assert_eq(guest.xp, expected, "a friend elsewhere gets the full XP too (Q39)")
-	assert_eq(down.xp, 0, "the dead get none")
+	assert_eq(down.xp, expected, "the downed aren't dead: they get it too")
+	assert_eq(gone.xp, 0, "the dead get none")
 	assert_eq(host.session.character_of(guest).xp, expected, "it's the character's")
 	_pump(2)
 	assert_eq(client.session.local_player(0).xp, expected, "the guest's machine shows it")
@@ -925,3 +933,159 @@ func test_enemy_levels_scale_them_and_replicate() -> void:
 	var replica: EnemyFighter = client.session.entity(enemy.net_id) as EnemyFighter
 	assert_eq(replica.level, 3)
 	assert_almost_eq(replica.max_hp, enemy.max_hp, 0.01)
+
+
+# --- Down, revive and death (E20, Q39) --------------------------------------------------
+
+## Down, then the death bar runs out.
+func _kill_player(fighter: PlayerFighter) -> void:
+	fighter.receive_periodic_damage(fighter.hp + fighter.max_hp)
+	fighter._expire()
+	assert_true(fighter.dead)
+
+
+func test_dying_costs_xp_since_the_level_and_gold() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(4)
+	var guest: PlayerFighter = _remote_on_host()
+	var table: ProgressionTable = ProgressionTable.shared()
+	host.session.grant_xp(guest, table.xp_to_next(1) + 100)
+	host.session.character_of(guest).gold = 50
+	var heard: Array = []
+	client.session.player_died.connect(func(fighter: PlayerFighter, xp_lost: int, gold_lost: int) -> void:
+		heard.append([fighter, xp_lost, gold_lost]))
+	_kill_player(guest)
+	var rules: DownRules = DownRules.shared()
+	var character: CharacterSave = host.session.character_of(guest)
+	assert_eq(character.level, 2, "never a level")
+	assert_eq(character.xp, 100 - rules.xp_lost(100))
+	assert_eq(character.gold, 50 - rules.gold_lost(50))
+	assert_eq(guest.xp, character.xp)
+	_pump(3)
+	assert_eq(heard.size(), 1, "every machine hears")
+	assert_eq(heard[0][0], client.session.local_player(0))
+	assert_eq(heard[0][1], rules.xp_lost(100))
+	assert_eq(heard[0][2], rules.gold_lost(50))
+	assert_eq(client.session.local_character(0).gold, character.gold, "the loss goes home with the character")
+	assert_eq(client.session.local_character(0).xp, character.xp)
+	assert_true(client.session.local_player(0).dead)
+
+
+func test_going_down_and_getting_up_replicate() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(4)
+	var guest: PlayerFighter = _remote_on_host()
+	var downs: Array[PlayerFighter] = []
+	var ups: Array[PlayerFighter] = []
+	client.session.player_downed.connect(func(fighter: PlayerFighter) -> void: downs.append(fighter))
+	client.session.player_revived.connect(func(fighter: PlayerFighter) -> void: ups.append(fighter))
+	guest.receive_periodic_damage(guest.max_hp * 10.0)
+	_pump(60)
+	var mine: PlayerFighter = client.session.local_player(0)
+	assert_eq(downs, [mine] as Array[PlayerFighter])
+	assert_true(mine.downed)
+	assert_false(mine.dead)
+	assert_almost_eq(mine.death_bar, guest.death_bar, 0.01, "the bars replicate")
+	var reviver: PlayerFighter = host.session.local_player(0)
+	reviver.global_position = guest.global_position + Vector3(1.0, 0.0, 0.0)
+	var hold: CombatInput = CombatInput.new()
+	hold.interact = true
+	_pump(60, func() -> void: host.session.submit_input(0, hold.copy_state()))
+	var on_client: PlayerFighter = client.session.entity(reviver.net_id) as PlayerFighter
+	assert_eq(on_client.reviving_id, mine.net_id, "the client sees who revives whom")
+	assert_gt(mine.revive_bar, 0.05)
+	_pump(roundi(DownRules.shared().revive_seconds * GameSession.TICK_RATE), func() -> void: host.session.submit_input(0, hold.copy_state()))
+	assert_false(mine.downed)
+	assert_eq(ups, [mine] as Array[PlayerFighter])
+	assert_almost_eq(mine.hp, mine.max_hp * DownRules.shared().revive_hp, 1.0)
+
+
+func test_the_dead_come_back_when_a_standing_player_reaches_a_safe_area() -> void:
+	host.world.terrain = _safety_map()
+	host.session.join_local_player(0, KNIGHT)
+	host.session.local_player(0).global_position = Vector3(5, 0, 5)  # Joining needs a safe area.
+	host.session.join_local_player(1, RANGER)
+	var standing: PlayerFighter = host.session.local_player(0)
+	var fallen: PlayerFighter = host.session.local_player(1)
+	standing.global_position = Vector3(50, 0, 50)
+	fallen.global_position = Vector3(60, 0, 60)
+	_kill_player(fallen)
+	_pump(5)
+	assert_true(fallen.dead, "out in the wilds they stay dead")
+	standing.global_position = Vector3(5, 0, 5)
+	_pump(1)
+	assert_false(fallen.dead, "back at the checkpoint")
+	assert_almost_eq(fallen.hp, fallen.max_hp, 0.01)
+	assert_lt(fallen.global_position.distance_to(standing.global_position), 3.0, "beside whoever reached it")
+
+
+func test_a_wiped_party_comes_back_after_a_moment() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(4)
+	var fell: Array[bool] = []
+	client.session.party_fell.connect(func() -> void: fell.append(true))
+	var wiped: Array[bool] = []
+	host.session.party_wiped.connect(func() -> void: wiped.append(true))
+	_kill_player(host.session.local_player(0))
+	_pump(2)
+	assert_true(fell.is_empty(), "one dead player isn't a wipe")
+	_kill_player(_remote_on_host())
+	_pump(3)
+	assert_eq(fell.size(), 1, "every machine hears the party fell")
+	assert_true(wiped.is_empty(), "not yet")
+	_pump(roundi(DownRules.shared().wipe_seconds * GameSession.TICK_RATE))
+	assert_eq(wiped.size(), 1, "the host brings it back after the moment")
+	host.session.revive_party(Vector3(20, 0, 20))
+	for player: PlayerFighter in host.session.players():
+		assert_false(player.dead)
+		assert_almost_eq(player.global_position.x, 20.0, 1.5)
+	_pump(60)
+	assert_eq(wiped.size(), 1, "once")
+	assert_false(client.session.local_player(0).dead)
+
+
+func test_nobody_travels_while_a_player_is_down() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(4)
+	var lead: PlayerFighter = host.session.local_player(0)
+	var guest: PlayerFighter = _remote_on_host()
+	assert_eq(host.session.host_player(), lead)
+	assert_eq(host.session.travel_refusal(lead), "")
+	assert_eq(host.session.travel_refusal(guest), "Only the host can lead the party on")
+	guest.receive_periodic_damage(guest.max_hp * 10.0)
+	assert_string_contains(host.session.travel_refusal(lead), "is down")
+	assert_eq(host.session.downed_players(), [guest] as Array[PlayerFighter], "boss rooms ask the same")
+	guest._expire()
+	assert_eq(host.session.travel_refusal(lead), "", "the dead don't hold the party back")
+
+
+func test_while_the_host_is_dead_anyone_standing_leads() -> void:
+	_connect_client()
+	host.session.join_local_player(0, KNIGHT)
+	client.session.join_local_player(0, RANGER)
+	_pump(4)
+	var lead: PlayerFighter = host.session.local_player(0)
+	var guest: PlayerFighter = _remote_on_host()
+	_kill_player(lead)
+	assert_ne(host.session.travel_refusal(lead), "", "a dead host can't")
+	assert_eq(host.session.travel_refusal(guest), "")
+	_pump(2)
+	assert_eq(client.session.travel_refusal(client.session.local_player(0)), "", "the guest's machine agrees")
+	var asked: Array = []
+	host.session.travel_requested.connect(func(fighter: PlayerFighter, destination: String) -> void: asked.append([fighter, destination]))
+	client.session.request_travel(0, "village_b")
+	var told: Array[String] = []
+	client.session.told.connect(func(text: String) -> void: told.append(text))
+	_pump(2)
+	assert_eq(asked, [[guest, "village_b"]])
+	host.session.tell(guest.owner_peer, "Not now")
+	_pump(2)
+	assert_eq(told, ["Not now"] as Array[String])

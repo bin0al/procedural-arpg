@@ -10,12 +10,23 @@ extends Fighter
 ## attacks and skills. The character faces where it moves unless the right stick (or the
 ## mouse, while acting) aims, or aim lock holds its aim. Stick aim, locked or not, gets
 ## AimAssist; the mouse is precise enough without it.
+##
+## At 0 HP a player goes down (Q39, DownRules): they can't move or act, enemies mostly
+## lose interest, and a death bar drains, faster while they're being hit. A teammate
+## who holds Interact beside them fills a revive bar (several add up) and stops the
+## death bar meanwhile; a full revive bar gets them up with a little HP. An empty death
+## bar kills them: `dead`, and `died` is emitted. Bringing the dead back is the
+## session's (GameSession).
+
+## Went down at 0 HP (host only, from the simulation).
+signal went_down(fighter: PlayerFighter)
+## Got up from being down, revived by teammates (host only).
+signal got_up(fighter: PlayerFighter)
 
 ## Metres per second for the average character.
 const BASE_MOVE_SPEED: float = 6.0
 ## How long a press waits for the character to be free.
 const COMMAND_BUFFER_TIME: float = 0.4
-const RESPAWN_TIME: float = 3.0
 const PRIMARY_BUTTON: StringName = &"primary"
 const SECONDARY_BUTTON: StringName = &"secondary"
 
@@ -37,7 +48,20 @@ var attribute_points: Dictionary[StringName, int] = {}
 var weapon_set_index: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
 var item_uses: Array[int] = []
-var respawn_left: float = 0.0
+## Down at 0 HP, waiting for a revive or death (Q39). Not `dead`: enemies can still hit
+## a downed player, which speeds their death bar.
+var downed: bool = false
+## While down: the death bar (1 full, empties to death) and the revive bar (fills to 1).
+var death_bar: float = 1.0
+var revive_bar: float = 0.0
+## Host: the downed teammate this player is reviving, or null. Clients know only its
+## net id (reviving_id).
+var reviving: PlayerFighter = null
+var reviving_id: int = 0
+## World time this player was last hit while down.
+var _last_hurt_at: float = -INF
+## A hit stopped this player's revive: they must let go of Interact before starting again.
+var _revive_needs_release: bool = false
 ## The newest input sequence number the host has applied to this character: a client
 ## replays its own inputs after this one on top of each snapshot (GameSession).
 ## Flag in replicated state: the owner-only fields follow.
@@ -126,6 +150,7 @@ func apply_stats(sheet: StatSheet) -> void:
 
 func revive(at: Vector3) -> void:
 	super.revive(at)
+	_clear_down()
 	item_uses.clear()
 	for item: ConsumableDef in class_def.items:
 		item_uses.append(item.uses if item != null else 0)
@@ -151,7 +176,7 @@ func make_predicted() -> void:
 ## effect on speed comes from the newest snapshot. Leaps, hit-stop and death aren't
 ## predicted; the character holds where the host put it.
 func predict_step(input: CombatInput, dt: float) -> void:
-	if dead or hit_stop_left > 0.0 or is_leaping():
+	if dead or downed or reviving_id != 0 or hit_stop_left > 0.0 or is_leaping():
 		return
 	_input = input
 	_desired_move = Vector3(input.move.x, 0.0, input.move.y)
@@ -175,7 +200,7 @@ func apply_input(input: CombatInput) -> void:
 func set_aim_locked(locked: bool) -> void:
 	if locked and not aim_locked:
 		locked_aim = _raw_facing if _raw_facing != Vector3.ZERO else facing
-	aim_locked = locked and not dead
+	aim_locked = locked and not dead and not downed
 
 
 func action_specs() -> Array[ActionSpec]:
@@ -194,8 +219,8 @@ func guard_specs() -> Array[GuardSpec]:
 	return guards
 
 
-## Adds what the HUD shows for a player: weapon set, aim lock, loaded weapons, respawn
-## timer, item uses, skill cooldowns and buffs.
+## Adds what the HUD shows for a player: weapon set, aim lock, loaded weapons, being
+## down (its bars) or reviving, item uses, skill cooldowns and buffs.
 ## `for_owner` adds what only the owning machine needs: its input ack (prediction) and
 ## its HUD (item uses, cooldowns, buffs). Other machines don't get them.
 func write_state(out: StreamPeerBuffer, for_owner: bool = true) -> void:
@@ -208,8 +233,13 @@ func write_state(out: StreamPeerBuffer, for_owner: bool = true) -> void:
 	if for_owner:
 		flags |= OWNER_FIELDS
 	out.put_u8(flags)
-	if dead:
-		NetCodec.put_half(out, respawn_left)
+	var status: int = (1 if downed else 0) | (2 if reviving != null else 0)
+	out.put_u8(status)
+	if downed:
+		out.put_u8(roundi(clampf(death_bar, 0.0, 1.0) * 255.0))
+		out.put_u8(roundi(clampf(revive_bar, 0.0, 1.0) * 255.0))
+	if reviving != null:
+		out.put_u32(reviving.net_id)
 	if aim_locked:
 		NetCodec.put_direction(out, locked_aim)
 	if not for_owner:
@@ -235,7 +265,11 @@ func read_state(data: StreamPeerBuffer) -> void:
 	aim_locked = (flags & 1) != 0
 	for i: int in mini(_loaded.size(), 6):
 		_loaded[i] = (flags & (2 << i)) != 0
-	respawn_left = NetCodec.get_half(data) if dead else 0.0
+	var status: int = data.get_u8()
+	downed = (status & 1) != 0
+	death_bar = data.get_u8() / 255.0 if downed else 1.0
+	revive_bar = data.get_u8() / 255.0 if downed else 0.0
+	reviving_id = data.get_u32() if (status & 2) != 0 else 0
 	if aim_locked:
 		locked_aim = NetCodec.get_direction(data)
 	if (flags & OWNER_FIELDS) == 0:
@@ -268,6 +302,8 @@ func threat() -> float:
 	var multiplier: float = 1.0
 	for buff: Buff in buffs:
 		multiplier *= buff.threat_multiplier
+	if downed:
+		multiplier *= DownRules.shared().downed_threat
 	return class_def.base_threat * stats.multiplier(Stat.BASE_THREAT) * multiplier
 
 
@@ -296,6 +332,10 @@ func on_kill(_victim: Fighter) -> void:
 
 
 func _on_hit_taken(_hit: Hit, result: HitResult) -> void:
+	if reviving != null:
+		# A hit stops a revive (poison and other effects don't, Q39).
+		_stop_reviving()
+		_revive_needs_release = true
 	if result.parried:
 		_gain_mp(result.guard.mp_on_parry)
 	elif result.blocked:
@@ -337,9 +377,150 @@ func view_time() -> float:
 	return super.view_time()
 
 
+## At 0 HP a player goes down rather than dying.
 func _die() -> void:
-	super._die()
-	respawn_left = RESPAWN_TIME
+	if downed or dead:
+		return
+	_fall()
+	_stop_reviving()
+	downed = true
+	death_bar = 1.0
+	revive_bar = 0.0
+	_last_hurt_at = -INF
+	aim_locked = false
+	_buffered = &""
+	went_down.emit(self)
+
+
+## A hit on a downed player hurts nothing (they're at 0 HP) but speeds their death bar.
+## It shows as a hit, with the damage it would have done.
+func receive_hit(hit: Hit, landed_at: float = -1.0) -> HitResult:
+	if not downed:
+		return super.receive_hit(hit, landed_at)
+	if dead or invulnerable:
+		return null
+	var result: HitResult = HitResult.new()
+	result.target = self
+	result.crit_tier = hit.crit_tier
+	result.damage = DamageRules.reduce(hit.damage, reduction_layers(), hit.tags)
+	_last_hurt_at = landed_at if landed_at >= 0.0 else world.time
+	hit_taken.emit(result)
+	return result
+
+
+func receive_periodic_damage(amount: float) -> HitResult:
+	return null if downed else super.receive_periodic_damage(amount)
+
+
+## Healing doesn't reach the down or the dead: only a revive gets them up.
+func restore(hp_amount: float, mp_amount: float) -> void:
+	if not downed and not dead:
+		super.restore(hp_amount, mp_amount)
+
+
+func is_down_or_dead() -> bool:
+	return downed or dead
+
+
+## Whether a revive could start on this player now: down, and not hit for
+## DownRules.recent_hit_seconds.
+func can_start_revive() -> bool:
+	return downed and not dead and world != null \
+			and world.time - _last_hurt_at > DownRules.shared().recent_hit_seconds
+
+
+## One tick down: the death bar drains (faster after a hit) unless someone is reviving,
+## whose progress fills the revive bar instead. Cooldowns still run.
+func _downed_step(dt: float) -> void:
+	_tick_effects(dt)
+	velocity = Vector3.ZERO
+	var rules: DownRules = DownRules.shared()
+	var revivers: int = 0
+	for player: PlayerFighter in world.players():
+		if player.reviving == self:
+			revivers += 1
+	if revivers > 0:
+		revive_bar += dt * revivers / rules.revive_seconds
+		if revive_bar >= 1.0:
+			_get_up()
+		return
+	var rate: float = rules.death_rate(world.time - _last_hurt_at)
+	revive_bar = maxf(revive_bar - dt * rate, 0.0)
+	death_bar -= dt * rate
+	if death_bar <= 0.0:
+		_expire()
+
+
+## Revived: up with DownRules.revive_hp of max HP, and every enemy forgets them.
+func _get_up() -> void:
+	_clear_down()
+	hp = max_hp * DownRules.shared().revive_hp
+	collision_layer = _alive_layer
+	collision_mask = _alive_mask
+	for fighter: Fighter in world.fighters:
+		var enemy: EnemyFighter = fighter as EnemyFighter
+		if enemy != null:
+			enemy.forget(self)
+	got_up.emit(self)
+
+
+## The death bar ran out.
+func _expire() -> void:
+	_clear_down()
+	death_bar = 0.0
+	dead = true
+	died.emit(self)
+
+
+func _clear_down() -> void:
+	downed = false
+	death_bar = 1.0
+	revive_bar = 0.0
+	_last_hurt_at = -INF
+	_stop_reviving()
+
+
+func _stop_reviving() -> void:
+	reviving = null
+	reviving_id = 0
+
+
+func sim_step(dt: float) -> void:
+	if downed:
+		_downed_step(dt)
+		return
+	super.sim_step(dt)
+
+
+## Holding Interact beside a downed teammate revives them: the reviver stands still and
+## can't attack. Letting go, the teammate getting up or dying, or a hit on the reviver
+## ends it; after a hit, Interact must be let go before trying again.
+func _update_revive() -> void:
+	if not _input.interact:
+		_revive_needs_release = false
+		_stop_reviving()
+		return
+	if reviving != null:
+		if not is_instance_valid(reviving) or not reviving.downed or reviving.dead \
+				or flat_distance_to(reviving) > DownRules.shared().revive_reach + 0.5:
+			_stop_reviving()
+		return
+	if _revive_needs_release or not timeline.is_idle():
+		return
+	var best: PlayerFighter = null
+	var best_distance: float = DownRules.shared().revive_reach
+	for player: PlayerFighter in world.players():
+		if player == self or not player.can_start_revive():
+			continue
+		var distance: float = flat_distance_to(player)
+		if distance <= best_distance:
+			best = player
+			best_distance = distance
+	if best != null:
+		reviving = best
+		reviving_id = best.net_id
+		guard = null
+		_buffered = &""
 
 
 ## What a player keeps while away from the session (E4, Q21), so leaving and rejoining
@@ -353,7 +534,9 @@ class Held:
 	var hp: float = 0.0
 	var mp: float = 0.0
 	var dead: bool = false
-	var respawn_left: float = 0.0
+	var downed: bool = false
+	var death_bar: float = 1.0
+	var revive_bar: float = 0.0
 	var weapon_set_index: int = 0
 	var item_uses: Array[int] = []
 	var loaded: Array[bool] = []
@@ -371,7 +554,9 @@ func hold() -> Held:
 	held.hp = hp
 	held.mp = mp
 	held.dead = dead
-	held.respawn_left = respawn_left
+	held.downed = downed
+	held.death_bar = death_bar
+	held.revive_bar = revive_bar
 	held.weapon_set_index = weapon_set_index
 	held.item_uses = item_uses.duplicate()
 	held.loaded = _loaded.duplicate()
@@ -398,20 +583,14 @@ func restore_held(held: Held) -> bool:
 	_poison_dps = held.poison_dps
 	_poison_left = held.poison_left
 	_poisoner = null
-	if held.dead:
-		# Down, as they left: _die()'s state without announcing a death again.
-		dead = true
-		hp = 0.0
-		collision_layer = 0
-		collision_mask = 0
-		respawn_left = held.respawn_left
+	if held.dead or held.downed:
+		# Down or dead, as they left, without announcing it again.
+		_fall()
+		dead = held.dead
+		downed = held.downed and not held.dead
+		death_bar = held.death_bar
+		revive_bar = held.revive_bar
 	return true
-
-
-func _dead_step(dt: float) -> void:
-	respawn_left -= dt
-	if respawn_left <= 0.0:
-		revive(spawn_point)
 
 
 func _think(dt: float) -> void:
@@ -419,6 +598,15 @@ func _think(dt: float) -> void:
 	_buffer_left -= dt
 	if _buffer_left <= 0.0:
 		_buffered = &""
+	_update_revive()
+	if reviving != null:
+		_desired_move = Vector3.ZERO
+		var toward: Vector3 = reviving.global_position - global_position
+		toward.y = 0.0
+		_desired_facing = toward.normalized() if toward.length_squared() > 0.01 else Vector3.ZERO
+		guard = null
+		_buffered = &""
+		return
 	if _action_button != &"" and not _is_held(_action_button):
 		_held_since_start = false
 	_desired_move = Vector3(_input.move.x, 0.0, _input.move.y)

@@ -97,9 +97,24 @@ func threat_toward(player: PlayerFighter) -> float:
 	return _threat.get(player.get_instance_id(), 0.0)
 
 
-## The threat that sets how far this enemy notices `player`.
+## The threat that sets how far this enemy notices `player`. A downed player's own
+## threat (threat()) and this enemy's toward them both drop sharply (Q39), so most
+## enemies turn to teammates still standing.
 func total_threat(player: PlayerFighter) -> float:
-	return player.threat() + threat_toward(player)
+	var own: float = threat_toward(player)
+	if player.downed:
+		own *= DownRules.shared().downed_threat
+	return player.threat() + own
+
+
+## A revived player's threat starts again from nothing (Q39).
+func forget(player: PlayerFighter) -> void:
+	var id: int = player.get_instance_id()
+	_threat.erase(id)
+	_hold.erase(id)
+	if target == player:
+		target = null
+		_retarget_left = 0.0
 
 
 func add_threat(player: PlayerFighter, amount: float) -> void:

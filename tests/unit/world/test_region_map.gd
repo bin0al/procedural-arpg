@@ -70,3 +70,19 @@ func test_seams_are_level() -> void:
 		for at: Vector2i in layout.connector_pixels(link.a, link.a_connector):
 			assert_eq(map.height_at(at), layout.placements[link.a].height_at(at))
 			assert_eq(map.height_at(at), layout.placements[link.b].height_at(at), "link %d-%d at %s" % [link.a, link.b, at])
+
+
+func test_checkpoint_rooms_have_a_gathering_point() -> void:
+	assert_true(map.safe_rooms.is_empty(), "no forest room is a checkpoint yet")
+	var room: Rect2i = layout.placements[1].bounds()
+	map.safe_rooms.append(room)
+	var point: Variant = map.checkpoint_point(0)
+	assert_not_null(point)
+	if point != null:
+		var at: Vector2i = Vector2i(floori((point as Vector3).x), floori((point as Vector3).z))
+		assert_true(map.is_walkable(at), "on the floor")
+		assert_true(room.has_point(at), "in the room")
+		assert_eq(map.checkpoint_at(point), 0)
+	assert_eq(map.checkpoint_at(Vector3(-5.0, 0.0, -5.0)), -1)
+	assert_null(map.checkpoint_point(1))
+	map.safe_rooms.clear()

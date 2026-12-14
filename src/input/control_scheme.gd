@@ -85,6 +85,7 @@ func read() -> CombatInput:
 	# The triggers two-hand while the modifier is held, so they don't also attack.
 	input.primary = _held(GameActions.PRIMARY) and not input.modifier
 	input.secondary = _held(GameActions.SECONDARY) and not input.modifier
+	input.interact = player.is_pressed(GameActions.FACE_SOUTH) and not input.modifier
 	_tapped.clear()
 	input.uses_pointer = player.is_keyboard_mouse()
 	input.pointer = player.pointer_position

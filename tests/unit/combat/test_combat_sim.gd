@@ -503,17 +503,6 @@ func test_enemies_chase_whoever_hurt_them() -> void:
 	assert_eq(furious.target, knight)
 
 
-func test_dead_player_respawns() -> void:
-	var knight: PlayerFighter = _player(KNIGHT, Vector3(3.0, 0.0, 0.0))
-	knight.receive_hit(Hit.new(null, 5000.0, Vector3.ZERO, 0.0))
-	assert_true(knight.dead)
-	_hold(knight, PlayerFighter.RESPAWN_TIME + 0.1, _nothing)
-	assert_false(knight.dead)
-	assert_false(knight.aim_locked)
-	assert_almost_eq(knight.hp, knight.max_hp, 0.001)
-	assert_almost_eq(knight.position.x, 3.0, 0.01)
-
-
 # --- Helpers ---------------------------------------------------------------------------
 
 ## A player with no attribute bonuses, so the D1 rules show their own numbers.

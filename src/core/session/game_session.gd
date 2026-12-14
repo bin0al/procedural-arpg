@@ -42,6 +42,17 @@ extends Node
 ## current ticket with its welcome. New characters join only while the host is in a
 ## safe area (Q21); a character that was already in this session may rejoin anywhere.
 ##
+## Down, revive and death (E20, Q39): a player at 0 HP goes down (PlayerFighter) and
+## teammates revive them, or their death bar runs out and they die. The host takes a
+## dead player's death loss (XP since the last level, and gold) from their character,
+## which goes home as a new revision; brings the dead back when a standing player
+## reaches a safe area; and, when every player is dead, says the party has wiped once
+## DownRules.wipe_seconds have passed (the game brings it back at its last checkpoint,
+## revive_party()). Every machine hears of each with player_downed, player_revived,
+## player_died and party_fell. Nobody travels while a player is down, and while the
+## host's own player is dead any standing player may lead the party on
+## (travel_refusal(), request_travel()).
+##
 ## The owner calls step() once per physics tick, after submitting local input. A
 ## session's node path must be the same on every peer, because RPCs address it by path.
 
@@ -64,6 +75,20 @@ signal join_refused(slot: int, reason: String)
 signal join_attempt_refused(who: String)
 signal hit_landed(result: HitResult)
 signal exploded(center: Vector3, radius: float)
+## A player went down, got up again, or died (on every machine). A death says what it
+## cost; on a client the costs are what the host took.
+signal player_downed(fighter: PlayerFighter)
+signal player_revived(fighter: PlayerFighter)
+signal player_died(fighter: PlayerFighter, xp_lost: int, gold_lost: int)
+## Every player is dead (on every machine): the party comes back after a moment.
+signal party_fell
+## Host: the wipe's moment has passed; bring the party back (revive_party()).
+signal party_wiped
+## Host: a player on another machine asks to lead the party through the exit toward
+## `destination` (while the host's own player is dead, Q39).
+signal travel_requested(fighter: PlayerFighter, destination: String)
+## The host told this machine something (a refused request).
+signal told(text: String)
 
 const TICK_RATE: int = 60
 const TICK: float = 1.0 / TICK_RATE
@@ -104,6 +129,10 @@ const MAX_CHARACTER_BYTES: int = 65536
 ## The host waits this long for every machine to build a new region: a minute.
 const LOAD_TIMEOUT_TICKS: int = 60 * TICK_RATE
 const REFUSED_NOT_SAFE: String = "the host isn't in a town or checkpoint room"
+## The host's peer id, on every machine.
+const HOST_PEER: int = 1
+
+enum Fall { DOWN, REVIVED, DIED, PARTY }
 
 enum Kind { PLAYER, ENEMY, PROJECTILE }
 
@@ -144,6 +173,8 @@ var region: RegionTicket = null
 ## spent waiting for them.
 var _loading: Dictionary[int, bool] = {}
 var _loading_ticks: int = 0
+## Host: seconds until a wiped party comes back, or negative while anyone lives.
+var _wipe_left: float = -1.0
 ## A client's connection to its host is up (connected_to_server).
 var _server_ready: bool = false
 ## Peer -> entity id -> [state bytes last sent, times sent unchanged, tick last sent].
@@ -300,7 +331,7 @@ func grant_xp(fighter: PlayerFighter, amount: int) -> void:
 	character.level = progress.level
 	character.xp = progress.xp
 	fighter.set_progress(progress.level, progress.xp, character.attributes)
-	if progress.levels_gained > 0 and table.refill_on_level_up and not fighter.dead:
+	if progress.levels_gained > 0 and table.refill_on_level_up and not fighter.dead and not fighter.downed:
 		fighter.hp = fighter.max_hp
 		fighter.mp = fighter.max_mp
 	_progress_on_host(fighter, character, progress.levels_gained)
@@ -326,6 +357,77 @@ static func unpack_attributes(packed: PackedInt32Array) -> Dictionary[StringName
 		if packed[i] > 0:
 			points[Stat.ATTRIBUTES[i]] = packed[i]
 	return points
+
+
+## Asks the host to lead the party through the exit toward `destination` with this
+## machine's player in `slot` (the host's own players travel directly).
+func request_travel(slot: int, destination: String) -> void:
+	if is_host():
+		var fighter: PlayerFighter = local_player(slot)
+		if fighter != null:
+			travel_requested.emit(fighter, destination)
+	elif _server_ready:
+		_request_travel.rpc_id(1, slot, destination)
+
+
+## Host: tells `peer`'s machine `text` (told).
+func tell(peer: int, text: String) -> void:
+	if peer == my_peer_id():
+		told.emit(text)
+	elif is_host() and _ready_peers.has(peer):
+		_told.rpc_id(peer, text)
+
+
+## Players who are down: while there are any, nobody travels or enters a boss room
+## (Q22, Q39).
+func downed_players() -> Array[PlayerFighter]:
+	var found: Array[PlayerFighter] = []
+	for player: PlayerFighter in _players.values():
+		if player.downed and not player.dead:
+			found.append(player)
+	return found
+
+
+## The host's own player: its first local player, or null.
+func host_player() -> PlayerFighter:
+	var best: PlayerFighter = null
+	for player: PlayerFighter in _players.values():
+		if player.owner_peer == HOST_PEER and (best == null or player.player_slot < best.player_slot):
+			best = player
+	return best
+
+
+## Why `fighter` can't lead the party to another region now, or "" if they can (Q22,
+## Q39). The host's players lead; while the host's own player is dead, anyone standing
+## does. Nobody leads while a player is down. Being in a fight is the game's to judge.
+func travel_refusal(fighter: PlayerFighter) -> String:
+	if fighter == null:
+		return "Nobody to lead the party"
+	if fighter.dead:
+		return "The dead can't lead the party on"
+	if fighter.downed:
+		return "You can't lead the party on while down"
+	var down: Array[PlayerFighter] = downed_players()
+	if not down.is_empty():
+		var who: String = down[0].player_name if not down[0].player_name.is_empty() else down[0].class_def.display_name
+		return "%s is down: they must be revived (or die) before the party moves on" % who
+	var lead: PlayerFighter = host_player()
+	if fighter.owner_peer != HOST_PEER and lead != null and not lead.dead:
+		return "Only the host can lead the party on"
+	return ""
+
+
+## Host: brings every dead or downed player back to life at `point` (a row from it, a
+## metre apart): a wiped party at its checkpoint (Q39).
+func revive_party(point: Vector3) -> void:
+	if not is_host():
+		return
+	_wipe_left = -1.0
+	var index: int = 0
+	for player: PlayerFighter in players():
+		if player.dead or player.downed:
+			_bring_back(player, point + Vector3(float(index), 0.0, 0.0))
+			index += 1
 
 
 ## Host: moves the whole session to `ticket`'s region. Every machine builds it; the
@@ -484,6 +586,7 @@ func step() -> void:
 		waiting.clear()
 		_players[key].apply_input(input)
 	world.step(TICK)
+	_update_fallen()
 	tick += 1
 	if tick % SNAPSHOT_EVERY == 0 and not _ready_peers.is_empty():
 		_send_snapshots()
@@ -635,15 +738,135 @@ func _apply_spend(peer: int, slot: int, packed: PackedInt32Array) -> void:
 
 
 ## Host: every living player gets a defeated enemy's XP (Q39), each through their own
-## level difference (Q40; Q41 is open).
+## level difference (Q40; Q41 is open); downed players aren't dead, so they get it too.
+## A player's death costs their death loss.
 func _on_world_fighter_died(fighter: Fighter) -> void:
+	if not is_host():
+		return
+	var player_died_now: PlayerFighter = fighter as PlayerFighter
+	if player_died_now != null:
+		_on_player_died(player_died_now)
+		return
 	var enemy: EnemyFighter = fighter as EnemyFighter
-	if not is_host() or enemy == null:
+	if enemy == null:
 		return
 	var table: ProgressionTable = ProgressionTable.shared()
 	for player: PlayerFighter in _players.values():
 		if not player.dead:
 			grant_xp(player, table.enemy_award(enemy.level, enemy.def.xp_multiplier, player.level))
+
+
+## Host: dying costs a share of the XP gained since the last level (never a level) and
+## of the gold carried (Q39). The character goes home with the loss.
+func _on_player_died(fighter: PlayerFighter) -> void:
+	var key: int = player_key(fighter.owner_peer, fighter.player_slot)
+	var character: CharacterSave = _characters.get(key)
+	var xp_lost: int = 0
+	var gold_lost: int = 0
+	if character != null and _players.get(key) == fighter:
+		var rules: DownRules = DownRules.shared()
+		xp_lost = rules.xp_lost(character.xp)
+		gold_lost = rules.gold_lost(character.gold)
+		character.xp -= xp_lost
+		character.gold -= gold_lost
+		fighter.set_progress(character.level, character.xp, character.attributes)
+		_progress_on_host(fighter, character, 0)
+	_announce_fall(fighter, Fall.DIED, xp_lost, gold_lost)
+
+
+func _on_player_down(fighter: PlayerFighter) -> void:
+	_announce_fall(fighter, Fall.DOWN)
+
+
+func _on_player_up(fighter: PlayerFighter) -> void:
+	_announce_fall(fighter, Fall.REVIVED)
+
+
+## Host: once per tick, the dead come back when a standing player is in a safe area
+## (beside them), and a party with every player dead wipes after a moment.
+func _update_fallen() -> void:
+	if _players.is_empty():
+		_wipe_left = -1.0
+		return
+	var any_dead: bool = false
+	var all_dead: bool = true
+	for player: PlayerFighter in _players.values():
+		any_dead = any_dead or player.dead
+		all_dead = all_dead and player.dead
+	if all_dead:
+		if _wipe_left < 0.0:
+			_wipe_left = DownRules.shared().wipe_seconds
+			_announce_fall(null, Fall.PARTY)
+		_wipe_left -= TICK
+		if _wipe_left <= 0.0:
+			_wipe_left = -1.0
+			party_wiped.emit()
+		return
+	_wipe_left = -1.0
+	var map: RegionMap = world.terrain
+	if not any_dead or map == null:
+		return
+	for standing: PlayerFighter in _players.values():
+		if standing.dead or standing.downed or not map.is_safe(standing.global_position):
+			continue
+		var index: int = 1
+		for player: PlayerFighter in players():
+			if player.dead:
+				_bring_back(player, standing.global_position + Vector3(float(index), 0.0, 0.0))
+				index += 1
+		return
+
+
+## Host: `player` lives again at `at`, with full HP and MP.
+func _bring_back(player: PlayerFighter, at: Vector3) -> void:
+	if world.terrain != null:
+		at.y = world.ground_at(at.x, at.z)
+	player.revive(at)
+	_announce_fall(player, Fall.REVIVED)
+
+
+## Host: every machine hears that `fighter` went down, got up or died (or, with
+## Fall.PARTY, that the party fell).
+func _announce_fall(fighter: PlayerFighter, kind: Fall, xp_lost: int = 0, gold_lost: int = 0) -> void:
+	_on_fall(fighter, kind, xp_lost, gold_lost)
+	var id: int = fighter.net_id if fighter != null else 0
+	for peer: int in _ready_peers:
+		_fallen.rpc_id(peer, id, kind, xp_lost, gold_lost)
+
+
+func _on_fall(fighter: PlayerFighter, kind: Fall, xp_lost: int, gold_lost: int) -> void:
+	match kind:
+		Fall.DOWN:
+			player_downed.emit(fighter)
+		Fall.REVIVED:
+			player_revived.emit(fighter)
+		Fall.DIED:
+			player_died.emit(fighter, xp_lost, gold_lost)
+		Fall.PARTY:
+			party_fell.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _fallen(id: int, kind: int, xp_lost: int, gold_lost: int) -> void:
+	if is_host() or kind < 0 or kind > Fall.PARTY:
+		return
+	var fighter: PlayerFighter = _entities.get(id) as PlayerFighter
+	if fighter == null and kind != Fall.PARTY:
+		return
+	_on_fall(fighter, kind as Fall, maxi(xp_lost, 0), maxi(gold_lost, 0))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _told(text: String) -> void:
+	if not is_host():
+		told.emit(text.left(200))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_travel(slot: int, destination: String) -> void:
+	var fighter: PlayerFighter = _players.get(player_key(multiplayer.get_remote_sender_id(), slot))
+	if is_host() and fighter != null and JsonCheck.is_snake_case(destination):
+		travel_requested.emit(fighter, destination)
 
 
 ## Host: `fighter`'s character progressed: every machine hears, and the character goes
@@ -843,6 +1066,10 @@ func _send_commands(slot: int, names: PackedStringArray) -> void:
 func _on_fighter_added(fighter: Fighter) -> void:
 	if not is_host():
 		return
+	var player: PlayerFighter = fighter as PlayerFighter
+	if player != null:
+		player.went_down.connect(_on_player_down)
+		player.got_up.connect(_on_player_up)
 	var id: int = _assign_id(fighter)
 	for peer: int in _ready_peers:
 		_send_spawn(peer, id)

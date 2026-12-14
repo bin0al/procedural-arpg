@@ -379,6 +379,27 @@ func is_safe(point: Vector3) -> bool:
 	return false
 
 
+## The checkpoint room (an index into safe_rooms) `point` is in, or -1.
+func checkpoint_at(point: Vector3) -> int:
+	var at: Vector2i = Vector2i(floori(point.x), floori(point.z))
+	for i: int in safe_rooms.size():
+		if safe_rooms[i].has_point(at):
+			return i
+	return -1
+
+
+## Where a party gathers in checkpoint room `index`: the walkable pixel nearest its
+## centre, or null if there's no such room or no floor in it.
+func checkpoint_point(index: int) -> Variant:
+	if index < 0 or index >= safe_rooms.size():
+		return null
+	var room: Rect2i = safe_rooms[index]
+	var found: Variant = nearest_walkable(room.get_center(), maxi(room.size.x, room.size.y))
+	if found == null or not room.has_point(found):
+		return null
+	return world_point(found)
+
+
 ## The destination of the exit within `radius` metres of `point` (its arrival point is
 ## where a party leaves as well as arrives), or "".
 func exit_near(point: Vector3, radius: float) -> String:
