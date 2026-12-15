@@ -22,6 +22,8 @@ extends Fighter
 signal went_down(fighter: PlayerFighter)
 ## Got up from being down, revived by teammates (host only).
 signal got_up(fighter: PlayerFighter)
+## Its gear changed (set_equipment): presentation shows it on the body (E10).
+signal equipment_changed(fighter: PlayerFighter)
 
 ## Metres per second for the average character.
 const BASE_MOVE_SPEED: float = 6.0
@@ -141,6 +143,7 @@ func set_equipment(worn: Equipment) -> void:
 	equipment = worn.copy()
 	if class_def != null:
 		_apply_attributes()
+	equipment_changed.emit(self)
 
 
 ## Attributes and gear, through GearStats: the stat sheet, the armour layers (the

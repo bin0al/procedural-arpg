@@ -276,6 +276,26 @@ func test_players_get_bodies_and_enemies_stay_spirits() -> void:
 	assert_null(enemy_view.find_child("Body", true, false), "an enemy is still a spirit")
 
 
+## The E10 hook: the body hears of every gear change (it builds no meshes yet).
+func test_the_body_is_told_what_gear_to_show() -> void:
+	var world: CombatWorld = CombatWorld.new()
+	add_child_autofree(world)
+	var knight: PlayerFighter = PlayerFighter.new()
+	knight.setup(KNIGHT, 0)
+	world.add_fighter(knight, Vector3.ZERO)
+	var view: FighterView = FighterView.new()
+	knight.add_child(view)
+	view.setup(knight, KNIGHT.color, false)
+	var body: BodyView = view.find_child("Body", true, false) as BodyView
+	assert_eq(body.shown_gear.size(), 0)
+	var worn: Equipment = Equipment.new()
+	worn.equip(Item.make("leather_cap", 5), &"helmet", ItemCatalog.shared())
+	knight.set_equipment(worn)
+	assert_eq(body.shown_gear, {&"helmet": "leather_cap#5"} as Dictionary[StringName, String])
+	knight.set_equipment(Equipment.new())
+	assert_eq(body.shown_gear.size(), 0)
+
+
 func _player() -> PlayerFighter:
 	var player: PlayerFighter = PlayerFighter.new()
 	player.setup(KNIGHT, 0)

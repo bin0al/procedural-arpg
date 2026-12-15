@@ -33,6 +33,8 @@ const LAYERS: Array[String] = ["upper", "full"]
 var material: StandardMaterial3D
 var tree: AnimationTree
 var skeleton: Skeleton3D
+## Slot -> "item_id#seed" of the gear show_gear() was given (E10 builds meshes from it).
+var shown_gear: Dictionary[StringName, String] = {}
 ## The clip each action slot holds, and the slot in front (0 or 1).
 var slot_clips: Array[StringName] = [&"", &""]
 var front_slot: int = 0
@@ -77,6 +79,25 @@ func setup(body_key: StringName, skin: Color, table: MotionTable = null) -> void
 		for surface: int in mesh.mesh.get_surface_count():
 			mesh.set_surface_override_material(surface, material)
 	_build_tree()
+
+
+## **E10 hook: gear on the body.** Called with the fighter's equipment whenever it
+## changes (FighterView, from PlayerFighter.equipment_changed), and once at setup. For
+## now it only records which item is in each slot (`shown_gear`). E10 builds each
+## piece here: a mesh generated from the item's id and seed (items-loot.md: appearance
+## comes from item data + seed, never stored), attached to the skeleton with a
+## BoneAttachment3D per slot (head for the helmet, hands for weapons, ...) or skinned to
+## it for armour, and freed when its slot empties or changes. Presentation only: it
+## reads the equipment, never changes it. The inventory's character preview
+## (CharacterPreview) films this body, so gear shows there too.
+func show_gear(equipment: Equipment) -> void:
+	shown_gear.clear()
+	if equipment == null:
+		return
+	for gear_slot: StringName in equipment.slots:
+		var item: Item = equipment.slots[gear_slot]
+		if item != null:
+			shown_gear[gear_slot] = "%s#%d" % [item.item_id, item.seed_value]
 
 
 ## Moving at `local_velocity` (m/s; x to the right, y forward). `frozen` stops the

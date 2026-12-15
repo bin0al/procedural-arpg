@@ -351,9 +351,17 @@ func _add_body(player: PlayerFighter) -> void:
 	_body.name = "Body"
 	_body_root.add_child(_body)
 	_body.setup(look[0] as StringName, look[1] as Color)
+	_body.show_gear(player.equipment)
+	player.equipment_changed.connect(_on_equipment_changed)
 	_material = _body.material
 	_color = look[1] as Color
 	_animator = CharacterAnimator.new()
+
+
+## Gear on the body (E10 hook, BodyView.show_gear).
+func _on_equipment_changed(player: PlayerFighter) -> void:
+	if _body != null:
+		_body.show_gear(player.equipment)
 
 
 ## An enemy's placeholder: a capsule with a nose that shows its facing.
