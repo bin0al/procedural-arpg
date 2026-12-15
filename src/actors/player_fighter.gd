@@ -45,6 +45,12 @@ var color_index: int = 0
 var level: int = 1
 var xp: int = 0
 var attribute_points: Dictionary[StringName, int] = {}
+## The gear it wears (E11, Q38), mirrored on every machine from the host's
+## CharacterSave: set it with set_equipment(). Stats, armour and `weapon` follow from it.
+var equipment: Equipment = Equipment.new()
+## The mainhand weapon's numbers (GearStats), or null: they scale the class's weapon
+## actions (a placeholder until weapon classes give their own moves).
+var weapon: GearStats.WeaponProfile = null
 var weapon_set_index: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
 var item_uses: Array[int] = []
@@ -104,7 +110,6 @@ func setup(def: PlayerClassDef, slot: int) -> void:
 func apply_class(def: PlayerClassDef) -> void:
 	class_def = def
 	display_name = def.display_name
-	armour = [ReductionLayer.new(def.defense)]
 	_apply_attributes()
 	weapon_set_index = 0
 	cancel_action()
@@ -131,13 +136,27 @@ func attribute_totals() -> Dictionary[StringName, int]:
 	return totals
 
 
+## New gear: stats, armour and the weapon change, while HP and MP stay (clamped).
+func set_equipment(worn: Equipment) -> void:
+	equipment = worn.copy()
+	if class_def != null:
+		_apply_attributes()
+
+
+## Attributes and gear, through GearStats: the stat sheet, the armour layers (the
+## class's defense as one, a placeholder until starting gear, then one per piece) and
+## the weapon.
 func _apply_attributes() -> void:
-	apply_stats(StatTable.shared().sheet_for(attribute_totals()))
+	var gear: GearStats = GearStats.compute(attribute_totals(), equipment, ItemCatalog.shared(), StatTable.shared())
+	armour = [ReductionLayer.new(class_def.defense)]
+	armour.append_array(gear.layers)
+	weapon = gear.weapon
+	apply_stats(gear.sheet)
 
 
-## Sets the stat bonuses from attributes (and later gear) and the values that follow
-## from them. The class's own move speed bonus is added here, and max HP grows with
-## the level (Q40).
+## Sets the stat bonuses from attributes and gear and the values that follow from
+## them. The class's own move speed bonus is added here, and max HP grows with the
+## level (Q40).
 func apply_stats(sheet: StatSheet) -> void:
 	stats = sheet.copy()
 	stats.add(Stat.MOVE_SPEED, class_def.move_speed_bonus)
@@ -155,8 +174,8 @@ func revive(at: Vector3) -> void:
 	for item: ConsumableDef in class_def.items:
 		item_uses.append(item.uses if item != null else 0)
 	_loaded.clear()
-	for weapon: WeaponSet in class_def.weapon_sets:
-		_loaded.append(weapon.starts_loaded)
+	for weapon_set: WeaponSet in class_def.weapon_sets:
+		_loaded.append(weapon_set.starts_loaded)
 	_buffered = &""
 	aim_locked = false
 	_raw_facing = Vector3.ZERO
@@ -205,17 +224,17 @@ func set_aim_locked(locked: bool) -> void:
 
 func action_specs() -> Array[ActionSpec]:
 	var specs: Array[ActionSpec] = []
-	for weapon: WeaponSet in class_def.weapon_sets:
-		specs.append(weapon.primary)
-		specs.append(weapon.secondary)
+	for weapon_set: WeaponSet in class_def.weapon_sets:
+		specs.append(weapon_set.primary)
+		specs.append(weapon_set.secondary)
 	specs.append_array(class_def.skills)
 	return specs
 
 
 func guard_specs() -> Array[GuardSpec]:
 	var guards: Array[GuardSpec] = []
-	for weapon: WeaponSet in class_def.weapon_sets:
-		guards.append(weapon.guard)
+	for weapon_set: WeaponSet in class_def.weapon_sets:
+		guards.append(weapon_set.guard)
 	return guards
 
 
@@ -347,12 +366,30 @@ func _gain_mp(amount: float) -> void:
 	mp = minf(mp + amount * stats.multiplier(Stat.MP_REGEN), max_mp)
 
 
-## Weapon actions run at attack speed for their damage tags.
+## Weapon actions run at attack speed for their damage tags, and at the equipped
+## weapon's speed against its class's baseline.
 func _attack_rate(spec: ActionSpec) -> float:
-	for weapon: WeaponSet in class_def.weapon_sets:
-		if spec == weapon.primary or spec == weapon.secondary:
-			return stats.attack_speed(_tags_of(spec))
-	return 1.0
+	if not is_weapon_action(spec):
+		return 1.0
+	return stats.attack_speed(_tags_of(spec)) * (weapon.speed_factor if weapon != null else 1.0)
+
+
+## One of the class's weapon functions (not a skill or an item).
+func is_weapon_action(spec: ActionSpec) -> bool:
+	if spec == null:
+		return false
+	for weapon_set: WeaponSet in class_def.weapon_sets:
+		if spec == weapon_set.primary or spec == weapon_set.secondary:
+			return true
+	return false
+
+
+## A weapon function's hit is scaled by the equipped weapon's damage against its
+## class's baseline, and uses its base crit rate and crit damage (GearStats).
+func make_hit(base_damage: float, tags: Array[StringName], base_crit_rate: float, source: Vector3, stop: float) -> Hit:
+	if weapon != null and not timeline.is_idle() and is_weapon_action(timeline.spec):
+		return _make_hit(base_damage * weapon.damage_factor, tags, weapon.crit_rate, source, stop, weapon.crit_damage)
+	return super.make_hit(base_damage, tags, base_crit_rate, source, stop)
 
 
 ## Skills wind up faster with SKILL_WIND_UP.
@@ -644,12 +681,12 @@ func _start_next(chaining: bool) -> void:
 		_buffered = &""
 		if _run_command(command):
 			return
-	var weapon: WeaponSet = current_weapon()
+	var current: WeaponSet = current_weapon()
 	var repeat: bool = chaining and _held_since_start
 	if _input.primary:
-		_start(weapon.primary, PRIMARY_BUTTON, repeat and _action_button == PRIMARY_BUTTON)
-	elif _input.secondary and weapon.guard == null and weapon.secondary != null:
-		_start(weapon.secondary, SECONDARY_BUTTON, repeat and _action_button == SECONDARY_BUTTON)
+		_start(current.primary, PRIMARY_BUTTON, repeat and _action_button == PRIMARY_BUTTON)
+	elif _input.secondary and current.guard == null and current.secondary != null:
+		_start(current.secondary, SECONDARY_BUTTON, repeat and _action_button == SECONDARY_BUTTON)
 	elif repeat and _is_held(_action_button) and CombatInput.skill_slot(_action_button) > 0:
 		_start(skill(CombatInput.skill_slot(_action_button)), _action_button, true)
 

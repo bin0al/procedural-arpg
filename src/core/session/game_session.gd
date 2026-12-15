@@ -53,6 +53,12 @@ extends Node
 ## host's own player is dead any standing player may lead the party on
 ## (travel_refusal(), request_travel()).
 ##
+## Items (E11, Q33, Q38): `items` (SessionItems, a child named "Items") rolls each
+## player's drops when an enemy dies, and holds the item commands (picking up,
+## equipping, applying affixes, dropping things on purpose). It changes the host's copy
+## of a character and calls commit_character(); equipment replicates to every machine,
+## so each computes the same stats.
+##
 ## The owner calls step() once per physics tick, after submitting local input. A
 ## session's node path must be the same on every peer, because RPCs address it by path.
 
@@ -124,8 +130,9 @@ const MAX_HISTORY: int = 120
 const REFRESH_TICKS: int = 30
 ## Commands a client may send in one message.
 const MAX_COMMANDS: int = 16
-## The most bytes of character JSON a join may carry.
-const MAX_CHARACTER_BYTES: int = 65536
+## The most bytes of character JSON a join or revision may carry: room for thousands of
+## items (Q32: inventories have no limit).
+const MAX_CHARACTER_BYTES: int = 4 * 1024 * 1024
 ## The host waits this long for every machine to build a new region: a minute.
 const LOAD_TIMEOUT_TICKS: int = 60 * TICK_RATE
 const REFUSED_NOT_SAFE: String = "the host isn't in a town or checkpoint room"
@@ -203,6 +210,14 @@ var _recent_sent: Dictionary[int, Array] = {}
 ## How far the newest snapshot moved a predicted character from where it was predicted
 ## to be. Near zero while prediction holds (for tests and debugging).
 var last_correction: float = 0.0
+## Loot, inventory and equipment (E11).
+var items: SessionItems
+
+
+func _init() -> void:
+	items = SessionItems.new()
+	items.session = self
+	add_child(items)
 
 
 func _ready() -> void:
@@ -261,6 +276,30 @@ func is_local(fighter: PlayerFighter) -> bool:
 
 func entity(id: int) -> Node3D:
 	return _entities.get(id)
+
+
+## The player of `peer`'s machine in `slot`, or null.
+func player_at(peer: int, slot: int) -> PlayerFighter:
+	return _players.get(player_key(peer, slot))
+
+
+## Host: machines that said hello (and get spawns, snapshots and events).
+func ready_peer_ids() -> Array[int]:
+	var out: Array[int] = []
+	out.assign(_ready_peers.keys())
+	return out
+
+
+## A client whose connection to its host is up.
+func connected_to_host() -> bool:
+	return _server_ready
+
+
+## Host: `fighter`'s character changed (items, gold): a new revision goes home.
+func commit_character(fighter: PlayerFighter) -> void:
+	var character: CharacterSave = character_of(fighter)
+	if is_host() and character != null:
+		_character_changed_on_host(fighter.owner_peer, fighter.player_slot, character)
 
 
 # --- Commands ---------------------------------------------------------------------------
@@ -442,6 +481,7 @@ func travel(ticket: RegionTicket) -> void:
 	for peer: int in _ready_peers:
 		_loading[peer] = true
 		_travel.rpc_id(peer, ticket.to_data())
+	items.on_region_changing()
 	region_changing.emit(ticket)
 
 
@@ -503,6 +543,7 @@ func prepare_to_join() -> void:
 ## host's replicas and brings this machine's players back as single-player characters.
 ## The game repopulates the world (enemies) itself.
 func go_offline() -> void:
+	items.clear_visible()
 	for id: int in _entities.keys():
 		_remove_replica(id)
 	_render_tick = -1.0
@@ -586,6 +627,7 @@ func step() -> void:
 		waiting.clear()
 		_players[key].apply_input(input)
 	world.step(TICK)
+	items.step()
 	_update_fallen()
 	tick += 1
 	if tick % SNAPSHOT_EVERY == 0 and not _ready_peers.is_empty():
@@ -662,6 +704,7 @@ func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 	var fighter: PlayerFighter = PlayerFighter.new()
 	fighter.owner_peer = peer
 	fighter.set_progress(progress.level, progress.xp, parsed.character.attributes)
+	fighter.set_equipment(parsed.character.equipment)
 	fighter.setup(def, slot)
 	fighter.player_name = parsed.character.name
 	fighter.color_index = _color_for(parsed.character.id)
@@ -674,6 +717,7 @@ func _apply_join(peer: int, slot: int, data: Dictionary) -> void:
 	_held.erase(parsed.character.id)
 	_held_visit.erase(parsed.character.id)
 	world.add_fighter(fighter, at)
+	items.on_player_joined(fighter, parsed.character)
 
 
 ## A character's player colour (Q31, as ui.md proposes): the one it had earlier this
@@ -754,6 +798,7 @@ func _on_world_fighter_died(fighter: Fighter) -> void:
 	for player: PlayerFighter in _players.values():
 		if not player.dead:
 			grant_xp(player, table.enemy_award(enemy.level, enemy.def.xp_multiplier, player.level))
+	items.on_enemy_died(enemy)
 
 
 ## Host: dying costs a share of the XP gained since the last level (never a level) and
@@ -906,6 +951,7 @@ func _travel(data: Dictionary) -> void:
 	var ticket: RegionTicket = RegionTicket.parse(data)
 	if ticket != null:
 		region = ticket
+		items.on_region_changing()
 		region_changing.emit(ticket)
 
 
@@ -934,6 +980,7 @@ func _receive_character(slot: int, data: Dictionary) -> void:
 	parsed.character.saved = mine.saved
 	_wanted[slot] = parsed.character
 	character_changed.emit(slot, parsed.character.copy())
+	items.confirm_revision(slot, parsed.character.revision)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1144,7 +1191,7 @@ func _send_spawn(peer: int, id: int) -> void:
 	if node is PlayerFighter:
 		var player: PlayerFighter = node as PlayerFighter
 		kind = Kind.PLAYER
-		info = [player.class_def.resource_path, player.owner_peer, player.player_slot, player.player_name, player.level, player.color_index, player.xp, pack_attributes(player.attribute_points)]
+		info = [player.class_def.resource_path, player.owner_peer, player.player_slot, player.player_name, player.level, player.color_index, player.xp, pack_attributes(player.attribute_points), JSON.stringify(player.equipment.to_data())]
 		player.write_state(state, player.owner_peer == peer)
 	elif node is EnemyFighter:
 		var enemy: EnemyFighter = node as EnemyFighter
@@ -1255,6 +1302,7 @@ func _hello() -> void:
 	_welcome.rpc_id(peer, tick, region.to_data() if region != null else {})
 	for id: int in _entities:
 		_send_spawn(peer, id)
+	items.on_peer_ready(peer)
 
 
 func _on_peer_disconnected(peer: int) -> void:
@@ -1264,6 +1312,7 @@ func _on_peer_disconnected(peer: int) -> void:
 	_loading.erase(peer)
 	_sent.erase(peer)
 	last_snapshot_size.erase(peer)
+	items.on_peer_lost(peer)
 	for key: int in _players.keys():
 		var player: PlayerFighter = _players.get(key)
 		if player != null and player.owner_peer == peer:
@@ -1281,6 +1330,7 @@ func _on_connected_to_server() -> void:
 
 func _on_server_disconnected() -> void:
 	_server_ready = false
+	items.clear_visible()
 	for id: int in _entities.keys():
 		_remove_replica(id)
 	_render_tick = -1.0
@@ -1293,6 +1343,7 @@ func _welcome(host_tick: int, region_data: Dictionary) -> void:
 	var ticket: RegionTicket = RegionTicket.parse(region_data)
 	if ticket != null and not ticket.same_region(region):
 		region = ticket
+		items.on_region_changing()
 		region_changing.emit(ticket)
 
 
@@ -1308,11 +1359,14 @@ func _spawn(id: int, kind: int, info: Array, state_bytes: PackedByteArray) -> vo
 			var def: PlayerClassDef = _load_class(info[0])
 			if def == null:
 				return
-			if info.size() < 8 or not info[3] is String or not info[4] is int or not info[5] is int or not info[6] is int or not info[7] is PackedInt32Array:
+			if info.size() < 9 or not info[3] is String or not info[4] is int or not info[5] is int or not info[6] is int or not info[7] is PackedInt32Array or not info[8] is String:
 				return
 			var player: PlayerFighter = PlayerFighter.new()
 			player.owner_peer = info[1]
 			player.set_progress(info[4], info[6], unpack_attributes(info[7]))
+			var worn: Equipment = Equipment.parse(SaveFormat.parse_json(info[8])) if (info[8] as String).length() <= 65536 else null
+			if worn != null:
+				player.set_equipment(worn)
 			player.setup(def, info[2])
 			player.player_name = (info[3] as String).left(CharacterSave.NAME_MAX)
 			player.color_index = info[5]

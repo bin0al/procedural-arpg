@@ -8,7 +8,7 @@ extends RefCounted
 
 const CHARACTER: String = "character"
 const CAMPAIGN: String = "campaign"
-const CURRENT: Dictionary[String, int] = {CHARACTER: 3, CAMPAIGN: 2}
+const CURRENT: Dictionary[String, int] = {CHARACTER: 4, CAMPAIGN: 2}
 
 
 ## The upgrade steps for `kind`: step i takes version i + 1 to version i + 2. Each is a
@@ -16,7 +16,7 @@ const CURRENT: Dictionary[String, int] = {CHARACTER: 3, CAMPAIGN: 2}
 static func steps_for(kind: String) -> Array[Callable]:
 	match kind:
 		CHARACTER:
-			return [_character_1_to_2, _character_2_to_3]
+			return [_character_1_to_2, _character_2_to_3, _character_3_to_4]
 		CAMPAIGN:
 			return [_campaign_1_to_2]
 	return []
@@ -31,6 +31,15 @@ static func _character_1_to_2(data: Dictionary) -> String:
 ## Version 3 (E20) carries gold, which dying costs a share of (Q39): none yet.
 static func _character_2_to_3(data: Dictionary) -> String:
 	data["gold"] = 0
+	return ""
+
+
+## Version 4 (E11) carries items: an inventory and equipment, both empty. The "gear"
+## placeholder before it was never written to.
+static func _character_3_to_4(data: Dictionary) -> String:
+	data.erase("gear")
+	data["inventory"] = []
+	data["equipment"] = {}
 	return ""
 
 

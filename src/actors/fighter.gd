@@ -285,13 +285,18 @@ func current_stats() -> StatSheet:
 ## A hit this fighter deals: `base_damage` scaled by its bonuses for `tags`, and a crit
 ## rolled from `base_crit_rate` (Q37). Each crit tier applies the crit damage again.
 func make_hit(base_damage: float, tags: Array[StringName], base_crit_rate: float, source: Vector3, stop: float) -> Hit:
+	return _make_hit(base_damage, tags, base_crit_rate, source, stop, 0.0)
+
+
+## make_hit() with `crit_damage_bonus` (a weapon's) added to the crit damage.
+func _make_hit(base_damage: float, tags: Array[StringName], base_crit_rate: float, source: Vector3, stop: float, crit_damage_bonus: float) -> Hit:
 	var sheet: StatSheet = current_stats()
 	var hit: Hit = Hit.new(self, base_damage * sheet.damage_multiplier(tags), source, stop)
 	hit.tags = tags
 	var chance: float = sheet.crit_chance(base_crit_rate)
 	if chance > 0.0 and world != null:
 		hit.crit_tier = DamageRules.crit_tier(chance, world.crit_roll())
-		hit.damage *= DamageRules.crit_multiplier(hit.crit_tier, sheet.crit_damage())
+		hit.damage *= DamageRules.crit_multiplier(hit.crit_tier, sheet.crit_damage(crit_damage_bonus))
 	return hit
 
 

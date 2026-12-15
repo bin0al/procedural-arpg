@@ -4,7 +4,7 @@ extends GutTest
 ## handing out characters and keeping a campaign's regions.
 
 const IV: PackedByteArray = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-const GOLDEN_ENVELOPE: String = "e06eba1dc7b78c77735919ca89af5042b822258aefbc3071261634e5d79a1a09"
+const GOLDEN_ENVELOPE: String = "fe035f438dddf1b256f2d14f5fcd2dd45acde2e024a03cef535ecbb3acb87cfd"
 ## tools/save-tool/test/ reads this same file, so the two decoders agree.
 const FIXTURE: String = "res://tests/support/fixture_character.sav"
 ## The same character, sealed by tools/save-tool/.
@@ -85,7 +85,9 @@ func test_character_errors() -> void:
 		"\"class\" must name": func(d: Dictionary) -> void: d["class"] = "../knight",
 		"\"level\" must be": func(d: Dictionary) -> void: d["level"] = 0,
 		"\"xp\" must be": func(d: Dictionary) -> void: d["xp"] = 1.5,
-		"\"gear\" must be": func(d: Dictionary) -> void: d["gear"] = "sword",
+		"\"inventory\" must be": func(d: Dictionary) -> void: d["inventory"] = "sword",
+		"inventory entry isn't an item": func(d: Dictionary) -> void: d["inventory"] = [{"item": "sword"}],
+		"\"equipment\" must map": func(d: Dictionary) -> void: d["equipment"] = {"helmet": "cap"},
 		"\"attributes\" must be": func(d: Dictionary) -> void: d["attributes"] = [1],
 		"is not an attribute": func(d: Dictionary) -> void: d["attributes"] = {"luck": 3},
 		"attributes.mgt must be": func(d: Dictionary) -> void: d["attributes"] = {"mgt": -1},
@@ -110,7 +112,7 @@ func test_a_version_1_character_has_spent_no_points() -> void:
 	assert_eq(result.error, "")
 	assert_eq(result.character.attributes, {} as Dictionary[StringName, int])
 	assert_eq(result.character.gold, 0, "and carries no gold")
-	assert_eq(result.character.to_data()["version"], 3)
+	assert_eq(result.character.to_data()["version"], SaveFormat.CURRENT[SaveFormat.CHARACTER])
 
 
 func test_a_version_2_character_carries_no_gold() -> void:
@@ -121,6 +123,32 @@ func test_a_version_2_character_carries_no_gold() -> void:
 	assert_eq(result.error, "")
 	assert_eq(result.character.gold, 0)
 	assert_eq(result.character.level, 3, "the rest stays")
+
+
+func test_a_version_3_character_carries_no_items() -> void:
+	var data: Dictionary = _fixture_character().to_data()
+	data["version"] = 3
+	data.erase("inventory")
+	data.erase("equipment")
+	data["gear"] = []
+	var result: CharacterSave.Result = CharacterSave.parse(data)
+	assert_eq(result.error, "")
+	assert_eq(result.character.inventory.size(), 0)
+	assert_true(result.character.equipment.is_empty())
+	assert_eq(result.character.gold, 120, "the rest stays")
+
+
+func test_items_round_trip_in_a_character() -> void:
+	var character: CharacterSave = _fixture_character()
+	character.inventory.append(Item.make("iron_straightsword", 1234567890123456789))
+	var cap: Item = Item.make("leather_cap", 77)
+	cap.affixes = ["grave_fragment"]
+	character.equipment.slots[&"helmet"] = cap
+	var back: CharacterSave.Result = CharacterSave.parse(SaveEnvelope.open(SaveEnvelope.seal(character.to_data())).data)
+	assert_eq(back.error, "")
+	assert_eq(back.character.to_data(), character.to_data())
+	assert_eq(back.character.inventory_item(1234567890123456789).item_id, "iron_straightsword")
+	assert_eq(back.character.equipment.item_in(&"helmet").affixes, ["grave_fragment"])
 
 
 func test_old_versions_upgrade_step_by_step() -> void:

@@ -50,6 +50,8 @@ var _owner_playing: bool = false
 var _character_age: Dictionary[String, float] = {}
 ## Character id -> its newest revision, waiting for its turn to be written.
 var _pending: Dictionary[String, CharacterSave] = {}
+## Character id -> its items as last written (CharacterSave.items_signature()).
+var _items_written: Dictionary[String, String] = {}
 
 
 func _init(save_store: SaveStore = null) -> void:
@@ -135,11 +137,14 @@ func character_for(slot: int, default_class: String) -> CharacterSave:
 
 
 ## Writes a new revision the host sent back for one of this machine's characters, or
-## keeps it for a moment if that character was written very recently.
+## keeps it for a moment if that character was written very recently. A change to its
+## items is written at once: a picked-up item that only lived in memory could be lost
+## with the game, and the host has already let it go (E11).
 func on_character_changed(_slot: int, character: CharacterSave) -> void:
 	if not character.saved:
 		return
-	if _character_age.has(character.id):
+	var items: String = character.items_signature()
+	if _character_age.has(character.id) and _items_written.get(character.id, items) == items:
 		_pending[character.id] = character
 		return
 	_write_character(character)
@@ -154,6 +159,8 @@ func flush_characters() -> void:
 
 func _write_character(character: CharacterSave) -> void:
 	_character_age[character.id] = 0.0
+	_pending.erase(character.id)
+	_items_written[character.id] = character.items_signature()
 	var error: Error = store.save_character(character)
 	if error != OK:
 		push_warning("Couldn't save %s: %s" % [character.name, error_string(error)])

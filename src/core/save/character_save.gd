@@ -8,10 +8,13 @@ extends RefCounted
 ## the level. `attributes` holds the points the player spent per attribute, apart from
 ## the class's starting spread (and later gear), so a respec can come later; unspent
 ## points follow from the level and what was spent. Skill points bank until skill trees
-## exist. Gold (E20) has no source until E11; dying costs a share of it (Q39). Gear is a
-## placeholder until E11.
+## exist. Gold (E20) drops from enemies (E11); dying costs a share of it (Q39). Items
+## (E11, Q38) are the inventory, which has no limit (Q32), and the equipment, one item
+## per gear slot: each item is its kind, appearance seed and affixes, never meshes.
 
 const NAME_MAX: int = 24
+## Far past any real inventory: a guard against damaged or hostile data.
+const MAX_ITEMS: int = 20000
 const CLASS_DIR: String = "res://data/combat/classes"
 
 ## Stable across sessions and machines: how a host recognises a returning player (Q21).
@@ -24,8 +27,10 @@ var xp: int = 0
 ## Attribute (Stat.ATTRIBUTES) -> points spent on it.
 var attributes: Dictionary[StringName, int] = {}
 var gold: int = 0
-## Placeholder for E11's gear records.
-var gear: Array = []
+## Items carried, oldest first (Q32: no limit).
+var inventory: Array[Item] = []
+## Items worn, by gear slot.
+var equipment: Equipment = Equipment.new()
 ## Generation modifiers the character's gear and skills carry (Q29).
 var modifiers: GenModifiers = GenModifiers.new()
 ## Bumped on every change, so the newest copy wins when two meet.
@@ -77,7 +82,8 @@ func to_data() -> Dictionary:
 		"xp": xp,
 		"attributes": spent,
 		"gold": gold,
-		"gear": gear.duplicate(true),
+		"inventory": inventory.map(func(item: Item) -> Dictionary: return item.to_data()),
+		"equipment": equipment.to_data(),
 		"modifiers": modifiers.to_data(),
 		"revision": revision,
 	}
@@ -97,7 +103,7 @@ static func parse(source: Dictionary) -> Result:
 		result.error = upgraded
 		return result
 	for key: String in data:
-		if not key in ["format", "version", "id", "name", "class", "level", "xp", "attributes", "gold", "gear", "modifiers", "revision"]:
+		if not key in ["format", "version", "id", "name", "class", "level", "xp", "attributes", "gold", "inventory", "equipment", "modifiers", "revision"]:
 			result.error = "character: unknown field \"%s\"" % key
 			return result
 	var out: CharacterSave = CharacterSave.new()
@@ -139,10 +145,20 @@ static func parse(source: Dictionary) -> Result:
 			return result
 		if int(points) > 0:
 			out.attributes[attribute] = int(points)
-	if not data.get("gear") is Array:
-		result.error = "character: \"gear\" must be a list"
+	if not data.get("inventory") is Array or (data["inventory"] as Array).size() > MAX_ITEMS:
+		result.error = "character: \"inventory\" must be a list of items"
 		return result
-	out.gear = data["gear"]
+	for entry: Variant in data["inventory"]:
+		var item: Item = Item.parse(entry)
+		if item == null:
+			result.error = "character: an inventory entry isn't an item"
+			return result
+		out.inventory.append(item)
+	var worn: Equipment = Equipment.parse(data.get("equipment"))
+	if worn == null:
+		result.error = "character: \"equipment\" must map gear slots to items"
+		return result
+	out.equipment = worn
 	var modifiers: GenModifiers.Result = GenModifiers.parse(data.get("modifiers"))
 	if modifiers.modifiers == null:
 		result.error = "character: %s" % "; ".join(modifiers.errors)
@@ -150,6 +166,31 @@ static func parse(source: Dictionary) -> Result:
 	out.modifiers = modifiers.modifiers
 	result.character = out
 	return result
+
+
+## The item with this seed in the inventory, or null.
+func inventory_item(seed_value: int) -> Item:
+	for item: Item in inventory:
+		if item.seed_value == seed_value:
+			return item
+	return null
+
+
+## Takes the item with this seed out of the inventory; returns it, or null.
+func take_from_inventory(seed_value: int) -> Item:
+	for i: int in inventory.size():
+		if inventory[i].seed_value == seed_value:
+			var item: Item = inventory[i]
+			inventory.remove_at(i)
+			return item
+	return null
+
+
+## Its items as one comparable value (inventory and equipment), to tell whether they
+## changed between two revisions.
+func items_signature() -> String:
+	var data: Dictionary = to_data()
+	return JSON.stringify([data["inventory"], data["equipment"]], "", true)
 
 
 static func _is_identifier(text: String) -> bool:
