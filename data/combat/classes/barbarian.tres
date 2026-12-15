@@ -35,6 +35,7 @@ threat_duration = 20.0
 [sub_resource type="Resource" id="Resource_b554q"]
 script = ExtResource("4_7cee7")
 display_name = "War Cry"
+motion = &"cast_untargeted"
 active = 0.1
 hit_stop = 0.0
 mp_cost = 30.0
@@ -49,6 +50,7 @@ arc_degrees = 160.0
 [sub_resource type="Resource" id="Resource_tuk6d"]
 script = ExtResource("4_7cee7")
 display_name = "Wide swing"
+motion = &"heavy_swing"
 wind_up = 0.45
 active = 0.25
 hit_stop = 0.15
@@ -64,6 +66,7 @@ arc_degrees = 60.0
 [sub_resource type="Resource" id="Resource_af77r"]
 script = ExtResource("4_7cee7")
 display_name = "Quick chop"
+motion = &"sword_light"
 wind_up = 0.18
 active = 0.1
 hit_stop = 0.08

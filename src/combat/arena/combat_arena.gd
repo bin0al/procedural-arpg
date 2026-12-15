@@ -482,6 +482,10 @@ func _reset_groups() -> void:
 
 
 func _on_hit_landed(result: HitResult) -> void:
+	if is_instance_valid(result.target):
+		for child: Node in result.target.get_children():
+			if child is FighterView:
+				(child as FighterView).show_hit(result)
 	var number: DamageNumber = DamageNumber.new()
 	var color: Color = Color.WHITE
 	var text: String = str(roundi(result.damage))

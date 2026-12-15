@@ -58,7 +58,7 @@ src/
   audio/       sound events, synthesis, the Sfx autoload
   dev/         dev-only tools (contact sheets, room check)
   editor/      editor-only plugins (export hooks); excluded from exports
-data/          JSON definitions (tiles, feature kits, dither palettes, props, encounters, regions, items, sounds, stats, progression, down and death rules; Q19). enemies too; E1's classes in data/combat/ are still .tres
+data/          JSON definitions (tiles, feature kits, dither palettes, props, encounters, regions, items, sounds, stats, progression, down and death rules, character motions; Q19). enemies too; E1's classes in data/combat/ are still .tres
 content/       hand-authored source (rooms as PNG + JSON sidecar, motifs, palettes)
 assets/        imported binary assets (LFS)
 tests/         GUT tests (unit/, support/ helpers)
@@ -85,7 +85,7 @@ CI on Linux calls the same commands with `godot`.
 - Desktop export: `--export-release "Windows Desktop" build/windows/procedural-arpg.exe` or `"Linux" build/linux/procedural-arpg.x86_64`. Export templates live in `%APPDATA%\Godot\export_templates\4.7.2.stable`.
 - Contact sheet to PNG: `godot_console --path . <sheet.tscn> -- --out=<dir>/sheet.png [--first-seed=N] [--count=N] [--columns=N] [--cell-size=WxH]`. It needs a renderer, so don't pass `--headless`. Read the PNG to review it. Run the scene without `--out` to page through seeds with left/right.
 - Room editor: export the web build, then `node tools/room-editor/serve.js` (or the `room-editor` config in `.claude/launch.json`) and open `http://localhost:8070/editor/`. Its tests: `node --test` in `tools/room-editor/`. See `docs/systems/room-editor.md`.
-- The game opens on the main menu (`src/main.tscn`). Dev flags skip it: `-- --play` starts an unsaved game in the placeholder Village A, `-- --region=forest_test` (or `-- --demo`) in the forest. Select (Esc) opens the pause menu. At an exit the host presses Interact (E) twice to travel.
+- The game opens on the main menu (`src/main.tscn`). Dev flags skip it: `-- --play` starts an unsaved game in the placeholder Village A, `-- --region=forest_test` (or `-- --demo`) in the forest. Select (Esc) opens the pause menu. At an exit the host presses Interact (E) twice to travel. `-- --no-timing-bars` hides the wind-up and recovery bars over fighters.
 - Asset pull: `node tools/asset-pull/pull.js` writes the outputs listed in `tools/asset-pull/assets.json` from the vault (unchanged outputs aren't rewritten), then run the import. `--list <source>` prints a pack's clip names, `--check` reports outputs that differ from the vault, `--rehash` accepts a new pack version. Its tests: `node --test` in `tools/asset-pull/`.
 - Body lab: `godot --path . res://src/dev/body_lab/body_lab.tscn` shows the bodies in several skin tones playing any pulled clip, from the game camera and close up (left/right: clip, up/down: body, F: face, Tab: capsule).
 - Saves: `-- --campaign=NAME --character=NAME` plays saved ones (see `docs/systems/persistence.md`). `node tools/save-tool/save-tool.js open <file.sav>` prints a save's JSON (saves are obfuscated, Q35); `seal <file.json> <out.sav>` writes one. Its tests: `node --test` in `tools/save-tool/`.

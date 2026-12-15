@@ -1,0 +1,159 @@
+{
+  "format_version": 1,
+  "libraries": {
+    "locomotion": "res://assets/characters/animations/locomotion.glb",
+    "melee": "res://assets/characters/animations/melee.glb",
+    "ranged_magic": "res://assets/characters/animations/ranged_magic.glb",
+    "reactions": "res://assets/characters/animations/reactions.glb"
+  },
+  "locomotion": {
+    "idle": "locomotion/Idle",
+    "walk_speed": 1.2,
+    "jog_speed": 3.5,
+    "walk": {
+      "fwd": "locomotion/Walk_Fwd", "bwd": "locomotion/Walk_Bwd",
+      "left": "locomotion/Walk_L", "right": "locomotion/Walk_R",
+      "fwd_left": "locomotion/Walk_Fwd_L", "fwd_right": "locomotion/Walk_Fwd_R",
+      "bwd_left": "locomotion/Walk_Bwd_L", "bwd_right": "locomotion/Walk_Bwd_R"
+    },
+    "jog": {
+      "fwd": "locomotion/Jog_Fwd", "bwd": "locomotion/Jog_Bwd",
+      "left": "locomotion/Jog_Left", "right": "locomotion/Jog_Right",
+      "fwd_left": "locomotion/Jog_Fwd_L", "fwd_right": "locomotion/Jog_Fwd_R",
+      "bwd_left": "locomotion/Jog_Bwd_L", "bwd_right": "locomotion/Jog_Bwd_R"
+    }
+  },
+  "actions": {
+    "sword_1h": {
+      "note": "The Knight's straightsword. Swings alternate between the variants.",
+      "variants": [
+        {
+          "wind_up": [["melee/Sword_Regular_A", 0.0, 0.17]],
+          "active": [["melee/Sword_Regular_A", 0.17, 0.3]],
+          "recovery": [["melee/Sword_Regular_A", 0.3, 0.433], ["melee/Sword_Regular_A_Rec", 0.0, 0.5]]
+        },
+        {
+          "wind_up": [["melee/Sword_Regular_B", 0.0, 0.18]],
+          "active": [["melee/Sword_Regular_B", 0.18, 0.317]],
+          "recovery": [["melee/Sword_Regular_B", 0.317, 0.533], ["melee/Sword_Regular_B_Rec", 0.0, 0.5]]
+        }
+      ]
+    },
+    "sword_light": {
+      "note": "Quick one-handed cuts: the scimitars' twin slash and the greataxe's quick chop, until those weapons get their own.",
+      "variants": [
+        {
+          "wind_up": [["melee/Sword_Light_A", 0.0, 0.133]],
+          "active": [["melee/Sword_Light_A", 0.133, 0.3]],
+          "recovery": [["melee/Sword_Light_A", 0.3, 0.367], ["melee/Sword_Light_A_Rec", 0.0, 0.3]]
+        },
+        {
+          "wind_up": [["melee/Sword_Light_B", 0.0, 0.167]],
+          "active": [["melee/Sword_Light_B", 0.167, 0.3]],
+          "recovery": [["melee/Sword_Light_B", 0.3, 0.433], ["melee/Sword_Light_B_Rec", 0.0, 0.3]]
+        }
+      ]
+    },
+    "heavy_swing": {
+      "note": "Stand-in for a two-handed swing (the greataxe's wide swing).",
+      "variants": [
+        {
+          "wind_up": [["melee/Sword_Regular_C", 0.0, 0.567]],
+          "active": [["melee/Sword_Regular_C", 0.567, 0.733]],
+          "recovery": [["melee/Sword_Regular_C", 0.733, 1.4]]
+        }
+      ]
+    },
+    "bow_fire": {
+      "note": "Bow_Shoot starts at full draw and looses at about 0.3 s.",
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Bow_Shoot", 0.0, 0.3]],
+          "active": [["ranged_magic/Bow_Shoot", 0.3, 0.37]],
+          "recovery": [["ranged_magic/Bow_Shoot", 0.37, 0.667]]
+        }
+      ]
+    },
+    "crossbow_fire": {
+      "note": "Stand-in: the pistol clips, until a crossbow clip is hand-keyed.",
+      "stand_in": true,
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Pistol_Aim_Neutral", 0.0, 0.167]],
+          "active": [["ranged_magic/Pistol_Shoot", 0.0, 0.05]],
+          "recovery": [["ranged_magic/Pistol_Shoot", 0.05, 0.633]]
+        }
+      ]
+    },
+    "crossbow_reload": {
+      "note": "Stand-in: the pistol reload, until a crossbow reload is hand-keyed.",
+      "stand_in": true,
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Pistol_Reload", 0.0, 1.5]],
+          "active": [],
+          "recovery": [["ranged_magic/Pistol_Reload", 1.5, 1.667]]
+        }
+      ]
+    },
+    "cast_bolt": {
+      "note": "A quick offensive cast (Magic Missile).",
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Spell_Simple_Enter", 0.2, 0.533], ["ranged_magic/Spell_Simple_Shoot", 0.0, 0.07]],
+          "active": [["ranged_magic/Spell_Simple_Shoot", 0.07, 0.17]],
+          "recovery": [["ranged_magic/Spell_Simple_Shoot", 0.17, 0.5]]
+        }
+      ]
+    },
+    "cast_charged": {
+      "note": "A charged offensive cast (Fireball): the hands gather during the long wind-up.",
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Spell_Simple_Enter", 0.0, 0.533], ["ranged_magic/Spell_Simple_Idle", 0.0, 0.6]],
+          "active": [["ranged_magic/Spell_Simple_Shoot", 0.07, 0.17]],
+          "recovery": [["ranged_magic/Spell_Simple_Shoot", 0.17, 0.5], ["ranged_magic/Spell_Simple_Exit", 0.0, 0.433]]
+        }
+      ]
+    },
+    "cast_untargeted": {
+      "note": "An untargeted cast (oaths, war cries, Wellspring).",
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Spell_Double_Enter", 0.0, 0.633]],
+          "active": [["ranged_magic/Spell_Double_Shoot", 0.0, 0.267]],
+          "recovery": [["ranged_magic/Spell_Double_Exit", 0.0, 0.633]]
+        }
+      ]
+    },
+    "channel": {
+      "note": "A long untargeted channel (Meditate): the wind-up plays at natural speed and its last clip loops.",
+      "natural": ["wind_up"],
+      "variants": [
+        {
+          "wind_up": [["ranged_magic/Spell_Double_Enter", 0.0, 0.633], ["ranged_magic/Spell_Double_Idle", 0.0, 2.1]],
+          "active": [],
+          "recovery": [["ranged_magic/Spell_Double_Exit", 0.0, 0.633]]
+        }
+      ]
+    }
+  },
+  "guards": {
+    "shield_block": {
+      "raise": [["melee/Sword_Block", 0.0, 0.4]],
+      "parry": []
+    },
+    "blade_block": {
+      "note": "The scimitars' guard: the sword block until their own parry is hand-keyed.",
+      "raise": [["melee/Sword_Block", 0.0, 0.4]],
+      "parry": []
+    }
+  },
+  "reactions": {
+    "hit": [["reactions/Hit_Chest", 0.0, 0.333]],
+    "down": [["reactions/IdleToLay", 0.0, 3.0]],
+    "down_speed": 2.0,
+    "revive": [["reactions/LayToIdle", 0.0, 1.533]],
+    "death": [["reactions/Death01", 0.0, 2.4]]
+  }
+}

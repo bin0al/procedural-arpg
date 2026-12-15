@@ -52,7 +52,7 @@ flowchart TD
   E6["E6 World realization ✓"]:::done
   E7["E7 Enemies and AI ✓"]:::done
   E8["E8 Style test ✓"]:::done
-  E9["E9 Body, skeleton,<br/>animation"]:::eng
+  E9["E9 Body, skeleton,<br/>animation ✓"]:::done
   E10["E10 Gear generator,<br/>inspection view"]:::eng
   E11["E11 Loot and inventory"]:::eng
   E12["E12 Saves ✓"]:::done
@@ -193,7 +193,7 @@ Done:
 | E5 | Mapgen layout: room loading, connectors, placement, critical paths, branches, loops, repair, exit zones | Done (2026-12-11). Pure data, golden-tested, contact sheet. The room loader (from bytes) and validator (`RoomLoader`, `TileRegistry`), which CI runs over `content/rooms/`, and room files shipped raw in exports. Layout, first part: region definitions (`data/regions/`), orientations (Q23), critical paths between exit zones with backtracking and attempt retries, branches, a loop closing with curved or straight generated corridors and their spawn groups (Q24), a contact sheet and golden tests ([mapgen.md](systems/mapgen.md)). `Placeholder_Exit_B` (a copy of Village A's exit, leading to `village_b`) stands in for the second exit until D3. |
 | E7 | Enemies and AI: the three prototype spirits, threat targeting, groups that wait to be engaged | Done (2026-12-11). Enemies notice and lose interest through threat alone (Q28): damage and witnessed deaths raise an enemy's threat toward the party, it holds while fighting continues nearby, then decays until the enemy goes home, keeping its damage. Enemies walk the region's navmesh by size class and spread around their target. Enemy definitions are JSON in `data/enemies/` (Q19), and a region's `mob_pool` and `group_size` drive `SpawnPlan` (golden-tested). Specs in `docs/content/enemies/`. Threat numbers, group sizes and spawn spacing are placeholders to tune in play. |
 | E8 | Style test: one room in 2–3 candidate styles, side by side | Done (2026-12-11): parametric trees and rocks dressing regions from a feature kit (Q27), and three candidate looks (lit, dither, engraved) compared in play and side by side. Q5 chose dither (2026-12-12): named palettes in `data/palettes/`, chosen per kit and per tile and applied per pixel through the stencil buffer (water has its own); characters draw outside the passes, and the other looks are gone ([art-direction.md](systems/art-direction.md#the-look-q5)). |
-| E9 | Base body, skeleton, animation pipeline (stock library retargeting) | Unblocked by Q5 (dither, 2026-12-12). |
+| E9 | Base body, skeleton, animation pipeline (stock library retargeting) | Done (2026-12-14). The UAL2 mannequins (Q42) and about 90 stock clips pulled from the asset vault (Q43); players are animated bodies in play, driven by their fighter state (so replicas animate too): directional locomotion, attacks whose wind-up, strike and recovery are stretched onto the action timeline at any attack speed, block, hit react, down, revive and death, with the timing bars kept alongside ([characters-animation.md](systems/characters-animation.md#in-game-e9)). Left for later: hand-keyed crossbow fire and reload (the pistol clips stand in) and parries (the block shows), a body and skin tone chosen by the character (a placeholder per player colour for now), and weapons in hand (E10). |
 | E10 | Gear generator: layered armour, materials, weathering masks, dyes on meshes, motifs; basic inspection view | Builds on OKLab and PixelSdf. |
 | E11 | Loot and inventory: drops, pickup, equip, transfers that fail toward duplication | |
 | E12 | Saves: character and world saves (seeds + modifiers + deltas) | Done (2026-12-12). Character and campaign records with versions and upgrade steps, sealed as obfuscated JSON (Q35) and written through a platform storage service with a backup copy; characters join sessions as their own saves and the host sends each change back to their machine; campaigns keep each region's seed, modifiers and explored map. `-- --campaign=NAME` and `--character=NAME` until E16's pickers; `tools/save-tool/` opens saves ([persistence.md](systems/persistence.md#saves-e12)). |
@@ -234,6 +234,6 @@ Done:
 Two tracks run side by side before they meet:
 
 - **Combat and network track:** D1 ✓ → E1 ✓, E2 ✓ → E3 ✓ → E4, E7 ✓.
-- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 ✓ → Q5 ✓ (dither) → E9, E10. The editor's 3D preview (E18b) ✓ landed after E6, ahead of D3.
+- **World track:** D2 ✓ → E5's loader and validator ✓ → E18a ✓ (the 2D room editor, [room-editor.md](systems/room-editor.md)) → E5's layout ✓ → E6 ✓ → E8 ✓ → Q5 ✓ (dither) → E9 ✓, E10. The editor's 3D preview (E18b) ✓ landed after E6, ahead of D3.
 
 Then loot, saves, travel, levels and UI close out M1. Saves (E12) ✓ came first, then regions and travel (E13), then the UI shell (E16) ✓, then stats (E19) ✓, XP and levels (E17) ✓ and down, revive and death (E20) ✓.

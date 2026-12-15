@@ -1,14 +1,17 @@
 class_name FighterView
 extends Node3D
-## Placeholder look for a Fighter: a capsule with a facing marker. Reads the fighter's
-## state each frame and never changes it. Shows the cues the prototype needs to judge
-## feel: enemy wind-up glow, melee swing wedges, the guard arc (bright while a parry
-## would land), hit flashes and a shake during hit-stop. Until there are animations, a
-## bar over each fighter fills through its wind-up and recovery. A player's aim lock
-## shows as a line from their ring to the first enemy it meets. Ground cues (ring, aim
-## line, guard arc, swing) are GroundOverlays, so they lie on slopes. A downed player
-## lies on the ground under their death bar (crimson) and revive bar (white, while it
-## fills); a dead one lies there greyed out until the party brings them back (Q39).
+## How a Fighter looks. Reads the fighter's state each frame and never changes it.
+## Players are animated base bodies (BodyView, E9), driven by CharacterAnimator from the
+## same state replicas get, so remote players animate too; enemies (spirits) are still
+## capsules with a facing marker. Shows the cues the prototype needs to judge feel:
+## enemy wind-up glow, melee swing wedges, the guard arc (bright while a parry would
+## land), hit flashes and a shake during hit-stop. A timing bar over each fighter fills
+## through its wind-up and recovery, alongside the animation, to judge where the windows
+## fall in it (`-- --no-timing-bars` hides it). A player's aim lock shows as a line from
+## their ring to the first enemy it meets. Ground cues (ring, aim line, guard arc,
+## swing) are GroundOverlays, so they lie on slopes. A downed player lies on the ground
+## under their death bar (crimson) and revive bar (white, while it fills); a dead one
+## lies there greyed out until the party brings them back (Q39).
 
 const FLASH_TIME: float = 0.15
 const GUARD_RADIUS: float = 1.2
@@ -31,6 +34,10 @@ const REVIVE_BAR_COLOR: Color = Color(0.95, 0.95, 0.9)
 const DEAD_TINT: Color = Color(0.35, 0.35, 0.38)
 ## A downed player's bars float this high over them, the revive bar just above on screen.
 const DOWN_BAR_HEIGHT: float = 1.3
+const NO_TIMING_BARS_FLAG: String = "--no-timing-bars"
+
+## Whether wind-up and recovery bars show (on unless `-- --no-timing-bars`).
+static var timing_bars: bool = not OS.get_cmdline_user_args().has(NO_TIMING_BARS_FLAG)
 
 static var _bar_back_material: StandardMaterial3D
 static var _bar_fill_materials: Dictionary[Color, StandardMaterial3D] = {}
@@ -57,6 +64,9 @@ var _phase_bar: Node3D
 var _phase_fill: MeshInstance3D
 var _death_bar: Node3D
 var _revive_bar: Node3D
+## A player's animated body and what it shows (null for enemies).
+var _body: BodyView
+var _animator: CharacterAnimator
 var _flash_left: float = 0.0
 var _flash_color: Color = Color.WHITE
 var _base_glow: Color = Color.BLACK
@@ -78,32 +88,10 @@ func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.
 	_bob_root.add_child(_body_root)
 	_color = color
 
-	var capsule: CapsuleMesh = CapsuleMesh.new()
-	capsule.radius = target.body_radius
-	capsule.height = maxf(target.body_height, target.body_radius * 2.0)
-	_material = StandardMaterial3D.new()
-	_material.albedo_color = color
-	_material.emission_enabled = true
-	_material.emission = Color.BLACK
-	WorldStyle.exclude(_material)
-	capsule.material = _material
-	if target.team == Fighter.Team.ENEMIES:
-		_base_glow = color * SPIRIT_GLOW
-	var body: MeshInstance3D = MeshInstance3D.new()
-	body.mesh = capsule
-	body.position.y = target.body_height * 0.5
-	_body_root.add_child(body)
-
-	var nose_mesh: BoxMesh = BoxMesh.new()
-	nose_mesh.size = Vector3(0.16, 0.16, 0.4)
-	var nose_material: StandardMaterial3D = StandardMaterial3D.new()
-	nose_material.albedo_color = color.darkened(0.6)
-	WorldStyle.exclude(nose_material)
-	nose_mesh.material = nose_material
-	var nose: MeshInstance3D = MeshInstance3D.new()
-	nose.mesh = nose_mesh
-	nose.position = Vector3(0.0, target.body_height * 0.75, -target.body_radius - 0.1)
-	_body_root.add_child(nose)
+	if target is PlayerFighter:
+		_add_body(target as PlayerFighter)
+	else:
+		_add_capsule(target, color)
 
 	if target.team == Fighter.Team.PLAYERS:
 		# Players stand on a ring in their player colour, a cue enemies never use.
@@ -140,8 +128,6 @@ func setup(target: Fighter, color: Color, floating: bool, marker: Color = Color.
 		_death_bar = _new_bar(DOWN_BAR_HEIGHT, _bar_fill_material(DEATH_BAR_COLOR))
 		_revive_bar = _new_bar(DOWN_BAR_HEIGHT, _bar_fill_material(REVIVE_BAR_COLOR))
 
-	target.hit_taken.connect(_on_hit_taken)
-
 
 func _process(delta: float) -> void:
 	if fighter == null:
@@ -155,6 +141,7 @@ func _process(delta: float) -> void:
 	var lift: float = FLOAT_HEIGHT + 0.08 * sin(_time * 2.4 + _bob_phase) if _floating else 0.0
 	var frozen: bool = fighter.hit_stop_left > 0.0 or fighter.timeline.phase == ActionTimeline.Phase.HIT_STOP
 	_bob_root.position = Vector3(0.05 * sin(_time * 95.0) if frozen else 0.0, lift, 0.0)
+	_update_body(player, delta, frozen)
 	_update_glow(delta)
 	_update_guard()
 	_update_swing()
@@ -174,9 +161,8 @@ func _update_glow(delta: float) -> void:
 		glow = _flash_color * (_flash_left / FLASH_TIME) * 1.5
 		_flash_left -= delta
 	_material.emission = glow
-	var translucent: bool = fighter.invulnerable
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if translucent else BaseMaterial3D.TRANSPARENCY_DISABLED
-	_material.albedo_color.a = 0.35 if translucent else 1.0
+	# The material stays in the transparent queue (WorldStyle.exclude) either way.
+	_material.albedo_color.a = 0.35 if fighter.invulnerable else 1.0
 
 
 func _update_guard() -> void:
@@ -285,7 +271,7 @@ func _new_bar(height: float, fill_material: StandardMaterial3D) -> Node3D:
 func _update_fallen(player: PlayerFighter) -> void:
 	if player == null:
 		return
-	var lying: bool = player.downed or player.dead
+	var lying: bool = (player.downed or player.dead) and _body == null
 	_body_root.rotation.x = -PI * 0.5 if lying else 0.0
 	_body_root.position.y = fighter.body_radius if lying else 0.0
 	_material.albedo_color = _color.lerp(DEAD_TINT, 0.75) if player.dead else _color
@@ -312,7 +298,7 @@ func _update_phase_bar() -> void:
 	var timeline: ActionTimeline = fighter.timeline
 	var winding_up: bool = timeline.phase == ActionTimeline.Phase.WIND_UP
 	var recovering: bool = timeline.phase == ActionTimeline.Phase.RECOVERY
-	_phase_bar.visible = (winding_up or recovering) and not fighter.dead \
+	_phase_bar.visible = timing_bars and (winding_up or recovering) and not fighter.dead \
 			and timeline.phase_length() >= PHASE_BAR_MIN_TIME
 	if not _phase_bar.visible:
 		return
@@ -341,7 +327,11 @@ static func _overlay_material(color: Color, priority: int) -> StandardMaterial3D
 	return material
 
 
-func _on_hit_taken(result: HitResult) -> void:
+## A hit landed on this fighter (host or client: CombatArena forwards the session's
+## hit_landed): flash, and a hit react on a body.
+func show_hit(result: HitResult) -> void:
+	if _animator != null:
+		_animator.on_hit(result)
 	_flash_left = FLASH_TIME
 	if result.parried:
 		_flash_color = Color(0.4, 1.0, 1.0)
@@ -351,6 +341,60 @@ func _on_hit_taken(result: HitResult) -> void:
 		_flash_color = Color(0.4, 1.0, 0.3)
 	else:
 		_flash_color = Color.WHITE
+
+
+## The animated base body (Q42), in a placeholder look per player colour until
+## characters choose theirs.
+func _add_body(player: PlayerFighter) -> void:
+	var look: Array = BodyView.placeholder_look(player.color_index)
+	_body = BodyView.new()
+	_body.name = "Body"
+	_body_root.add_child(_body)
+	_body.setup(look[0] as StringName, look[1] as Color)
+	_material = _body.material
+	_color = look[1] as Color
+	_animator = CharacterAnimator.new()
+
+
+## An enemy's placeholder: a capsule with a nose that shows its facing.
+func _add_capsule(target: Fighter, color: Color) -> void:
+	var capsule: CapsuleMesh = CapsuleMesh.new()
+	capsule.radius = target.body_radius
+	capsule.height = maxf(target.body_height, target.body_radius * 2.0)
+	_material = StandardMaterial3D.new()
+	_material.albedo_color = color
+	_material.emission_enabled = true
+	_material.emission = Color.BLACK
+	WorldStyle.exclude(_material)
+	capsule.material = _material
+	if target.team == Fighter.Team.ENEMIES:
+		_base_glow = color * SPIRIT_GLOW
+	var body: MeshInstance3D = MeshInstance3D.new()
+	body.mesh = capsule
+	body.position.y = target.body_height * 0.5
+	_body_root.add_child(body)
+
+	var nose_mesh: BoxMesh = BoxMesh.new()
+	nose_mesh.size = Vector3(0.16, 0.16, 0.4)
+	var nose_material: StandardMaterial3D = StandardMaterial3D.new()
+	nose_material.albedo_color = color.darkened(0.6)
+	WorldStyle.exclude(nose_material)
+	nose_mesh.material = nose_material
+	var nose: MeshInstance3D = MeshInstance3D.new()
+	nose.mesh = nose_mesh
+	nose.position = Vector3(0.0, target.body_height * 0.75, -target.body_radius - 0.1)
+	_body_root.add_child(nose)
+
+
+func _update_body(player: PlayerFighter, delta: float, frozen: bool) -> void:
+	if _body == null or player == null:
+		return
+	var velocity: Vector3 = player.velocity
+	velocity.y = 0.0
+	var right: Vector3 = Vector3(-player.facing.z, 0.0, player.facing.x)
+	_animator.update(player, delta, velocity.length())
+	_body.set_locomotion(Vector2(velocity.dot(right), velocity.dot(player.facing)), frozen or player.downed or player.dead)
+	_body.show_pose(_animator.pose, _animator.full_body)
 
 
 static func _flat_material(color: Color) -> StandardMaterial3D:

@@ -40,6 +40,7 @@ color = Color(0.7, 0.5, 1, 1)
 [sub_resource type="Resource" id="Resource_j4xjj"]
 script = ExtResource("4_afqvq")
 display_name = "Magic Missile"
+motion = &"cast_bolt"
 wind_up = 0.25
 active = 0.05
 hit_stop = 0.0
@@ -62,6 +63,7 @@ color = Color(1, 0.5, 0.1, 1)
 [sub_resource type="Resource" id="Resource_q8pe4"]
 script = ExtResource("4_afqvq")
 display_name = "Fireball"
+motion = &"cast_charged"
 wind_up = 1.0
 active = 0.1
 hit_stop = 0.0
@@ -78,6 +80,7 @@ mp_fraction = 0.2
 [sub_resource type="Resource" id="Resource_py5tp"]
 script = ExtResource("4_afqvq")
 display_name = "Meditate"
+motion = &"channel"
 wind_up = 5.0
 active = 0.0
 hit_stop = 0.0
@@ -95,6 +98,7 @@ mp_per_second = 6.666666666666667
 [sub_resource type="Resource" id="Resource_xqfar"]
 script = ExtResource("4_afqvq")
 display_name = "Wellspring"
+motion = &"cast_untargeted"
 wind_up = 0.5
 active = 0.1
 hit_stop = 0.0

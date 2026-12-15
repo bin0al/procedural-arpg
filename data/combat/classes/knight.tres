@@ -38,6 +38,7 @@ damage_reduction = 0.1
 [sub_resource type="Resource" id="Resource_dg73a"]
 script = ExtResource("4_mnyf2")
 display_name = "Righteous Oath"
+motion = &"cast_untargeted"
 wind_up = 0.35
 active = 0.1
 hit_stop = 0.0
@@ -49,6 +50,7 @@ effect = SubResource("Resource_gdls0")
 script = ExtResource("7_m8ey1")
 mp_on_block = 3.0
 mp_on_parry = 8.0
+motion = &"shield_block"
 
 [sub_resource type="Resource" id="Resource_hl24h"]
 script = ExtResource("8_cc810")
@@ -56,6 +58,7 @@ script = ExtResource("8_cc810")
 [sub_resource type="Resource" id="Resource_y3bq0"]
 script = ExtResource("4_mnyf2")
 display_name = "Sword swing"
+motion = &"sword_1h"
 effect = SubResource("Resource_hl24h")
 
 [sub_resource type="Resource" id="Resource_u60gc"]
@@ -76,6 +79,7 @@ color = Color(0.95, 0.85, 0.65, 1)
 [sub_resource type="Resource" id="Resource_7cw7s"]
 script = ExtResource("4_mnyf2")
 display_name = "Fire bolt"
+motion = &"crossbow_fire"
 wind_up = 0.1
 active = 0.05
 hit_stop = 0.0
@@ -88,6 +92,7 @@ script = ExtResource("10_vd0ag")
 [sub_resource type="Resource" id="Resource_ffq8m"]
 script = ExtResource("4_mnyf2")
 display_name = "Reload"
+motion = &"crossbow_reload"
 wind_up = 0.9
 active = 0.0
 hit_stop = 0.0

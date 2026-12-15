@@ -14,3 +14,5 @@ extends Resource
 @export_range(0.0, 360.0, 1.0, "suffix:°") var arc_degrees: float = 180.0
 @export var mp_on_block: float = 0.0
 @export var mp_on_parry: float = 0.0
+## How a character shows it: a guard motion in data/animation/motions.json (MotionTable).
+@export var motion: StringName = &""

@@ -24,6 +24,9 @@ extends Resource
 ## A damage reduction layer while the action runs (Q37); negative takes more damage.
 @export_range(-1.0, 1.0, 0.01) var defense_change: float = 0.0
 @export var effect: ActionEffect
+## How a character shows it: an action motion in data/animation/motions.json (MotionTable).
+## Empty shows no animation for it (the timing bars still do).
+@export var motion: StringName = &""
 
 
 ## Seconds from start to idle.
