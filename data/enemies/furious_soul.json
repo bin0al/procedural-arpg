@@ -18,5 +18,6 @@
     "recovery": 0.45,
     "move_factor": 0.3,
     "melee": { "damage": 25, "reach": 1.6, "arc": 90 }
-  }
+  },
+  "loot": { "drop_chance": 0.3, "gold": [2, 8], "rarities": ["common", "uncommon", "rare", "very_rare"], "items": ["iron_greaves", "steel_straightsword", "knights_helm", "duelists_dagger"] }
 }

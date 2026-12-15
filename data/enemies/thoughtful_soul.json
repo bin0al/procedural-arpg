@@ -20,5 +20,6 @@
     "recovery": 1.4,
     "move_factor": 0.0,
     "projectile": { "damage": 30, "speed": 9.0, "max_range": 14.0, "radius": 0.2, "target_hit_stop": 0.03, "color": "#d9f28c" }
-  }
+  },
+  "loot": { "drop_chance": 0.25, "gold": [1, 6], "rarities": ["common", "uncommon", "rare", "very_rare"], "items": ["riding_boots", "bone_earrings", "hunters_longbow", "lucky_charm"] }
 }

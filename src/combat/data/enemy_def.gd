@@ -6,7 +6,8 @@ extends Resource
 ##
 ## Times are in seconds, distances in metres, speeds in metres per second. `color` is
 ## sRGB "#rrggbb". The attack has one effect, `melee` or `projectile`. `xp_multiplier`
-## (default 1) scales the XP it gives at its level (Q40): bosses give more.
+## (default 1) scales the XP it gives at its level (Q40): bosses give more. `loot` is
+## what it drops (EnemyLoot, Q38); without it, nothing.
 
 enum Behaviour {
 	## Closes to attack range and attacks.
@@ -20,7 +21,7 @@ const FORMAT_VERSION: int = 1
 const FIELDS: Array[String] = [
 	"format_version", "name", "color", "hp", "resistance", "tag_resistances", "speed", "radius", "height",
 	"size_class", "behaviour", "attack_range", "preferred_range", "retreat_range",
-	"first_attack_delay_max", "stun_when_parried", "attack", "guard", "xp_multiplier",
+	"first_attack_delay_max", "stun_when_parried", "attack", "guard", "xp_multiplier", "loot",
 ]
 const REQUIRED: Array[String] = ["format_version", "name", "color", "hp", "speed", "radius", "height", "behaviour", "attack_range", "attack"]
 const BEHAVIOURS: Array[String] = ["chase", "keep_distance"]
@@ -70,6 +71,8 @@ static var _cache: Dictionary[String, EnemyDef] = {}
 @export_range(0.0, 5.0, 0.05, "suffix:s") var first_attack_delay_max: float = 0.6
 ## Scales the XP it gives (ProgressionTable.enemy_award): bosses give more.
 @export_range(0.0, 1000.0, 0.1) var xp_multiplier: float = 1.0
+## What it drops (Q38): never null.
+var loot: EnemyLoot = EnemyLoot.new()
 
 
 ## The enemy with this ID from data/enemies/, or null (with an error logged).
@@ -169,6 +172,8 @@ static func parse(enemy_id: String, text: String) -> Result:
 	enemy.attack = _read_attack(data.attack, fail)
 	if data.has("guard"):
 		enemy.guard = _read_guard(data.guard, fail)
+	if data.has("loot"):
+		enemy.loot = EnemyLoot.parse(data.loot, fail)
 	if result.errors.is_empty():
 		result.enemy = enemy
 	return result

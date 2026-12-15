@@ -1,0 +1,31 @@
+{
+  "format_version": 1,
+  "slots": ["helmet", "chest", "legs", "gloves", "boots", "mainhand", "offhand", "earrings", "ring", "amulet", "trinket"],
+  "jewelry": ["earrings", "ring", "amulet", "trinket"],
+  "rarities": [
+    { "id": "common", "name": "Common", "share": 0.5, "color": "#d8d8d0" },
+    { "id": "uncommon", "name": "Uncommon", "share": 0.25, "color": "#5fcf5a" },
+    { "id": "rare", "name": "Rare", "share": 0.125, "color": "#4f8fff" },
+    { "id": "very_rare", "name": "Very Rare", "share": 0.075, "color": "#b066ff" },
+    { "id": "legendary", "name": "Legendary", "share": 0.024, "color": "#ff9a2e" },
+    { "id": "cursed", "name": "Cursed", "share": 0.024, "color": "#c0303a" },
+    { "id": "mythical", "name": "Mythical", "share": 0.002, "color": "#3fe6e0" }
+  ],
+  "own_pool_share": 0.7,
+  "weapon_classes": {
+    "straightsword": { "name": "Straightsword", "hand": "mainhand", "damage": 20, "speed": 1.25 },
+    "dagger": { "name": "Dagger", "hand": "light", "damage": 10, "speed": 2.0 },
+    "bow": { "name": "Bow", "hand": "mainhand", "damage": 18, "speed": 1.0 },
+    "shield": { "name": "Shield", "hand": "offhand", "damage": 0, "speed": 0 }
+  },
+  "weapon_combinations": {
+    "fire=1": { "name": "Fire", "effects": { "damage": 0.08 } },
+    "fire=2": { "name": "Hellfire", "effects": { "damage": 0.2 } },
+    "frost=1": { "name": "Frost", "effects": { "damage": 0.06, "attack_speed": 0.03 } },
+    "frost=2": { "name": "Rime", "effects": { "damage": 0.12, "attack_speed": 0.08 } },
+    "fire=1,frost=1": { "name": "Superheated Steam", "effects": { "damage": 0.18 } }
+  },
+  "gear_combinations": {
+    "glowing_runestone+grave_fragment": { "effects": { "spi": 1, "arc": 1, "magic_damage": 0.15 } }
+  }
+}

@@ -43,14 +43,16 @@ const CONSUMABLE_EFFECT: StringName = &"consumable_effect"
 const BUFF_STRENGTH: StringName = &"buff_strength"
 ## A reduction of skill wind-up: 0.2 makes it 20% shorter.
 const SKILL_WIND_UP: StringName = &"skill_wind_up"
-## Not used until jewelry (E11).
+## Scales what jewelry gives (E11); jewelry's own bonus to it doesn't count.
 const JEWELRY_STRENGTH: StringName = &"jewelry_strength"
-## Not used until drops (E11).
+## Shifts drop rarities towards an even split (E11, ItemDrops). The party's add up (Q33).
 const DROP_RARITY: StringName = &"drop_rarity"
+## More gold from each drop (E11). The party's add up (Q33).
+const GOLD_FIND: StringName = &"gold_find"
 
 const STATS: Array[StringName] = [
 	DAMAGE, MELEE_DAMAGE, RANGED_DAMAGE, MAGIC_DAMAGE, ATTACK_SPEED, MELEE_ATTACK_SPEED,
 	COOLDOWN_RATE, MOVE_SPEED, CRIT_RATE, CRIT_DAMAGE, PARRY_WINDOW, PROJECTILE_SPEED,
 	BASE_THREAT, MP_REGEN, MAX_HP, MAX_MP, CONSUMABLE_EFFECT, BUFF_STRENGTH, SKILL_WIND_UP,
-	JEWELRY_STRENGTH, DROP_RARITY,
+	JEWELRY_STRENGTH, DROP_RARITY, GOLD_FIND,
 ]
