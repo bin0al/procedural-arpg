@@ -99,6 +99,11 @@ jobs:
         working-directory: tools/save-tool
         run: node --test
 
+      # Trims third-party packs to what the game uses (Q43). Its tests need no vault.
+      - name: Test asset pull
+        working-directory: tools/asset-pull
+        run: node --test
+
       # Read at runtime by BuildInfo (src/core/build_info.gd). Only the CI workspace
       # copy of project.godot changes; nothing is committed.
       - name: Stamp build info

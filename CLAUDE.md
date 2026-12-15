@@ -37,7 +37,8 @@ Rules that follow:
 - Godot data is **text only**: `.tscn`, `.tres`, `.gdshader`, `.gd`. Never save binary `.scn`/`.res`.
 - Commit `export_presets.cfg`. Credentials live in `.godot/`, which is gitignored.
 - **Git LFS** for large binaries (audio, `.glb`, `.blend`, large textures). Small authored bitmaps (rooms, motifs, palettes) stay in plain git: they are source data and must stay readable.
-- Never commit anything a generator can rebuild. Generated output goes to gitignored cache/build directories.
+- Never commit anything a generator can rebuild. Generated output goes to gitignored cache/build directories. The exception is what `tools/asset-pull/` pulls from the asset vault, which CI doesn't have (Q43).
+- **Third-party packs stay out of git** (Q43). They live in a local vault (`ARPG_VAULT`, default `~/GameAssets`). `tools/asset-pull/assets.json` lists the bodies and clips the game uses, and only those trimmed files are committed (LFS). Group clips by purpose so adding one rewrites one small file.
 - Non-Godot directories (`tools/`, `build/`, `docs/`) contain a `.gdignore` so Godot doesn't import them. So does `content/`, whose room files an export plugin (`src/editor/`) ships raw.
 - Line endings are LF everywhere (`.gitattributes` overrides `core.autocrlf`), so hashed inputs match across OSes.
 - Commit the `.import` and `.uid` files Godot creates next to assets and scripts.
@@ -85,6 +86,8 @@ CI on Linux calls the same commands with `godot`.
 - Contact sheet to PNG: `godot_console --path . <sheet.tscn> -- --out=<dir>/sheet.png [--first-seed=N] [--count=N] [--columns=N] [--cell-size=WxH]`. It needs a renderer, so don't pass `--headless`. Read the PNG to review it. Run the scene without `--out` to page through seeds with left/right.
 - Room editor: export the web build, then `node tools/room-editor/serve.js` (or the `room-editor` config in `.claude/launch.json`) and open `http://localhost:8070/editor/`. Its tests: `node --test` in `tools/room-editor/`. See `docs/systems/room-editor.md`.
 - The game opens on the main menu (`src/main.tscn`). Dev flags skip it: `-- --play` starts an unsaved game in the placeholder Village A, `-- --region=forest_test` (or `-- --demo`) in the forest. Select (Esc) opens the pause menu. At an exit the host presses Interact (E) twice to travel.
+- Asset pull: `node tools/asset-pull/pull.js` writes the outputs listed in `tools/asset-pull/assets.json` from the vault (unchanged outputs aren't rewritten), then run the import. `--list <source>` prints a pack's clip names, `--check` reports outputs that differ from the vault, `--rehash` accepts a new pack version. Its tests: `node --test` in `tools/asset-pull/`.
+- Body lab: `godot --path . res://src/dev/body_lab/body_lab.tscn` shows the bodies in several skin tones playing any pulled clip, from the game camera and close up (left/right: clip, up/down: body, F: face, Tab: capsule).
 - Saves: `-- --campaign=NAME --character=NAME` plays saved ones (see `docs/systems/persistence.md`). `node tools/save-tool/save-tool.js open <file.sav>` prints a save's JSON (saves are obfuscated, Q35); `seal <file.json> <out.sav>` writes one. Its tests: `node --test` in `tools/save-tool/`.
 - Room check: `godot_console --headless --path . -s res://src/dev/room_check.gd` validates the tile sets and every room in `content/rooms/` (the same checks CI runs) and exits 1 on errors.
 - Visual check: `godot_console --path . --write-movie <dir>/frame.png --fixed-fps 30 --quit-after <frames> [res://scene.tscn]` writes numbered PNG frames. On Windows it opens a window briefly. On headless Linux, wrap it in `xvfb-run`. Write frames to a scratch dir, not the repo.

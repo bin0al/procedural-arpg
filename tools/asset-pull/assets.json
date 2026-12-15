@@ -1,0 +1,147 @@
+{
+  "sources": {
+    "ual1": {
+      "file": "quaternius/ual1-pro/Unreal-Godot/UAL1.glb",
+      "sha256": "d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d",
+      "from": "Quaternius Universal Animation Library 1 Pro (CC0), itch.io"
+    },
+    "ual2": {
+      "file": "quaternius/ual2-source/Unreal-Godot/UAL2.glb",
+      "sha256": "ad3ae049c7d3d4846133b59dba6218fdabebe05d3aec646caef6665f6c540684",
+      "from": "Quaternius Universal Animation Library 2 Source (CC0), itch.io"
+    },
+    "mannequin_f": {
+      "file": "quaternius/ual2-source/Female Mannequin/Unreal-Godot/Mannequin_F.glb",
+      "sha256": "2ee6cc3fe888d9b144afa8cc4b2ab7bfc5d13a0d5b7548df777f61f64ad65fa6",
+      "from": "Quaternius Universal Animation Library 2 Source (CC0), itch.io"
+    }
+  },
+  "import": {
+    "skeleton_path": "Armature/Skeleton3D",
+    "bone_map": "res://assets/characters/bone_map_ue.tres"
+  },
+  "outputs": {
+    "assets/characters/bodies/mannequin_m.glb": {
+      "skeleton": "ual2",
+      "mesh": true
+    },
+    "assets/characters/bodies/mannequin_f.glb": {
+      "skeleton": "mannequin_f",
+      "mesh": true
+    },
+    "assets/characters/animations/locomotion.glb": {
+      "skeleton": "ual2",
+      "clips": {
+        "ual1": [
+          "Idle_Loop",
+          "Walk_Loop",
+          "Jog_Fwd_Loop",
+          "Jog_Bwd_Loop",
+          "Jog_Left_Loop",
+          "Jog_Right_Loop",
+          "Jog_Fwd_L_Loop",
+          "Jog_Fwd_R_Loop",
+          "Jog_Bwd_L_Loop",
+          "Jog_Bwd_R_Loop",
+          "Sprint_Loop",
+          "Dodge_Left",
+          "Dodge_Right",
+          "Roll",
+          "Turn90_L",
+          "Turn90_R"
+        ],
+        "ual2": [
+          "Walk_Fwd_Loop",
+          "Walk_Bwd_Loop",
+          "Walk_L_Loop",
+          "Walk_R_Loop",
+          "Walk_Fwd_L_Loop",
+          "Walk_Fwd_R_Loop",
+          "Walk_Bwd_L_Loop",
+          "Walk_Bwd_R_Loop"
+        ]
+      }
+    },
+    "assets/characters/animations/melee.glb": {
+      "skeleton": "ual2",
+      "clips": {
+        "ual1": [
+          "Sword_Idle",
+          "Sword_Enter",
+          "Sword_Exit"
+        ],
+        "ual2": [
+          "Sword_Regular_A",
+          "Sword_Regular_A_Rec",
+          "Sword_Regular_B",
+          "Sword_Regular_B_Rec",
+          "Sword_Regular_C",
+          "Sword_Regular_Combo",
+          "Sword_Light_A",
+          "Sword_Light_A_Rec",
+          "Sword_Light_B",
+          "Sword_Light_B_Rec",
+          "Sword_Light_C",
+          "Sword_Light_C_Rec",
+          "Sword_Light_D",
+          "Sword_Light_Combo",
+          "Sword_Block",
+          "Idle_Shield_Loop",
+          "Idle_Shield_Break",
+          "Shield_OneShot"
+        ]
+      }
+    },
+    "assets/characters/animations/ranged_magic.glb": {
+      "skeleton": "ual2",
+      "clips": {
+        "ual2": [
+          "Bow_Notch",
+          "Bow_Shoot",
+          "Bow_Aim_Neutral",
+          "Bow_Aim_Up",
+          "Bow_Aim_Down"
+        ],
+        "ual1": [
+          "Pistol_Idle_Loop",
+          "Pistol_Aim_Neutral",
+          "Pistol_Shoot",
+          "Pistol_Reload",
+          "Spell_Simple_Enter",
+          "Spell_Simple_Idle_Loop",
+          "Spell_Simple_Shoot",
+          "Spell_Simple_Exit",
+          "Spell_Double_Enter",
+          "Spell_Double_Idle_Loop",
+          "Spell_Double_Shoot_Loop",
+          "Spell_Double_Exit"
+        ]
+      }
+    },
+    "assets/characters/animations/reactions.glb": {
+      "skeleton": "ual2",
+      "clips": {
+        "ual1": [
+          "Hit_Chest",
+          "Hit_Head",
+          "Hit_Stomach",
+          "Hit_Shoulder_L",
+          "Hit_Shoulder_R",
+          "Death01",
+          "Death02",
+          "Drink",
+          "PickUp_Kneeling",
+          "Interact"
+        ],
+        "ual2": [
+          "Hit_Knockback",
+          "IdleToLay",
+          "LayToIdle",
+          "KipUp",
+          "Bandage_Loop",
+          "Consume"
+        ]
+      }
+    }
+  }
+}
