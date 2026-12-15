@@ -480,9 +480,9 @@ func _add_drop(drop: GroundDrop) -> void:
 		for peer: int in session.ready_peer_ids():
 			_show_to(peer, drop)
 		return
-	var owner: PlayerFighter = _player_of(drop.owner_id)
-	if owner != null:
-		_show_to(owner.owner_peer, drop)
+	var owner_player: PlayerFighter = _player_of(drop.owner_id)
+	if owner_player != null:
+		_show_to(owner_player.owner_peer, drop)
 
 
 func _remove_drop(drop: GroundDrop) -> void:

@@ -16,8 +16,11 @@ extends Node3D
 ##
 ## Select (Esc) opens the pause menu (E16): settings, opening to friends, leaving, and
 ## dev tools (change class, respawn every enemy group, gain a level, go down). Start (Tab) opens
-## the character menu (E17): attribute points after a level-up, then skills. It pauses the game unless
-## another machine is connected (Q34). Run with `-- --demo` for a bot Knight
+## the inventory (E11, Q32): the inventory, Gear and Character pages, in half the screen
+## each for two local players; its Character page leads to the attribute and skills
+## screens (E17). Menus and the inventory pause the game unless another machine is
+## connected (Q34). Enemies drop loot for each player (Q33): only its owner sees it, and
+## picks it up with Interact; gold is collected by walking over it. Run with `-- --demo` for a bot Knight
 ## that walks into the nearest group and fights, for visual checks without input; it
 ## starts in the forest, a short walk from the group nearest the arrival.
 ## B (M) cycles the map: off, minimap, full map. On the full map the right stick (or the
@@ -103,6 +106,8 @@ var _saves: SaveSession
 var _stage: RegionStage
 var _load_screen: LoadScreen
 var _menus: GameMenus
+var _inventory: InventoryScreens
+var _drops: DropViews
 ## The character the next local player to join plays, chosen in a menu (or null).
 var _next_character: CharacterSave = null
 ## Why the game is going back to the main menu, when a refusal is the reason.
@@ -206,7 +211,21 @@ func _ready() -> void:
 	_menus.router = _router
 	add_child(_menus)
 	_menus.closed.connect(_on_menu_closed)
-	multiplayer.peer_connected.connect(func(_peer: int) -> void: _pause(_menus.is_open()))
+	multiplayer.peer_connected.connect(func(_peer: int) -> void: _pause(_menus.is_open() or _inventory.any_open()))
+	_inventory = InventoryScreens.new()
+	_inventory.session = _session
+	add_child(_inventory)
+	_inventory.closed.connect(func(_slot: int) -> void: _on_menu_closed())
+	_inventory.character_menu_requested.connect(func(slot: int) -> void:
+		_inventory.close(slot)
+		_open_character(slot))
+	_drops = DropViews.new()
+	_drops.name = "Drops"
+	_world.add_child(_drops)
+	_drops.attach(_session)
+	_session.items.gear_changed.connect(func(fighter: PlayerFighter) -> void:
+		if _session.is_local(fighter):
+			Sfx.play("ui.press"))
 	_network = SessionNetwork.new()
 	_network.name = "Network"
 	_network.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -252,7 +271,7 @@ func _physics_process(delta: float) -> void:
 		if _session.local_player(slot) == null:
 			continue
 		var input: CombatInput = _schemes[slot].read()
-		if _menus.is_open() and _menus.owner_slot == slot:
+		if (_menus.is_open() and _menus.owner_slot == slot) or _inventory.is_open_for(slot):
 			_session.submit_input(slot, CombatInput.new())  # Stands still in its menu.
 			continue
 		_map_input(slot, input, delta)
@@ -261,9 +280,11 @@ func _physics_process(delta: float) -> void:
 			_session.submit_input(slot, CombatInput.new())
 			continue
 		if input.has_command(CombatInput.INVENTORY):
-			_open_character(slot)
+			_open_inventory(slot)
 			_session.submit_input(slot, CombatInput.new())
 			continue
+		if input.has_command(CombatInput.INTERACT):
+			_pickup_input(slot, input)
 		if input.has_command(CombatInput.INTERACT):
 			_travel_input(slot, input)
 		if input.uses_pointer:
@@ -335,7 +356,7 @@ func _update_info() -> void:
 
 
 func _on_unclaimed_input(device: int, event: InputEvent) -> void:
-	if not LocalInputRouter.is_join_request(event) or _menus.is_open():
+	if not LocalInputRouter.is_join_request(event) or _menus.is_open() or _inventory.any_open():
 		return
 	if launch.from_menu:
 		_open_picker(device)
@@ -345,6 +366,11 @@ func _on_unclaimed_input(device: int, event: InputEvent) -> void:
 
 func _on_player_joined(player: PlayerInput) -> void:
 	_schemes[player.slot] = ControlScheme.new(player)
+	# While a paused inventory is open, physics doesn't read input: a second player's
+	# Start opens theirs from here (Q32).
+	player.action_pressed.connect(func(action: StringName) -> void:
+		if action == GameActions.MENU and get_tree().paused and _inventory.any_open() and not _inventory.is_open_for(player.slot) and not _menus.is_open():
+			_open_inventory.call_deferred(player.slot))
 	_join(player.slot, player.slot % _classes.size())
 	_update_prompt()
 	Sfx.play("ui.join")
@@ -634,6 +660,21 @@ func _enter_region(ticket: RegionTicket) -> void:
 
 # --- Travel (E13, Q22) -------------------------------------------------------------------
 
+## Interact beside a drop picks up the nearest one this player may take (Q33), unless a
+## downed teammate is near: reviving comes first. The host decides; the item arrives
+## with the character's next revision.
+func _pickup_input(slot: int, input: CombatInput) -> void:
+	var fighter: PlayerFighter = _session.local_player(slot)
+	if fighter == null or _revivable_near(fighter) != null:
+		return
+	var drop: GroundDrop = _session.items.pickup_near(slot)
+	if drop == null:
+		return
+	input.commands.erase(CombatInput.INTERACT)
+	_session.items.pick_up(slot, drop.id)
+	Sfx.play("ui.press")
+
+
 ## Interact at an exit: the host asks to travel, then confirms with a second press.
 ## Others are told only the host can, except while the host's player is dead (Q39);
 ## nobody can while a player is down. A guest's confirmed press asks the host, who
@@ -777,6 +818,10 @@ func _refresh_prompt(delta: float) -> void:
 			var downed: PlayerFighter = _revivable_near(fighter)
 			if downed != null:
 				text = "Hold Interact (E / A) to revive %s" % _who(downed)
+				break
+			var drop: GroundDrop = _session.items.pickup_near(slot)
+			if drop != null:
+				text = "Interact (E / A): pick up %s" % drop.describe()
 				break
 			if _map != null and _session.travel_refusal(fighter).is_empty():
 				var destination: String = _map.exit_near(fighter.global_position, EXIT_RADIUS)
@@ -1029,7 +1074,7 @@ func _online() -> bool:
 
 
 func _on_menu_closed() -> void:
-	_pause(false)
+	_pause(_menus.is_open() or _inventory.any_open())
 	for scheme: ControlScheme in _schemes.values():
 		scheme.read()  # Presses made in the menu don't act once it's gone.
 	_update_info()
@@ -1106,7 +1151,27 @@ func _pause_page(slot: int) -> MenuPage:
 	return page
 
 
-## The character menu (Start) for the player in `slot` (E17, Q40).
+## The inventory (Start) for the player in `slot` (E11, Q32): half the screen each for
+## two local players; a third is told to wait. With attribute points to spend, the
+## attribute screen comes first (Q40), as before.
+func _open_inventory(slot: int) -> void:
+	var player: PlayerInput = _player_input(slot)
+	var fighter: PlayerFighter = _session.local_player(slot)
+	if _menus.is_open() or player == null or fighter == null or _inventory.is_open_for(slot):
+		return
+	if not _inventory.any_open() and ProgressionTable.shared().unspent_attribute_points(fighter.level, fighter.attribute_points) > 0:
+		_open_character(slot)
+		return
+	var refusal: String = _inventory.open_refusal(slot)
+	if not refusal.is_empty():
+		_message(refusal)
+		return
+	if _inventory.open(slot, player):
+		_pause(true)
+
+
+## The attribute and skills screens for the player in `slot` (E17, Q40), from the
+## inventory's Character page.
 func _open_character(slot: int) -> void:
 	var player: PlayerInput = _player_input(slot)
 	if _menus.is_open() or player == null:
@@ -1155,6 +1220,7 @@ func _host_slot() -> int:
 ## the game leaves the session (ui.md's proposed rule) and goes back to the menu.
 func _leave_player(slot: int) -> void:
 	_menus.close()
+	_inventory.close(slot)
 	_session.leave_local_player(slot)
 	_schemes.erase(slot)
 	var player: PlayerInput = _player_input(slot)
@@ -1172,6 +1238,7 @@ func _leave_game(message: String) -> void:
 	if not is_inside_tree():
 		return
 	_menus.close()
+	_inventory.close_all()
 	_saves.save_campaign()
 	_network.close_to_friends()
 	if _network.state == SessionNetwork.State.JOINING or _network.state == SessionNetwork.State.JOINED:
