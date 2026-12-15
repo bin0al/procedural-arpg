@@ -5,7 +5,7 @@ Gear slots, item data, affixes, rarity, drops and how loot works in co-op, settl
 ## Dependencies
 
 - Needs: D4 (stats, items and co-op rules, done), E3 (game state core), E10 (gear generator), E19 (stats and damage model).
-- Unlocks: E11 (loot and inventory), E17 (XP and levels).
+- Unlocks: E11 (loot and inventory, done 2026-12-14), E17 (XP and levels).
 
 ## Design
 
@@ -83,7 +83,7 @@ Each enemy defines its **item drop chance**, its **gold range** and which rariti
 
 *Settled* (decided during D8, 2026-12-12).
 
-- **Drops are instanced per player:** each player gets and sees their own drops, so nobody competes for loot. Dead players get none (Q39): `PlayerFighter.dead`, while downed players aren't dead. Characters carry `gold` since E20 (save version 3), with no source until E11.
+- **Drops are instanced per player:** each player gets and sees their own drops, so nobody competes for loot. Dead players get none (Q39): `PlayerFighter.dead`, while downed players aren't dead. Characters carry `gold` since E20 (save version 3); enemies drop it since E11.
 - **Party bonuses add up for everyone.** Drop bonuses from gear, skills and attributes (gold found, rarity chances such as ARC's drop rarity, and the like) are summed across the party and apply to every player: with a 20% and a 40% gold bonus in the party, both players get +60%.
 - **World bonuses count once.** A bonus from the world, such as an NPC service that raises gold drops by 40% for an hour, adds 40% for the whole party however many players there are, and still adds to the gear and skill bonuses.
 - **Gold drops are per player** too.
@@ -107,8 +107,29 @@ The combat brief ([combat.md](combat.md)) fixed a few rules that D4 builds on:
 
 - Item transfers interrupted mid-way (disconnects) fail toward duplication, never deletion.
 - Items belong to characters, which are portable between worlds.
-- Per-player drops (Q33): the host rolls each player's drops from their own seeded stream and replicates a drop only to the machine that player is on. Remote players' drops are never sent elsewhere. An item a player drops on purpose is replicated to every machine. Picking it up is a transfer, so it fails toward duplication. *Proposed.*
+- Per-player drops (Q33): the host rolls each player's drops from their own seeded stream and replicates a drop only to the machine that player is on. Remote players' drops are never sent elsewhere. An item a player drops on purpose is replicated to every machine. Picking it up is a transfer, so it fails toward duplication. *Proposed*, and built that way in E11 (below).
 - Item appearance is generated from item data plus a seed, so saves store the seed and parameters, never meshes.
+
+### Loot and inventory (E11)
+
+Built 2026-12-14. Code in `src/items/`, data in `data/items/`, screens in `src/ui/inventory/` ([ui.md](ui.md#inventory-e11)).
+
+- **Data (Q19):** `data/items/rules.json` holds the slots, the rarities (share and display colour), the 70/30 own/global pool split, the weapon classes and their hands, and the affix combination tables (weapons by element counts, other gear by pairs). `data/items/items.json` holds the items. Enemies give their `loot` (drop chance, gold range, rarities, their own items) in `data/enemies/*.json`. `ItemCatalog` loads and checks both files; `tests/unit/items/test_items.gd` checks the shipped files load cleanly.
+- **An item** (`Item`) is its id, its seed and the affixes applied to it, in order. Saves store exactly that; everything else (stats, and later its look, E10) comes from the catalog entry and the seed.
+- **Equipment** (`Equipment`) applies Q38's hand rules: light weapons dual-wield within a class, and the *Proposed* rule is built (changing the mainhand returns an offhand weapon that depended on it). Equipped gear leaves the inventory (Q32).
+- **Stats:** `GearStats` turns equipment into stat bonuses (jewelry scaled by jewelry strength, affixes after merging), one armour layer per piece with resistance (tag modifiers included) and threat, and the mainhand's weapon profile. `PlayerFighter.apply_stats()` uses it, so gear, attributes and buffs all land in the one stat sheet.
+- **The drop roll** (`DropRoll`) is Q38's four steps plus gold, from two seeded streams per player (items and gold, `loot.items.<character>` and `loot.gold.<character>` derived from the world seed, the region and its visit), so a new draw in one never shifts the other. Golden-seed test: `test_items.gd`.
+- **In a session** (`SessionItems`, a child of `GameSession`): the host rolls per player when an enemy dies (Q33, dead players get nothing, downed ones do), sums the party's drop rarity and gold find for everyone and adds `world_bonuses` once, and sends each drop only to its player's machine. Pickup, dropping items and gold, equipping, unequipping and applying affixes are host commands that change the host's copy of the character, which goes home as a revision. Equipping and affixes are refused outside safe areas.
+- **Failing toward duplication:** a remote player's pickup is kept as a grant until their machine confirms the revision. If the machine is lost first, a public item goes back on the ground and the grant is given again if the character rejoins with an older revision. Either can duplicate; neither deletes. Covered by `tests/unit/items/test_session_items.gd` over loopback.
+- **Ground drops** (`DropViews`): a tile in the rarity's colour with its name, or a stack of coins, ringed in the owner's player colour when it is theirs alone.
+- **Placeholders** (marked in the data and code, to replace with designed content):
+  - The item set: about 35 items across every slot and rarity, and the three test enemies' loot tables. Numbers are guesses.
+  - Weapon classes (straightsword, dagger as the only light class, bow, shield) and their baselines. An equipped mainhand scales the class's weapon actions by its damage and speed relative to its class baseline, and sets crit rate and crit damage. Real weapon classes come with their own default functions (D1).
+  - The class's defense stays as one armour layer beside the gear's, until characters start with armour.
+  - One mainhand and one offhand, not one per weapon set (R1's per-set hands are *Leaning* and not built).
+  - Gold from enemies is collected by walking over it; items, and gold a player dropped, need Interact.
+  - A new stat, `gold_find`, carries gold bonuses ([stats.md](stats.md)).
+  - Consumables stay class items (the potions on the D-pad); the inventory's Consumables section is empty until consumables become items. The D-pad's down and right defaults are still open.
 
 ## Open questions
 

@@ -5,7 +5,7 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
 ## Dependencies
 
 - Needs: D8 (UI and session flows, done 2026-12-12).
-- Unlocks: E16 (UI shell), E4 (session flows), E11 (inventory).
+- Unlocks: E16 (UI shell), E4 (session flows), E11 (inventory, done).
 
 ## Design
 
@@ -105,6 +105,18 @@ Menus, HUD, inventory, inspection and session flows. D8 (done 2026-12-12) decide
   - Which weapon set a comparison uses (*Proposed:* the active one). Which hand each weapon can go in is Q38.
   - Selling, with economy and crafting after M1.
 
+### Inventory (E11)
+
+Built 2026-12-14 (`src/ui/inventory/`), with placeholder looks: item tiles are coloured squares with a two-letter code in their rarity's colour, and the Gear page's body outline is drawn lines.
+
+- **Start (Tab) opens it** (`InventoryScreens`), unless the player has attribute points to spend: then the attribute screen comes first, as Q40 says, and the next Start opens the inventory. Three pages, changed with L1 and R1 (Shift, Q): **Inventory**, **Gear** and **Character** (level, stats, the attribute and skills screens, dropping gold). B or Start (M, Tab) closes it.
+- **Driven per player, not by Godot's focus:** each panel listens to its own player's `PlayerInput`, so two halves work at once (Q32). The first opener gets the left half and a preview of their character on the right (`CharacterPreview`, a camera in front of their fighter in the game's own world); a second takes the right half; a third is told to wait. Joining is held while any inventory is open. Q34's pausing covers it: the game pauses unless another machine is connected.
+- **Inventory page:** the five sections in a scrolling grid, D-pad or stick to move. Gear opens Q32's comparison (Inventory, the changes, Equipped), A equips, R2 (left click) switches a light weapon's hand. Affixes list the gear they could go on, with the reason any can't. X drops after a confirmation. Y opens the sort menu: picked up (the default, *placeholder*), rarity, gold value, damage per hit, DPS, level, name, and the collapsible Stats submenu with every attribute and stat.
+- **Gear page:** the outline with a tile per slot; the D-pad moves to the nearest slot in that direction. A unequips.
+- **Safe areas:** equipping, unequipping and applying affixes are refused outside towns and checkpoint rooms, with a note; the host checks again.
+- **In the world:** Interact (E, A) picks up the nearest item a player may take, after reviving a downed teammate and before travel. The prompt line names it.
+- Not built: assigning consumables to the modified D-pad (consumables aren't items yet), and the hint glyphs per device (*Proposed* below).
+
 ### Levelling up (Q40)
 
 - **After Champions of Norrath:** when a player opens the character, inventory and skills menu (Start) with unspent attribute points, an attribute screen comes first. Spending the points there leads on to the skills screen. *Settled.*
@@ -126,7 +138,7 @@ Built 2026-12-12, on Q21's flows. Placeholder look (`MenuTheme`): dark panels, a
 - **Typing** (`TextEntry`): an on-screen keyboard page for names and codes. Codes take only Crockford letters and show in groups of four. The keyboard types too (Backspace, Enter for Done, Ctrl+V pastes), but in game only when the menu is the keyboard player's.
 - **Pause menu** (Select, Esc): Resume; Open to multiplayer (host, desktop only; greyed out outside safe areas), then the join code with a copy button; Settings; dev tools (change class, respawn enemies, gain a level, go down); and leaving. The host's player (the first local player on the host's machine) gets Leave Game and End Session, with a confirmation; it saves and goes back to the main menu. Everyone else gets Leave Game ("Name"). A guest machine whose last player leaves goes back to the main menu (the proposed rule in Session flows), and so does a guest from the menu whose join fails or whose host leaves, with the reason.
 - **Joining on one machine** (Q21): in a game from the main menu, Start (Enter) on an unclaimed device opens a picker of saved characters not in the session, or "New character"; the player joins once they've chosen. From dev flags, players still join at once as stand-ins.
-- **One menu at a time, owned by one device** (`GameMenus`, `LocalInputRouter.menu_device`): other devices can't move its focus or join meanwhile, but their players' input is still tracked. The owner's character stands still while the menu is open, and presses made in a menu don't act after it closes. Several players in menus at once (Q32's halves) comes with the inventory.
+- **One menu at a time, owned by one device** (`GameMenus`, `LocalInputRouter.menu_device`): other devices can't move its focus or join meanwhile, but their players' input is still tracked. The owner's character stands still while the menu is open, and presses made in a menu don't act after it closes. Several players in menus at once is the inventory's halves (E11, below), which read each player's input directly.
 - **Settings** (`GameSettings`, the `Settings` autoload): volume (Master, Effects, Menus buses) and full screen, applied at once and written as plain JSON to `user://settings/settings.json` when the page is left. Bad values fall back to defaults. The web build doesn't go full screen at start, since browsers need a click.
 - **Focus:** every page starts on its first enabled control, comes back to where it was, wraps from the bottom to the top, and refocuses on any direction if focus was lost (a mouse click elsewhere).
 
