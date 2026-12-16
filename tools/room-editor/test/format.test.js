@@ -287,3 +287,23 @@ test('copied areas carry their levels, and resizing keeps the layer the room\'s 
   room.restore(snapshot);
   assert.equal(room.heightAt(3, 3), 47);
 });
+
+test('trimming crops to the opaque pixels and markers, moving markers and heights', () => {
+  const room = new Room('t', 'forest', 10, 8);
+  const floor = room.entryFor('grass', false, '#00ff00');
+  for (let y = 2; y <= 5; y++) for (let x = 3; x <= 6; x++) room.put(x, y, floor);
+  room.ensureHeights(42);
+  room.heights[4 * 10 + 5] = 44;
+  room.markers = [{ type: 'chest', at: [4, 3], facing: 's' }];
+  const bounds = room.trim();
+  assert.deepEqual([bounds.x0, bounds.y0, bounds.x1, bounds.y1, bounds.markersOutside], [3, 2, 6, 5, 0]);
+  assert.deepEqual([room.width, room.height], [4, 4]);
+  assert.deepEqual(room.markers[0].at, [1, 1]);
+  assert.equal(room.heightAt(2, 2), 44);
+  assert.ok(room.pixels.every((p) => p === floor));
+  assert.equal(room.trim(), null);
+  room.markers.push({ type: 'spawn_group', at: [5, 1], radius: 2 });
+  assert.equal(room.trim().markersOutside, 1);
+  assert.deepEqual([room.width, room.height], [6, 4]);
+  assert.equal(new Room('e', 'forest', 3, 3).trim(), null);
+});

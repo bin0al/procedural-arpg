@@ -163,8 +163,48 @@ export class Room {
 
   /** Changes the canvas size; `anchor` is [ax, ay] with 0 = left/top, 0.5 = middle, 1 = right/bottom. */
   resize(width, height, anchor = [0, 0]) {
-    const dx = Math.round((width - this.width) * anchor[0]);
-    const dy = Math.round((height - this.height) * anchor[1]);
+    this.reframe(width, height, Math.round((width - this.width) * anchor[0]), Math.round((height - this.height) * anchor[1]));
+  }
+
+  /**
+   * The smallest area {x0, y0, x1, y1} (inclusive) holding every opaque pixel and marker,
+   * or null if the room has neither. `markersOutside` counts markers beyond the pixels.
+   */
+  contentBounds() {
+    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        if (this.pixels[y * this.width + x] < 0) continue;
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
+    }
+    let markersOutside = 0;
+    for (const { at: [x, y] } of this.markers) {
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) continue;
+      markersOutside++;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    return x1 < 0 ? null : { x0, y0, x1, y1, markersOutside };
+  }
+
+  /** Crops the room to contentBounds(). Returns the bounds, or null if nothing changed. */
+  trim() {
+    const b = this.contentBounds();
+    if (!b) return null;
+    const width = b.x1 - b.x0 + 1, height = b.y1 - b.y0 + 1;
+    if (width === this.width && height === this.height) return null;
+    this.reframe(width, height, -b.x0, -b.y0);
+    return b;
+  }
+
+  /** A new canvas size, with the old pixel (x, y) moving to (x + dx, y + dy). */
+  reframe(width, height, dx, dy) {
     const pixels = new Int32Array(width * height).fill(-1);
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {

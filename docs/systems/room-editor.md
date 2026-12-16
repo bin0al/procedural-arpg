@@ -44,7 +44,7 @@ The in-house tool for painting rooms (E18a): a client-side web app in plain Java
   - The status bar shows the cursor's coordinates, tile and colour.
 - *Reload* reads everything from disk again, e.g. after editing a PNG in another program.
   - Colours the sidecar doesn't name are listed under Tiles, where each can be given a tile.
-- *New room…* makes a room in a set, filled with one tile. *Resize…* changes the canvas around an anchor; new pixels are transparent.
+- *New room…* makes a room in a set, filled with one tile. *Resize…* changes the canvas around an anchor; new pixels are transparent. *Trim* crops the room to the smallest rectangle holding every non-transparent pixel, and any marker outside them, which it keeps and mentions.
 
 ## How it works
 

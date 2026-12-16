@@ -1083,7 +1083,7 @@ function renderProps() {
     edit(() => (room.tags = present ? [...room.tags.filter((t) => t !== tag), tag] : room.tags.filter((t) => t !== tag)), { pixels: false });
   } }));
   box.append(
-    el('div', { class: 'row' }, el('span', { textContent: `${room.width} × ${room.height} m` }), el('button', { type: 'button', textContent: 'Resize…', onclick: openResize })),
+    el('div', { class: 'row' }, el('span', { textContent: `${room.width} × ${room.height} m` }), el('button', { type: 'button', textContent: 'Resize…', onclick: openResize }), el('button', { type: 'button', textContent: 'Trim', title: 'Crop the room to its non-transparent pixels (and markers)', onclick: trimRoom })),
     el('div', { class: 'row' },
       el('span', { textContent: describeHeights(room), title: `Floor heights (docs/systems/room-format.md, Q25): each level is ${HEIGHT_STEP} m. Only differences within the room matter.` }),
       room.heights
@@ -1285,6 +1285,21 @@ $('resize-form').addEventListener('submit', (event) => {
   edit(() => room.resize(width, height, anchor));
   view.fit();
 });
+
+function trimRoom() {
+  const room = state.room;
+  if (!room) return;
+  if (state.floating) placeFloating();
+  const before = `${room.width} × ${room.height}`;
+  let bounds = null;
+  edit(() => (bounds = room.trim()) !== null);
+  if (!bounds) return say(room.contentBounds() ? 'The room already fits its pixels.' : 'The room has no pixels to fit.');
+  state.selection = null;
+  state.path = null;
+  view.fit();
+  const markers = bounds.markersOutside ? ` (kept ${bounds.markersOutside} marker${bounds.markersOutside > 1 ? 's' : ''} outside the pixels)` : '';
+  say(`Trimmed ${before} to ${room.width} × ${room.height}${markers}.`, 'ok');
+}
 
 $('resize-cancel').addEventListener('click', () => $('resize-dialog').close());
 
