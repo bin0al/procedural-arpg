@@ -5,7 +5,7 @@ import { History } from './history.js';
 import { View, rampColor } from './view.js';
 import { Validator } from './validator.js';
 import { Room, DEFAULT_RADIUS, FACINGS, DEFAULT_LEVEL, HEIGHT_STEP } from './format.js';
-import { stamp, line, fillRect, floodFill, pathPixels, paintPixels, copyArea, clearArea, orientClip, pasteClip, heightStamp, heightLine, heightRect, heightFill, heightPixels, rampPixels, applyRamp } from './tools.js';
+import { stamp, line, fillRect, floodFill, pathPixels, paintPixels, copyArea, clearArea, orientClip, pasteClip, connectorClip, heightStamp, heightLine, heightRect, heightFill, heightPixels, rampPixels, applyRamp } from './tools.js';
 import { findConnectors, describeTiles, partnersOf, describeOrientation } from './connectors.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,6 +63,10 @@ const state = {
   floating: null,
   connectors: [],
   partners: [],
+  /** The set's other rooms' connectors, {room, tags, connectors}, for the library. */
+  others: [],
+  /** How many pixels behind a library connector come with it. */
+  libraryDepth: 0,
   focusConnector: -1,
   errors: [],
   checked: false,
@@ -129,6 +133,7 @@ async function runCheck() {
   try {
     const others = await project.connectorsOf(room.set, room.id);
     if (room !== state.room) return;
+    state.others = others.slice();
     // A room can join another copy of itself, unless it may appear only once.
     if (room.maxCount !== 1) others.push({ room: `${room.name} (another copy)`, tags: room.tags, connectors: state.connectors });
     state.partners = state.connectors.map((c) => partnersOf(c, room.tags, others));
@@ -203,6 +208,7 @@ function setRoom(room, unsaved) {
   state.errors = [];
   state.checked = false;
   state.partners = [];
+  state.others = [];
   state.focusConnector = -1;
   history.clear();
   placePreview();
@@ -479,13 +485,24 @@ function cutSelection() {
 function paste() {
   if (!state.room) return;
   if (!clipboard) return say('Nothing copied yet.');
+  floatClip(clipboard);
+}
+
+/** Starts placing a clip: at the cursor if it's over the room, else mid-view. */
+function floatClip(clip, message = 'Drag the paste into place; R turns it, F mirrors it, Shift+F flips it; Enter places it.') {
   if (state.floating) placeFloating();
   const hover = view.overlay.hover;
-  const at = hover && state.room.inBounds(hover.x, hover.y) ? [hover.x - (clipboard.w >> 1), hover.y - (clipboard.h >> 1)] : state.selection ? [state.selection.x0, state.selection.y0] : [0, 0];
-  state.floating = { clip: structuredClone(clipboard), x: at[0], y: at[1], lifted: false };
+  let centre;
+  if (hover && state.room.inBounds(hover.x, hover.y)) centre = [hover.x, hover.y];
+  else if (state.selection) centre = [state.selection.x0 + (clip.w >> 1), state.selection.y0 + (clip.h >> 1)];
+  else {
+    const p = view.toRoom(canvas.clientWidth / 2, canvas.clientHeight / 2);
+    centre = [Math.floor(p.x), Math.floor(p.y)];
+  }
+  state.floating = { clip: structuredClone(clip), x: centre[0] - (clip.w >> 1), y: centre[1] - (clip.h >> 1), lifted: false };
   state.selection = null;
   setTool('select');
-  say('Drag the paste into place; R turns it, F mirrors it, Shift+F flips it; Enter places it.');
+  say(message);
 }
 
 /** Cuts the selection out of the room so it can be dragged; one undo step with its placing. */
@@ -1183,6 +1200,74 @@ function renderConnectors() {
       onclick: () => view.centreOn(connector.bounds.x + connector.bounds.w / 2, connector.bounds.y + connector.bounds.h / 2),
     }, el('div', {}, el('strong', { textContent: `#${index + 1} ` }), `${connector.facing ? FACING_NAMES[connector.facing] : 'no side'}, ${connector.pixels.length} px`), el('div', { textContent: describeTiles(connector) }), joins));
   });
+  renderLibrary();
+}
+
+/**
+ * The set's connectors to reuse: every distinct one (shape, tiles and side) in this room
+ * as edited and the others as saved, with where each is used.
+ */
+function renderLibrary() {
+  const box = $('library');
+  box.replaceChildren();
+  const room = state.room;
+  if (!room) return;
+  const sources = [{ room: room.name, current: true, connectors: state.connectors }, ...state.others];
+  const groups = new Map();
+  for (const source of sources) {
+    source.connectors.forEach((connector, index) => {
+      if (!connector.facing || !connector.pixels.length) return;
+      const key = `${connector.facing} ${connector.key}`;
+      if (!groups.has(key)) groups.set(key, { connector, source, uses: [] });
+      groups.get(key).uses.push(`${source.room}${source.current ? ' (this room)' : ''} #${index + 1}`);
+    });
+  }
+  box.append(el('label', { class: 'row', title: 'Pixels of the source room behind the connector to bring along, e.g. the start of the path leading in' }, 'Depth ', el('input', { type: 'number', min: 0, max: 64, value: state.libraryDepth, onchange: (e) => (state.libraryDepth = Math.max(0, Math.min(64, Number(e.target.value) | 0))) }), el('span', { class: 'muted', textContent: ' px behind it' })));
+  if (!groups.size) {
+    box.append(el('p', { class: 'hint', textContent: state.others.length || state.checked ? 'No connectors in this set yet.' : 'Reading the set…' }));
+    return;
+  }
+  const order = { n: 0, e: 1, s: 2, w: 3 };
+  for (const group of [...groups.values()].sort((a, b) => order[a.connector.facing] - order[b.connector.facing] || a.connector.pixels.length - b.connector.pixels.length)) {
+    const { connector } = group;
+    box.append(el('div', { class: 'library-row' },
+      connectorThumb(connector),
+      el('div', { class: 'library-text' },
+        el('div', { textContent: `${FACING_NAMES[connector.facing]}, ${connector.pixels.length} px` }),
+        el('div', { class: 'muted', textContent: describeTiles(connector) }),
+        el('div', { class: 'muted', textContent: group.uses.join(', ') })),
+      el('button', { type: 'button', textContent: 'Use', title: 'Paste it: drag into place, R turns, F mirrors, Shift+F flips, Enter places', onclick: () => useConnector(group) })));
+  }
+}
+
+/** A small picture of a connector's pixels in this room's colours. */
+function connectorThumb(connector) {
+  const b = connector.bounds;
+  const scale = Math.max(1, Math.min(6, Math.floor(56 / Math.max(b.w, b.h))));
+  const canvas = el('canvas', { class: 'thumb', width: b.w * scale, height: b.h * scale });
+  const ctx = canvas.getContext('2d');
+  connector.pixels.forEach(([x, y], i) => {
+    ctx.fillStyle = project.colorFor(state.room, connector.tiles[i], true);
+    ctx.fillRect((x - b.x) * scale, (y - b.y) * scale, scale, scale);
+  });
+  return canvas;
+}
+
+async function useConnector({ connector, source }) {
+  const room = state.room;
+  try {
+    const from = source.current ? room : await project.loadRoom(room.set, source.room);
+    if (room !== state.room) return;
+    // Found again in the room as loaded, so the pixels match what's copied.
+    const match = source.current ? connector : findConnectors(from).find((c) => c.facing === connector.facing && c.key === connector.key);
+    if (!match) return say(`${source.room} has changed since it was read: Reload and try again.`, 'error');
+    const clip = connectorClip(from, match, state.libraryDepth);
+    for (const cell of clip.cells) if (cell?.tile) cell.color = project.colorFor(room, cell.tile, cell.connector);
+    floatClip(clip, `A ${FACING_NAMES[connector.facing]} connector from ${source.room}: drag it to the edge; R turns it, F mirrors it, Shift+F flips it; Enter places it.`);
+    updateOverlay();
+  } catch (error) {
+    say(`Couldn't read ${source.room}: ${error.message}`, 'error');
+  }
 }
 
 function renderProblems() {

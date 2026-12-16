@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, encodeGreyPng } from '../js/png.js';
 import { Room, roomFromFiles, roomRgba, setHeightsFromImage, heightGrey, serializeSidecar, sidecarPalette, sharedPalette, parseTileSet, suggestColor } from '../js/format.js';
-import { heightStamp, heightFill, rampPixels, applyRamp, copyArea, pasteClip } from '../js/tools.js';
+import { heightStamp, heightFill, rampPixels, applyRamp, copyArea, pasteClip, connectorClip, orientClip } from '../js/tools.js';
 import { findConnectors, partnersOf, describeTiles, orientations, orientConnector, orientPoint } from '../js/connectors.js';
 
 const FIXED = ['no_rotate', 'no_mirror_ew', 'no_mirror_ns'];
@@ -306,4 +306,28 @@ test('trimming crops to the opaque pixels and markers, moving markers and height
   assert.equal(room.trim().markersOutside, 1);
   assert.deepEqual([room.width, room.height], [6, 4]);
   assert.equal(new Room('e', 'forest', 3, 3).trim(), null);
+});
+
+test('a connector clip holds its pixels, and depth brings the room behind it', () => {
+  const room = new Room('t', 'forest', 6, 5);
+  const wall = room.entryFor('forest.dense_forest', false, '#000000');
+  const floor = room.entryFor('forest.grass', false, '#00aa00');
+  const seam = room.entryFor('forest.grass', true, '#00ff00');
+  room.pixels.fill(wall);
+  for (let y = 1; y < 5; y++) for (let x = 2; x <= 3; x++) room.put(x, y, floor);
+  room.put(2, 0, seam);
+  room.put(3, 0, seam);
+  const [connector] = findConnectors(room);
+  assert.equal(connector.facing, 'n');
+  const flat = connectorClip(room, connector);
+  assert.deepEqual([flat.w, flat.h], [2, 1]);
+  assert.ok(flat.cells.every((c) => c.connector && c.tile === 'forest.grass'));
+  const deep = connectorClip(room, connector, 2);
+  assert.deepEqual([deep.w, deep.h], [2, 3]);
+  assert.deepEqual(deep.cells.map((c) => c.connector), [true, true, false, false, false, false]);
+  assert.ok(deep.cells.every((c) => c.level === undefined));
+  // Turned a quarter, it becomes an east-facing strip: 3 wide, 2 tall, connector on the right.
+  const turned = orientClip(deep, 'turn');
+  assert.deepEqual([turned.w, turned.h], [3, 2]);
+  assert.deepEqual(turned.cells.map((c) => c.connector), [false, false, true, false, false, true]);
 });

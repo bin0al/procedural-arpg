@@ -108,3 +108,8 @@ dialog label { display: flex; justify-content: space-between; align-items: cente
 /* Heights mode (T): the toolbar swaps the eraser for the height tools. */
 body:not(.heights) .heights-only, body.heights .tiles-only { display: none; }
 #heights-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #0d1626; }
+
+/* The connector library. */
+.library-row { display: grid; grid-template-columns: 60px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.library-row .thumb { justify-self: center; image-rendering: pixelated; background: #2b2d33; }
+.library-text { min-width: 0; overflow-wrap: anywhere; }

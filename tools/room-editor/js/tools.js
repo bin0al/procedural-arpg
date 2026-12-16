@@ -346,3 +346,43 @@ export function pasteClip(room, clip, x, y, entryOf) {
   }
   return changed;
 }
+
+// ---------------------------------------------------------------- connector library
+
+/** The inward direction from a connector facing a side: e.g. a north connector's room is south of it. */
+const INWARD = { n: [0, 1], s: [0, -1], e: [-1, 0], w: [1, 0] };
+
+/**
+ * A clip of a connector for reuse in another room: its pixels, plus `depth` pixels of
+ * the room behind it (away from the side it faces). Levels and markers are left out,
+ * so pasted floor takes the levels of the room it lands in.
+ * @param room the connector's room
+ * @param connector from findConnectors(room)
+ */
+export function connectorClip(room, connector, depth = 0) {
+  const b = connector.bounds;
+  let x0 = b.x, y0 = b.y, x1 = b.x + b.w - 1, y1 = b.y + b.h - 1;
+  const [dx, dy] = INWARD[connector.facing] || [0, 0];
+  if (dx > 0) x1 += depth;
+  if (dx < 0) x0 -= depth;
+  if (dy > 0) y1 += depth;
+  if (dy < 0) y0 -= depth;
+  x0 = Math.max(0, x0);
+  y0 = Math.max(0, y0);
+  x1 = Math.min(room.width - 1, x1);
+  y1 = Math.min(room.height - 1, y1);
+  const blob = new Set(connector.pixels.map(([x, y]) => y * room.width + x));
+  const inBounds = (x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const cells = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const entry = room.entry(x, y);
+      // Within the connector's own box only its pixels come along, so an angled one
+      // doesn't bring the room's corner with it.
+      const keep = entry && (blob.has(y * room.width + x) || !inBounds(x, y));
+      cells.push(keep ? { tile: entry.tile, connector: entry.connector, color: entry.color } : null);
+    }
+  }
+  return { w, h, cells, markers: [] };
+}
