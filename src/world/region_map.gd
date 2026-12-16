@@ -410,11 +410,20 @@ func exit_near(point: Vector3, radius: float) -> String:
 	return ""
 
 
-## The pixel of an exit room farthest from its connectors with walkable floor for
-## ARRIVAL_CLEARANCE pixels all round (so a party fits), or failing that any walkable one.
+## Where an exit room's way out is, and so where a party arrives and leaves: with
+## walkable floor for ARRIVAL_CLEARANCE pixels all round (so a party fits) where there is
+## any, else any walkable pixel.
+## - A room joined to nothing (a town, the whole region) leads out through its
+##   connectors, the ends of its roads: the pixel nearest them.
+## - An exit room joined into a region leads out at its far end: the pixel farthest
+##   from its connectors, which lead back in.
 func _arrival(layout: Layout, index: int) -> Vector3:
 	var placed: Layout.Placement = layout.placements[index]
 	var oriented: OrientedRoom = placed.oriented
+	var toward: bool = true
+	for c: int in oriented.connectors.size():
+		if layout.is_linked(index, c):
+			toward = false
 	var centre: Vector2 = Vector2.ZERO
 	var count: int = 0
 	for connector: OrientedRoom.Connector in oriented.connectors:
@@ -423,14 +432,15 @@ func _arrival(layout: Layout, index: int) -> Vector3:
 			count += 1
 	centre /= maxi(1, count)
 	var best: Vector2i = Vector2i(-1, -1)
-	var best_distance: float = -1.0
+	var best_score: float = -INF
 	for y: int in oriented.size.y:
 		for x: int in oriented.size.x:
 			var at: Vector2i = Vector2i(x, y) + placed.offset
 			if oriented.is_inside(Vector2i(x, y)) and is_walkable(at):
-				var d: float = Vector2(x, y).distance_squared_to(centre) + (1000000.0 if _is_clear(at) else 0.0)
-				if d > best_distance:
-					best_distance = d
+				var d: float = Vector2(x, y).distance_squared_to(centre)
+				var score: float = (-d if toward else d) + (1000000.0 if _is_clear(at) else 0.0)
+				if score > best_score:
+					best_score = score
 					best = at
 	return world_point(best) if best.x >= 0 else world_point(placed.offset + oriented.size / 2)
 

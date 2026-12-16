@@ -14,6 +14,8 @@ var map: RegionMap = null
 var view: RegionView = null
 var navigation: RegionNavigation = null
 var fade: WallFade = null
+## One per way out of the region, where the party leaves.
+var markers: Array[ExitMarker] = []
 var _kits: Dictionary[String, FeatureKit] = {}
 
 
@@ -53,6 +55,9 @@ func build(next: RegionTicket, world: CombatWorld) -> PackedStringArray:
 		_kits[region.room_set] = kit.kit
 	view = RegionView.build(map, tiles, fade.materials, _kits[region.room_set], next.seed_value)
 	add_child(view)
+	for destination: String in map.arrivals:
+		markers.append(ExitMarker.create(map.arrivals[destination], destination))
+		add_child(markers.back())
 	navigation = RegionNavigation.create(view)
 	add_child(navigation)
 	# Bake the enemies' navmeshes now rather than when the first one gives chase.
@@ -74,6 +79,7 @@ func clear() -> void:
 	for child: Node in get_children():
 		remove_child(child)
 		child.queue_free()
+	markers.clear()
 	ticket = null
 	region = null
 	layout = null

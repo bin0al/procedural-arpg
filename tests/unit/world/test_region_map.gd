@@ -86,3 +86,25 @@ func test_checkpoint_rooms_have_a_gathering_point() -> void:
 	assert_eq(map.checkpoint_at(Vector3(-5.0, 0.0, -5.0)), -1)
 	assert_null(map.checkpoint_point(1))
 	map.safe_rooms.clear()
+
+
+func test_a_towns_way_out_is_at_its_road_end() -> void:
+	# A town is one room joined to nothing: its connector, the end of its road, is where the
+	# party leaves and arrives. Exit rooms joined into a region keep the far end.
+	var rooms: Array[RoomDef] = []
+	for result: RoomLoader.Result in RoomLoader.load_all(tiles):
+		rooms.append(result.room)
+	var town: Layout = LayoutGenerator.generate(RegionDef.load_file("res://data/regions/village_a.json").region, rooms, 1)
+	assert_true(town.ok, str(town.errors))
+	var town_map: RegionMap = RegionMap.build(town, tiles)
+	var exit: Vector3 = town_map.arrivals["forest_test"]
+	var nearest: float = INF
+	for p: Vector2i in town.connector_pixels(town.exits["forest_test"], 0):
+		nearest = minf(nearest, Vector2(p).distance_to(Vector2(exit.x, exit.z)))
+	assert_lt(nearest, 8.0, "beside the road's end")
+	for destination: String in map.arrivals:
+		var placed: int = layout.exits[destination]
+		var far: float = INF
+		for p: Vector2i in layout.connector_pixels(placed, 0):
+			far = minf(far, Vector2(p).distance_to(Vector2(map.arrivals[destination].x, map.arrivals[destination].z)))
+		assert_gt(far, 15.0, "the forest's exit %s is at the far end of its room" % destination)

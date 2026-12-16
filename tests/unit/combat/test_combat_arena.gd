@@ -74,6 +74,10 @@ func test_the_party_travels_from_town_to_forest_and_back() -> void:
 	await wait_physics_frames(5)
 	var player: PlayerFighter = world.players()[0]
 	assert_eq(world.terrain.exit_near(player.global_position, 4.0), "forest_test", "it arrives at the way out")
+	var stage: RegionStage = arena.get("_stage") as RegionStage
+	assert_eq(stage.markers.size(), 1, "the town's one way out is marked")
+	assert_eq(stage.markers[0].destination, "forest_test")
+	assert_lt(Vector2(stage.markers[0].position.x - player.position.x, stage.markers[0].position.z - player.position.z).length(), 2.0, "where the party stands")
 	_interact(arena)
 	assert_eq(session.region.region_id, "village_a", "one press only asks")
 	_interact(arena)
@@ -85,6 +89,7 @@ func test_the_party_travels_from_town_to_forest_and_back() -> void:
 	var arrival: Vector3 = world.terrain.arrivals["village_a"]
 	assert_lt(Vector2(player.position.x - arrival.x, player.position.z - arrival.z).length(), 2.0, "at the forest's exit to Village A")
 	assert_gt(world.living(Fighter.Team.ENEMIES).size(), 0, "the forest has its groups")
+	assert_eq(stage.markers.size(), 2, "the forest's two ways out are marked, the town's gone")
 	assert_false(session.is_loading())
 	# Fight-free, back to town and out again: the forest keeps its seed.
 	_interact(arena)
