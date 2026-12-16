@@ -2,12 +2,12 @@ extends GutTest
 ## RoomService.check(): what the room editor's validator page answers. The JavaScript
 ## round trip itself only runs in the web build.
 
-const ROOM: String = "res://content/rooms/forest/Tee_ESW_1"
+const ROOM: String = "res://content/rooms/forest/Meadow_Tee"
 
 
 func _request(sidecar: String, tile_sets: Array = []) -> Dictionary:
 	var png: PackedByteArray = FileAccess.get_file_as_bytes(ROOM + ".png")
-	return {"id": 7, "set": "forest", "name": "Tee_ESW_1", "png": Marshalls.raw_to_base64(png), "sidecar": sidecar, "tile_sets": tile_sets}
+	return {"id": 7, "set": "forest", "name": "Meadow_Tee", "png": Marshalls.raw_to_base64(png), "sidecar": sidecar, "tile_sets": tile_sets}
 
 
 func test_a_real_room_has_no_errors() -> void:
@@ -21,7 +21,7 @@ func test_errors_come_back_with_the_file_name() -> void:
 	var sidecar: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ROOM + ".json"))
 	sidecar["wieght"] = 2
 	var reply: Dictionary = RoomService.check(_request(JSON.stringify(sidecar)))
-	assert_eq(reply.errors, ['forest/Tee_ESW_1.json: unknown field "wieght"'])
+	assert_eq(reply.errors, ['forest/Meadow_Tee.json: unknown field "wieght"'])
 
 
 func test_tile_sets_sent_by_the_editor_replace_the_built_in_ones() -> void:

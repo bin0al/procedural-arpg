@@ -80,7 +80,7 @@ func test_the_party_travels_from_town_to_forest_and_back() -> void:
 	assert_eq(session.region.region_id, "forest_test", "the second confirms")
 	await wait_process_frames(4)
 	await wait_physics_frames(3)
-	assert_eq(world.terrain.size, Vector2i(900, 900), "the forest is built")
+	assert_eq(world.terrain.size, Vector2i(300, 300), "the forest is built")
 	var forest_seed: int = session.region.seed_value
 	var arrival: Vector3 = world.terrain.arrivals["village_a"]
 	assert_lt(Vector2(player.position.x - arrival.x, player.position.z - arrival.z).length(), 2.0, "at the forest's exit to Village A")

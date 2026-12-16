@@ -1,0 +1,32 @@
+{
+  "format_version": 1,
+  "palette": {
+    "#043213": { "tile": "forest.dense_forest" },
+    "#3c00ff": { "tile": "forest.dense_forest", "connector": true },
+    "#00ff1e": { "tile": "forest.grass", "connector": true },
+    "#ffb300": { "tile": "forest.dirt_path", "connector": true },
+    "#3bd46d": { "tile": "forest.grass" },
+    "#1f8f3f": { "tile": "forest.long_grass" },
+    "#2f7fbf": { "tile": "forest.water" },
+    "#a59571": { "tile": "forest.dirt_path" },
+    "#00ff51": { "tile": "forest.long_grass", "connector": true },
+    "#ea00ff": { "tile": "forest.water", "connector": true }
+  },
+  "weight": 1,
+  "max_count": 1,
+  "tags": [],
+  "markers": [
+    { "type": "chest", "at": [20, 7], "facing": "s" },
+    { "type": "chest", "at": [22, 7], "facing": "s" },
+    { "type": "chest", "at": [23, 9], "facing": "w" },
+    { "type": "spawn_group", "at": [6, 26], "radius": 2 },
+    { "type": "spawn_group", "at": [8, 28], "radius": 2 },
+    { "type": "spawn_group", "at": [7, 38], "radius": 4 },
+    { "type": "spawn_group", "at": [21, 35], "radius": 4 },
+    { "type": "spawn_group", "at": [41, 35], "radius": 4 },
+    { "type": "spawn_group", "at": [40, 26], "radius": 4 },
+    { "type": "spawn_group", "at": [28, 22], "radius": 3 },
+    { "type": "spawn_group", "at": [18, 24], "radius": 3 },
+    { "type": "spawn_group", "at": [12, 22], "radius": 4 }
+  ]
+}

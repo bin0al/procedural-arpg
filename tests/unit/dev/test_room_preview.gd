@@ -2,7 +2,7 @@ extends GutTest
 ## RoomPreview (E18b): a room the editor sends is built in 3D with the game's own
 ## realization, with its markers, its connectors outlined and a figure for scale.
 
-const ROOM: String = "res://content/rooms/forest/Tee_ESW_1"
+const ROOM: String = "res://content/rooms/forest/Meadow_Tee"
 
 var preview: RoomPreview
 
@@ -15,7 +15,7 @@ func before_each() -> void:
 func _load(height: bool = true) -> Array:
 	var request: Dictionary = {
 		"set": "forest",
-		"name": "Tee_ESW_1",
+		"name": "Meadow_Tee",
 		"png": Marshalls.raw_to_base64(FileAccess.get_file_as_bytes(ROOM + ".png")),
 		"height": Marshalls.raw_to_base64(FileAccess.get_file_as_bytes(ROOM + ".height.png")) if height else "",
 		"sidecar": FileAccess.get_file_as_string(ROOM + ".json"),
@@ -28,7 +28,7 @@ func test_a_room_is_built_in_its_own_small_region() -> void:
 	var room: RoomDef = (loaded[1] as RoomLoader.Result).room
 	assert_not_null(room)
 	preview.show_room(room, loaded[0])
-	assert_eq(preview.shown, "forest/Tee_ESW_1")
+	assert_eq(preview.shown, "forest/Meadow_Tee")
 	assert_eq(preview.map.size, room.size + Vector2i.ONE * RoomPreview.MARGIN * 2)
 	var at: Vector2i = room.connectors[0].pixels[0] + Vector2i.ONE * RoomPreview.MARGIN
 	assert_eq(preview.map.height_at(at), room.connectors[0].height, "the room keeps its own heights")

@@ -6,7 +6,11 @@
     "#a59571": { "tile": "forest.dirt_path" },
     "#00ff1e": { "tile": "forest.grass", "connector": true },
     "#ffb300": { "tile": "forest.dirt_path", "connector": true },
-    "#3c00ff": { "tile": "forest.dense_forest", "connector": true }
+    "#3c00ff": { "tile": "forest.dense_forest", "connector": true },
+    "#2f7fbf": { "tile": "forest.water" },
+    "#1f8f3f": { "tile": "forest.long_grass" },
+    "#00ff51": { "tile": "forest.long_grass", "connector": true },
+    "#ea00ff": { "tile": "forest.water", "connector": true }
   },
   "weight": 1,
   "max_count": 1,

@@ -4,7 +4,7 @@ extends GutTest
 
 const SEED: int = 3
 ## RegionMap.to_bytes() for SEED; re-record only for an intended change.
-const GOLDEN: String = "3672c0e45711763b62d0331e751825a680a95562cebced8aeafece09ea1005b7"
+const GOLDEN: String = "3a04a15e6e4b2e0ae7c4dc3a4bacef17a491983a0fb4031f507c20fa6e46953b"
 
 var tiles: TileRegistry
 var layout: Layout

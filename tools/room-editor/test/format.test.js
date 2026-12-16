@@ -62,12 +62,12 @@ test('saving an unchanged room keeps its sidecar', async () => {
 test('the written sidecar is in the hand-written style', async () => {
   const order = await tileOrder();
   const rooms = await loadRooms();
-  const tee = rooms.find((r) => r.name === 'Tee_ESW_1');
-  const written = serializeSidecar(tee.room, sidecarPalette(tee.room, sharedPalette(rooms.map((r) => r.sidecar)), order));
+  const cross = rooms.find((r) => r.name === 'Meadow_Cross');
+  const written = serializeSidecar(cross.room, sidecarPalette(cross.room, sharedPalette(rooms.map((r) => r.sidecar)), order));
   assert.match(written, /\n    "#043213": \{ "tile": "forest.dense_forest" \},\n/);
-  assert.match(written, /\n    "#3c00ff": \{ "tile": "forest.dense_forest", "connector": true \}\n/);
-  assert.match(written, /\n    \{ "type": "spawn_group", "at": \[73, 48\], "radius": 6 \},\n/);
-  assert.match(written, /\n    \{ "type": "chest", "at": \[24, 44\], "facing": "w" \}\n  \],?\n/);
+  assert.match(written, /\n    "#ea00ff": \{ "tile": "forest.water", "connector": true \}\n/);
+  assert.match(written, /\n    \{ "type": "chest", "at": \[21, 17\], "facing": "e" \},\n/);
+  assert.match(written, /\n    \{ "type": "spawn_group", "at": \[20, 7\], "radius": 6 \}\n  \],?\n/);
 });
 
 test('the shared palette fills in tiles a room does not paint', async () => {
@@ -77,28 +77,28 @@ test('the shared palette fills in tiles a room does not paint', async () => {
   const room = new Room('new_room', 'forest', 4, 1);
   room.put(0, 0, room.entryFor('forest.grass', true, shared.get('forest.grass|true')));
   const palette = sidecarPalette(room, shared, order);
-  assert.equal(palette.length, 6, 'all six shared colours');
+  assert.equal(palette.length, 10, 'all ten shared colours');
   assert.equal(palette[0][1].tile, 'forest.grass', 'what the room paints comes first');
-  assert.deepEqual(palette.slice(1).map(([, e]) => e.connector), [false, false, false, true, true], 'then the rest, plain tiles first');
+  assert.deepEqual(palette.slice(1).map(([, e]) => e.connector), [false, false, false, false, false, true, true, true, true], 'then the rest, plain tiles first');
 });
 
 test('connectors and their partners in the real rooms', async () => {
   const rooms = await loadRooms();
   const found = rooms.map((r) => ({ room: r.name, tags: r.room.tags, connectors: findConnectors(r.room) }));
   const counts = Object.fromEntries(found.map((f) => [f.room, f.connectors.length]));
-  const expected = { MixedTee_nES_1: 3, NarrowMaze_1: 4, Tee_ESW_1: 3, Village_A_Exit: 1 };
+  const expected = { Meadow_Cross: 4, Meadow_Gauntlet: 1, Meadow_Straight: 2, Meadow_Tee: 3, Placeholder_Exit_B: 1, Placeholder_Town: 1, Village_A_Exit: 1 };
   for (const [room, count] of Object.entries(expected)) assert.equal(counts[room], count, room);
   const village = found.find((f) => f.room === 'Village_A_Exit').connectors[0];
   assert.equal(village.facing, 'n');
-  assert.equal(describeTiles(village), 'dense_forest, grass ×9, dirt_path ×8, grass ×9, dense_forest');
+  assert.equal(describeTiles(village), 'dense_forest, grass ×2, dirt_path ×2, grass ×2, dense_forest');
   const asDrawn = partnersOf(village, FIXED, found.map((f) => ({ ...f, tags: FIXED })));
-  assert.deepEqual(asDrawn.map((p) => p.room).sort(), ['MixedTee_nES_1', 'Tee_ESW_1'], 'as drawn: the south-facing wide connectors');
+  assert.deepEqual([...new Set(asDrawn.map((p) => p.room))].sort(), ['Meadow_Cross', 'Meadow_Gauntlet', 'Meadow_Straight', 'Meadow_Tee'], 'as drawn: the south-facing connectors');
   const turned = partnersOf(village, [], found);
   assert.ok(turned.length > asDrawn.length, 'turning rooms finds more partners');
   for (const f of found) {
     for (const c of f.connectors) assert.ok(partnersOf(c, f.tags, found.filter((o) => o.room !== f.room)).length > 0, `${f.room} ${c.facing} has a partner`);
   }
-  const tee = found.find((f) => f.room === 'Tee_ESW_1').connectors;
+  const tee = found.find((f) => f.room === 'Meadow_Tee').connectors;
   assert.deepEqual(tee.map((c) => c.facing).sort(), ['e', 's', 'w']);
 });
 
