@@ -206,6 +206,13 @@ func test_failures_say_why() -> void:
 	layout = LayoutGenerator.generate(region, dead_ends, 0)
 	assert_false(layout.ok)
 	assert_string_contains(layout.errors[0], "couldn't grow a path from \"a\" to \"b\"")
+	assert_string_contains(layout.errors[0], "dead end")
+
+	# Rooms enough, but a target too low to span the region.
+	var far: RegionDef = _region({"size": [400, 400], "rooms": 2})
+	layout = LayoutGenerator.generate(far, rooms, 0)
+	assert_false(layout.ok)
+	assert_eq(layout.errors, PackedStringArray(["couldn't grow a path from \"a\" to \"b\": it reached the region's room target (\"rooms\": 2) before the exit zone; raise it, add longer rooms, or make the region smaller, in all %d attempts" % LayoutGenerator.ATTEMPTS]))
 
 
 func test_the_forest_test_region_generates() -> void:

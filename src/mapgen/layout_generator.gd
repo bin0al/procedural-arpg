@@ -58,6 +58,10 @@ var _used: Dictionary[int, bool] = {}
 var _rng: RandomNumberGenerator
 var _modifiers: GenModifiers = GenModifiers.new()
 var _budget: int = 0
+## Whether the path being grown stopped at the room target, or ran out of budget: the
+## failure message says so, since either means the region asks too much of its rooms.
+var _capped: bool = false
+var _exhausted: bool = false
 ## Metres: JITTER times the average room size.
 var _jitter: float = 0.0
 
@@ -144,13 +148,25 @@ func _grow_paths() -> String:
 		var tips: Array[Vector2i] = _by_distance(_all_open(), zone)
 		var connected: bool = false
 		_budget = PATH_BUDGET
+		_capped = false
+		_exhausted = false
 		for tip: Vector2i in tips.slice(0, 3):
 			if _extend(tip, zone, exit.destination, 0):
 				connected = true
 				break
 		if not connected:
-			return "couldn't grow a path from \"%s\" to \"%s\"" % [first.destination, exit.destination]
+			return _path_failure(first.destination, exit.destination)
 	return ""
+
+
+## Why a path between two exits couldn't be grown, from what stopped it.
+func _path_failure(from: String, to: String) -> String:
+	var failure: String = "couldn't grow a path from \"%s\" to \"%s\"" % [from, to]
+	if _capped:
+		return failure + ": it reached the region's room target (\"rooms\": %d) before the exit zone; raise it, add longer rooms, or make the region smaller" % _region.rooms
+	if _exhausted:
+		return failure + ": no route found within %d tries" % PATH_BUDGET
+	return failure + ": every route ran into a dead end or out of room"
 
 
 func _place_first_exit(exit: RegionDef.Exit) -> bool:
@@ -193,12 +209,14 @@ func _place_first_exit(exit: RegionDef.Exit) -> bool:
 ## out of dead ends. Leaves the rooms in place only on success.
 func _extend(tip: Vector2i, zone: Rect2i, destination: String, depth: int) -> bool:
 	if _budget <= 0:
+		_exhausted = true
 		return false
 	for candidate: Candidate in _matches(tip, destination):
 		if zone.encloses(Rect2i(candidate.offset, candidate.oriented.size)) and _fits(candidate, tip.x):
 			_layout.exits[destination] = _place(candidate, "exit", tip)
 			return true
 	if _layout.placements.size() >= _region.rooms + _region.exits.size() * 4 or depth > _region.rooms:
+		_capped = true
 		return false
 	var candidates: Array[Candidate] = []
 	for candidate: Candidate in _matches(tip, ""):
@@ -216,6 +234,7 @@ func _extend(tip: Vector2i, zone: Rect2i, destination: String, depth: int) -> bo
 				return true
 		_unplace()
 		if _budget <= 0:
+			_exhausted = true
 			return false
 	return false
 
