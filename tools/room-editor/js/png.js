@@ -157,16 +157,29 @@ function chunk(name, body) {
  * @param {Uint8Array} rgba
  * @returns {Promise<Uint8Array>}
  */
-export async function encodePng(width, height, rgba) {
-  const stride = width * 4;
+export function encodePng(width, height, rgba) {
+  return encode(width, height, rgba, 4, 6);
+}
+
+/**
+ * Encodes 8-bit grey (one byte a pixel) as a PNG (colour type 0, tagged sRGB), as the
+ * room height layers are stored.
+ * @returns {Promise<Uint8Array>}
+ */
+export function encodeGreyPng(width, height, grey) {
+  return encode(width, height, grey, 1, 0);
+}
+
+async function encode(width, height, data, channels, colorType) {
+  const stride = width * channels;
   const raw = new Uint8Array(height * (stride + 1));
   for (let y = 0; y < height; y++) {
     // Sub filter: flat areas of one colour compress to almost nothing.
     const out = y * (stride + 1);
     raw[out] = 1;
     for (let i = 0; i < stride; i++) {
-      const value = rgba[y * stride + i];
-      raw[out + 1 + i] = (value - (i >= 4 ? rgba[y * stride + i - 4] : 0)) & 0xff;
+      const value = data[y * stride + i];
+      raw[out + 1 + i] = (value - (i >= channels ? data[y * stride + i - channels] : 0)) & 0xff;
     }
   }
   const header = new Uint8Array(13);
@@ -174,7 +187,7 @@ export async function encodePng(width, height, rgba) {
   headerView.setUint32(0, width);
   headerView.setUint32(4, height);
   header[8] = 8;
-  header[9] = 6;
+  header[9] = colorType;
   const parts = [
     new Uint8Array(SIGNATURE),
     chunk('IHDR', header),

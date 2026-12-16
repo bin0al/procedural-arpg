@@ -104,3 +104,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 dialog label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
 .anchor { display: grid; grid-template-columns: repeat(3, 28px); gap: 3px; }
 .anchor button { width: 28px; height: 28px; padding: 0; }
+
+/* Heights mode (T): the toolbar swaps the eraser for the height tools. */
+body:not(.heights) .heights-only, body.heights .tiles-only { display: none; }
+#heights-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #0d1626; }

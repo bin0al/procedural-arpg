@@ -2,10 +2,10 @@
 // the panels together. See docs/systems/room-editor.md.
 import { Project } from './project.js';
 import { History } from './history.js';
-import { View } from './view.js';
+import { View, rampColor } from './view.js';
 import { Validator } from './validator.js';
-import { Room, DEFAULT_RADIUS, FACINGS } from './format.js';
-import { stamp, line, fillRect, floodFill, pathPixels, paintPixels, copyArea, clearArea, orientClip, pasteClip } from './tools.js';
+import { Room, DEFAULT_RADIUS, FACINGS, DEFAULT_LEVEL, HEIGHT_STEP } from './format.js';
+import { stamp, line, fillRect, floodFill, pathPixels, paintPixels, copyArea, clearArea, orientClip, pasteClip, heightStamp, heightLine, heightRect, heightFill, heightPixels, rampPixels, applyRamp } from './tools.js';
 import { findConnectors, describeTiles, partnersOf, describeOrientation } from './connectors.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +28,11 @@ const LAST_ROOM_KEY = 'room-editor.last-room';
 const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 const FACING_NAMES = { n: 'north', e: 'east', s: 'south', w: 'west' };
 const PAINT_TOOLS = ['pencil', 'eraser', 'rect', 'fill', 'path'];
+/** Tools only for tiles, and only for heights. */
+const TILE_ONLY_TOOLS = ['eraser'];
+const HEIGHT_ONLY_TOOLS = ['raise', 'lower', 'ramp'];
+/** What the brush does to a level in heights mode, by tool. */
+const HEIGHT_BRUSHES = { pencil: () => state.level, raise: (level) => level + 1, lower: (level) => level - 1 };
 
 const project = new Project();
 const history = new History();
@@ -43,6 +48,10 @@ const state = {
   brushShape: 'square',
   tile: null,
   connector: false,
+  /** Painting the height layer instead of tiles (T). */
+  heightMode: false,
+  /** The level height tools paint (grey level, HEIGHT_STEP metres each). */
+  level: DEFAULT_LEVEL,
   selectedMarker: -1,
   /** A marker type waiting for a click on the canvas. */
   placing: null,
@@ -125,8 +134,7 @@ async function runCheck() {
     state.partners = state.connectors.map((c) => partnersOf(c, room.tags, others));
     renderConnectors();
     if (validator.state !== 'ready') return;
-    const { png, sidecar } = await project.encode(room);
-    const height = await project.heightLayer(room.set, room.name);
+    const { png, sidecar, height } = await project.encode(room);
     if (room !== state.room) return;
     const errors = await validator.check(room.set, room.name, png, sidecar, project.tileSets, height);
     if (errors === null || room !== state.room) return;
@@ -221,11 +229,11 @@ async function save() {
   if (!room) return;
   if (state.floating) placeFloating();
   try {
-    await project.save(room);
+    const note = await project.save(room);
     state.dirty = false;
     state.unsaved = false;
     localStorage.setItem(LAST_ROOM_KEY, room.id);
-    say(`Saved ${project.savePath(room)}`, 'ok');
+    say(`Saved ${project.savePath(room)}${note ? `, ${note}` : ''}`, 'ok');
     renderRoomList();
     scheduleCheck(0);
   } catch (error) {
@@ -250,8 +258,9 @@ async function reload() {
 // ---------------------------------------------------------------- edits
 
 /** Call after an edit that's done (end of a stroke, a field change, undo). */
-function changed({ pixels = true } = {}) {
+function changed({ pixels = true, heights = false } = {}) {
   state.dirty = true;
+  if (heights && !pixels) view.invalidate();
   if (pixels) {
     view.invalidate();
     state.connectors = findConnectors(state.room);
@@ -311,6 +320,7 @@ function redo() {
 }
 
 function selectTile(tile, connector) {
+  if (state.heightMode) setHeightMode(false);
   state.tile = tile;
   state.connector = connector;
   if (!['pencil', 'rect', 'fill', 'path'].includes(state.tool)) setTool(state.lastPaintTool === 'eraser' ? 'pencil' : state.lastPaintTool);
@@ -319,7 +329,9 @@ function selectTile(tile, connector) {
 }
 
 function setTool(tool) {
-  if (tool !== state.tool && PAINT_TOOLS.includes(tool)) state.lastPaintTool = tool;
+  // A tool the mode doesn't have falls back to the pencil.
+  if ((state.heightMode ? TILE_ONLY_TOOLS : HEIGHT_ONLY_TOOLS).includes(tool)) tool = 'pencil';
+  if (tool !== state.tool && PAINT_TOOLS.includes(tool) && !state.heightMode) state.lastPaintTool = tool;
   if (tool !== 'select' && state.floating) placeFloating();
   state.tool = tool;
   if (tool !== 'marker') state.placing = null;
@@ -330,10 +342,50 @@ function setTool(tool) {
 }
 
 function pick(x, y) {
+  if (state.heightMode) {
+    if (!state.room.entry(x, y)) return say('That pixel is transparent (outside the room).');
+    return setLevel(state.room.heights ? state.room.heightAt(x, y) : state.level);
+  }
   const entry = state.room.entry(x, y);
   if (!entry) say('That pixel is transparent (outside the room).');
   else if (!entry.tile) say(`${entry.color} isn't in the palette: give it a tile under Tiles.`, 'error');
   else selectTile(entry.tile, entry.connector);
+}
+
+// ---------------------------------------------------------------- heights
+
+/** Switches between painting tiles and painting the height layer. */
+function setHeightMode(on) {
+  state.heightMode = on;
+  view.heightMode = on;
+  document.body.classList.toggle('heights', on);
+  $('heights-toggle').setAttribute('aria-pressed', String(on));
+  if (state.room) view.invalidate();
+  setTool(state.tool);
+  if (on && state.room && !state.room.heights) say('This room is flat (no height layer): painting a level adds one.');
+}
+
+function setLevel(level) {
+  state.level = Math.max(0, Math.min(255, Math.round(Number(level)) || 0));
+  $('level').value = state.level;
+  $('level-metres').textContent = `${(state.level * HEIGHT_STEP).toFixed(2)} m`;
+  updateOverlay();
+}
+
+/** Runs a height edit as one undo step, adding a flat layer first if the room has none. */
+function editHeights(fn) {
+  return edit(() => {
+    const created = state.room.ensureHeights(DEFAULT_LEVEL);
+    return fn() || created;
+  }, { pixels: false, heights: true });
+}
+
+function describeHeights(room) {
+  const range = room.heightRange();
+  if (!room.heights) return 'Flat: no height layer';
+  if (!range) return 'Height layer, but no floor yet';
+  const levels = range.min === range.max ? `level ${range.min}` : `levels ${range.min}–${range.max}`;
+  return `${levels}, ${((range.max - range.min) * HEIGHT_STEP).toFixed(2)} m of relief`;
 }
 
 function startPlacing(type) {
@@ -357,10 +409,15 @@ function commitPath() {
   const path = state.path;
   if (!path?.points.length) return;
   const pixels = pathPixels(path.points, state.brush, state.room.width, state.room.height);
-  const painted = edit(() => {
-    const entry = paintEntry();
-    return entry !== null && paintPixels(state.room, pixels, entry);
-  }, undefined, { path: structuredClone(path.points) });
+  const painted = state.heightMode
+    ? edit(() => {
+      const created = state.room.ensureHeights(DEFAULT_LEVEL);
+      return heightPixels(state.room, pixels, state.level) || created;
+    }, { pixels: false, heights: true }, { path: structuredClone(path.points) })
+    : edit(() => {
+      const entry = paintEntry();
+      return entry !== null && paintPixels(state.room, pixels, entry);
+    }, undefined, { path: structuredClone(path.points) });
   if (painted) {
     state.path = null;
     say('Path drawn. Ctrl+Z brings it back for editing.');
@@ -524,7 +581,25 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   const tool = state.tool;
-  if (tool === 'eyedropper') {
+  if (state.heightMode && HEIGHT_BRUSHES[tool]) {
+    history.record(room);
+    const created = room.ensureHeights(DEFAULT_LEVEL);
+    const touched = new Uint8Array(room.width * room.height);
+    const apply = HEIGHT_BRUSHES[tool];
+    drag = { kind: 'height', apply, touched, last: p, changed: heightStamp(room, p.x, p.y, state.brush, state.brushShape, apply, touched) || created };
+    view.invalidate();
+  } else if (state.heightMode && tool === 'ramp') {
+    if (!room.entry(p.x, p.y)) return say('Start a ramp on the floor: drag from one level to another.');
+    history.record(room);
+    const created = room.ensureHeights(DEFAULT_LEVEL);
+    const from = { x: p.x, y: p.y, level: room.heightAt(p.x, p.y) };
+    drag = { kind: 'ramp', from, created };
+    view.overlay.ramp = { from, to: from, pixels: [] };
+    if (created) view.invalidate();
+    else view.render();
+  } else if (state.heightMode && tool === 'fill') {
+    editHeights(() => heightFill(room, p.x, p.y, state.level));
+  } else if (tool === 'eyedropper') {
     pick(p.x, p.y);
   } else if (tool === 'pencil' || tool === 'eraser') {
     history.record(room);
@@ -615,6 +690,16 @@ canvas.addEventListener('pointermove', (event) => {
     drag.changed = line(room, drag.last.x, drag.last.y, p.x, p.y, state.brush, drag.entry, state.brushShape) || drag.changed;
     drag.last = p;
     view.invalidate();
+  } else if (drag.kind === 'height') {
+    drag.changed = heightLine(room, drag.last.x, drag.last.y, p.x, p.y, state.brush, state.brushShape, drag.apply, drag.touched) || drag.changed;
+    drag.last = p;
+    view.invalidate();
+  } else if (drag.kind === 'ramp') {
+    const x = Math.max(0, Math.min(room.width - 1, p.x)), y = Math.max(0, Math.min(room.height - 1, p.y));
+    // The far end takes the level under it, so a ramp joins two levels already painted.
+    const to = { x, y, level: room.entry(x, y) ? room.heightAt(x, y) : drag.from.level };
+    view.overlay.ramp = { from: drag.from, to, pixels: rampPixels(room, drag.from, to, { area: state.selection, width: state.brush }) };
+    view.render();
   } else if (drag.kind === 'rect') {
     view.overlay.rect = [drag.start.x, drag.start.y, p.x, p.y];
     view.render();
@@ -668,14 +753,32 @@ function endDrag(event) {
   } else if (finished.kind === 'paint') {
     if (finished.changed) changed();
     else history.drop();
+  } else if (finished.kind === 'height') {
+    if (finished.changed) changed({ pixels: false, heights: true });
+    else history.drop();
+  } else if (finished.kind === 'ramp') {
+    const ramp = view.overlay.ramp;
+    view.overlay.ramp = null;
+    const done = event.type !== 'pointercancel' && ramp && applyRamp(room, ramp.pixels);
+    if (done || finished.created) {
+      changed({ pixels: false, heights: true });
+      if (done) say(`Ramp from level ${ramp.from.level} to ${ramp.to.level}.`);
+    } else {
+      history.drop();
+      view.render();
+      if (ramp && ramp.from.level === ramp.to.level) say('Drag from one level to another: the ramp runs between the levels at its two ends.');
+    }
   } else if (finished.kind === 'rect') {
     const [x0, y0, x1, y1] = view.overlay.rect;
     view.overlay.rect = null;
     if (event.type === 'pointercancel') return view.render();
-    edit(() => {
-      const entry = paintEntry();
-      return entry !== null && fillRect(room, x0, y0, x1, y1, entry);
-    });
+    if (state.heightMode) editHeights(() => heightRect(room, x0, y0, x1, y1, state.level));
+    else {
+      edit(() => {
+        const entry = paintEntry();
+        return entry !== null && fillRect(room, x0, y0, x1, y1, entry);
+      });
+    }
     view.render();
   } else if (finished.kind === 'select') {
     if (!finished.moved) state.selection = null;
@@ -742,9 +845,11 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     return;
   }
-  const tools = { b: 'pencil', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', v: 'marker', p: 'path', m: 'select' };
+  const tools = { b: 'pencil', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', v: 'marker', p: 'path', m: 'select', u: 'raise', d: 'lower', a: 'ramp' };
   if (tools[key]) setTool(tools[key]);
-  else if (key === 'x' && state.tile) selectTile(state.tile, !state.connector);
+  else if (key === 't') setHeightMode(!state.heightMode);
+  else if (state.heightMode && (key === '-' || key === '=' || key === '+')) setLevel(state.level + (key === '-' ? -1 : 1));
+  else if (key === 'x' && state.tile && !state.heightMode) selectTile(state.tile, !state.connector);
   else if (key === '[') setBrush(state.brush - 1);
   else if (key === ']') setBrush(state.brush + 1);
   else if (key === 'o') setBrushShape(state.brushShape === 'square' ? 'circle' : 'square');
@@ -835,7 +940,7 @@ function updateOverlay() {
     points: state.path.points,
     selected: state.path.selected,
     pixels: pathPixels(state.path.points, state.brush, room.width, room.height),
-    color: state.tile ? project.colorFor(room, state.tile, state.connector) : '#ffffff',
+    color: state.heightMode ? levelColor(room, state.level) : state.tile ? project.colorFor(room, state.tile, state.connector) : '#ffffff',
   } : null;
   view.render();
 }
@@ -870,6 +975,14 @@ function renderContext() {
   if (clipboard && !state.floating) box.append(button('Paste', 'Paste (Ctrl+V)', paste));
 }
 
+/** The colour the height view gives a level in this room. */
+function levelColor(room, level) {
+  const range = room.heightRange() || { min: level, max: level };
+  const min = Math.min(range.min, level), max = Math.max(range.max, level);
+  const [r, g, b] = rampColor(max > min ? (level - min) / (max - min) : 0.5);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 function coordinates(error) {
   return [...error.matchAll(/\[(\d+), (\d+)\]/g)].map((m) => [Number(m[1]), Number(m[2])]);
 }
@@ -887,7 +1000,8 @@ function showStatus(p) {
   else {
     const tile = project.tiles.get(entry.tile);
     const name = entry.tile ? tile?.name || entry.tile : 'not in the palette';
-    $('status-tile').textContent = `${name}${entry.connector ? ' (connector)' : ''} · ${entry.color}`;
+    const level = room.heights ? ` · level ${room.heightAt(p.x, p.y)} (${(room.heightAt(p.x, p.y) * HEIGHT_STEP).toFixed(2)} m)` : '';
+    $('status-tile').textContent = `${name}${entry.connector ? ' (connector)' : ''} · ${entry.color}${level}`;
   }
 }
 
@@ -970,6 +1084,14 @@ function renderProps() {
   } }));
   box.append(
     el('div', { class: 'row' }, el('span', { textContent: `${room.width} × ${room.height} m` }), el('button', { type: 'button', textContent: 'Resize…', onclick: openResize })),
+    el('div', { class: 'row' },
+      el('span', { textContent: describeHeights(room), title: `Floor heights (docs/systems/room-format.md, Q25): each level is ${HEIGHT_STEP} m. Only differences within the room matter.` }),
+      room.heights
+        ? el('button', { type: 'button', textContent: 'Remove', title: 'Make the room flat again: saving deletes its .height.png', onclick: () => edit(() => (room.heights = null) === null, { pixels: false, heights: true }) })
+        : el('button', { type: 'button', textContent: 'Add', title: `Add a flat height layer at level ${DEFAULT_LEVEL}, and paint heights (T)`, onclick: () => {
+          editHeights(() => false);
+          if (!state.heightMode) setHeightMode(true);
+        } })),
     el('label', { title: 'How likely the layout generator is to pick this room (relative to the set)' }, 'Weight', number(room.weight, (e) => {
       const value = Number(e.target.value);
       edit(() => (room.weight = value), { pixels: false });
@@ -1175,6 +1297,8 @@ $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('show-connectors').addEventListener('change', updateOverlay);
 $('preview-toggle').addEventListener('click', () => setPreview(!validator.previewing));
+$('heights-toggle').addEventListener('click', () => setHeightMode(!state.heightMode));
+$('level').addEventListener('change', (e) => setLevel(e.target.value));
 $('show-radii').addEventListener('change', updateOverlay);
 $('fit').addEventListener('click', () => {
   view.fit();
@@ -1227,3 +1351,4 @@ if (Project.canOpenFolders) {
 }
 
 setTool('pencil');
+setLevel(DEFAULT_LEVEL);

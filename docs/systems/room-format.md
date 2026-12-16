@@ -92,7 +92,7 @@ An optional greyscale PNG, `<room>.height.png`, gives each pixel's floor height:
 - Neighbouring pixels up to 2 levels (0.5 m) apart form a slope, drawn smooth. More is a ledge: a sheer face that can be dropped off but not climbed, and that navigation doesn't cross.
 - Wall tiles stand a fixed height above their own floor height, so a wall on high ground is taller.
 
-The room editor doesn't paint heights yet: it leaves the file alone, and its validator checks it. Resizing a room in the editor makes its height layer the wrong size, which the validator reports.
+The room editor paints it in its heights mode ([room-editor.md](room-editor.md#using-it)), and any image tool that keeps the pixels grey can too. The editor writes 0 outside the room.
 
 ## Room sidecar
 

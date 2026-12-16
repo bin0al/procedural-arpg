@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodePng, encodePng } from '../js/png.js';
-import { Room, roomFromFiles, roomRgba, serializeSidecar, sidecarPalette, sharedPalette, parseTileSet, suggestColor } from '../js/format.js';
+import { decodePng, encodePng, encodeGreyPng } from '../js/png.js';
+import { Room, roomFromFiles, roomRgba, setHeightsFromImage, heightGrey, serializeSidecar, sidecarPalette, sharedPalette, parseTileSet, suggestColor } from '../js/format.js';
+import { heightStamp, heightFill, rampPixels, applyRamp, copyArea, pasteClip } from '../js/tools.js';
 import { findConnectors, partnersOf, describeTiles, orientations, orientConnector, orientPoint } from '../js/connectors.js';
 
 const FIXED = ['no_rotate', 'no_mirror_ew', 'no_mirror_ns'];
@@ -208,4 +209,81 @@ test('clips turn, mirror and paste with their markers', async () => {
   assert.ok(pasteClip(room, turned, 3, 1, (cell) => room.entryFor(cell.tile, cell.connector, cell.color)));
   assert.deepEqual([room.get(3, 1), room.get(3, 2)], [g, d]);
   assert.deepEqual(room.markers[0].at, [3, 2]);
+});
+
+// ---------------------------------------------------------------- height layers
+
+test('the real height layers read, and re-encode to the same grey levels', async () => {
+  let count = 0;
+  for (const { name, room } of await loadRooms()) {
+    let bytes;
+    try {
+      bytes = new Uint8Array(await readFile(join(roomsDir, name + '.height.png')));
+    } catch {
+      continue;
+    }
+    count++;
+    const image = await decodePng(bytes);
+    assert.equal(setHeightsFromImage(room, image), true, name);
+    const grey = heightGrey(room);
+    for (let i = 0; i < grey.length; i++) assert.equal(grey[i], image.rgba[i * 4], `${name} pixel ${i}`);
+    const again = await decodePng(await encodeGreyPng(room.width, room.height, grey));
+    for (let i = 0; i < grey.length; i++) assert.equal(again.rgba[i * 4], grey[i], `${name} pixel ${i} after encoding`);
+  }
+  assert.ok(count >= 1);
+});
+
+function flatRoom(width, height, level = 40) {
+  const room = new Room('t', 'forest', width, height);
+  const floor = room.entryFor('grass', false, '#00ff00');
+  room.pixels.fill(floor);
+  room.ensureHeights(level);
+  return { room, floor };
+}
+
+test('floor painted outside the room takes its neighbours\' height, and erased floor goes to 0', () => {
+  const { room, floor } = flatRoom(4, 1, 45);
+  room.put(3, 0, -1);
+  assert.equal(room.heights[3], 0);
+  room.put(3, 0, floor);
+  assert.equal(room.heights[3], 45);
+});
+
+test('a stroke raises each pixel once, and fill changes one level\'s area', () => {
+  const { room } = flatRoom(5, 5);
+  const touched = new Uint8Array(25);
+  heightStamp(room, 2, 2, 3, 'square', (l) => l + 1, touched);
+  heightStamp(room, 2, 2, 3, 'square', (l) => l + 1, touched);
+  assert.equal(room.heightAt(2, 2), 41);
+  assert.equal(room.heightAt(0, 0), 40);
+  assert.equal(heightFill(room, 2, 2, 50), true);
+  assert.equal(room.heightAt(1, 1), 50);
+  assert.equal(room.heightAt(0, 0), 40);
+});
+
+test('a ramp runs evenly between its ends and holds beyond them in an area', () => {
+  const { room } = flatRoom(9, 3);
+  const from = { x: 0, y: 1, level: 40 }, to = { x: 8, y: 1, level: 48 };
+  const band = rampPixels(room, from, to, { width: 1 });
+  assert.deepEqual(band.map((p) => p.level), [40, 41, 42, 43, 44, 45, 46, 47, 48]);
+  const area = rampPixels(room, { x: 2, y: 1, level: 40 }, { x: 6, y: 1, level: 44 }, { area: { x0: 0, y0: 0, x1: 8, y1: 2 } });
+  assert.equal(area.length, 27);
+  applyRamp(room, area);
+  assert.deepEqual([0, 2, 4, 6, 8].map((x) => room.heightAt(x, 0)), [40, 40, 42, 44, 44]);
+});
+
+test('copied areas carry their levels, and resizing keeps the layer the room\'s size', () => {
+  const { room } = flatRoom(4, 4);
+  room.heights[5] = 47;
+  const clip = copyArea(room, { x0: 1, y0: 1, x1: 1, y1: 1 });
+  pasteClip(room, clip, 3, 3, () => 0);
+  assert.equal(room.heightAt(3, 3), 47);
+  room.resize(6, 6, [0, 0]);
+  assert.equal(room.heights.length, 36);
+  assert.equal(room.heightAt(3, 3), 47);
+  assert.equal(room.heightAt(5, 5), 0);
+  const snapshot = room.snapshot();
+  room.heights = null;
+  room.restore(snapshot);
+  assert.equal(room.heightAt(3, 3), 47);
 });

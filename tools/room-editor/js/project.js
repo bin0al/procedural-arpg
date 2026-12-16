@@ -3,14 +3,13 @@
 // directory <input> and saving downloads the files. The folder can be the repository,
 // its content/rooms, or one set's folder such as content/rooms/forest. Tile sets come
 // from data/tiles when the folder has it, else from the copy deployed with the editor.
-import { decodePng, encodePng } from './png.js';
-import { parseTileSet, roomFromFiles, roomRgba, serializeSidecar, sidecarPalette, sharedPalette, suggestColor } from './format.js';
+import { decodePng, encodePng, encodeGreyPng } from './png.js';
+import { parseTileSet, roomFromFiles, roomRgba, setHeightsFromImage, heightGrey, serializeSidecar, sidecarPalette, sharedPalette, suggestColor } from './format.js';
 import { findConnectors } from './connectors.js';
 
 const DB_NAME = 'room-editor';
 const ROOM_FILE = /\.(png|json)$/;
-/** A room's optional height layer (docs/systems/room-format.md), kept beside it. The editor
- * can't paint heights yet: it sends the layer to the validator and leaves the file alone. */
+/** A room's optional height layer (docs/systems/room-format.md), kept beside it. */
 const HEIGHT_FILE = /\.height\.png$/;
 const isRoomFile = (name) => ROOM_FILE.test(name) && !HEIGHT_FILE.test(name);
 
@@ -265,24 +264,53 @@ export class Project {
     }
   }
 
-  /** The room's height layer PNG bytes, or null if it has none. */
+  /** The room's height layer PNG bytes as on disk, or null if it has none. */
   async heightLayer(set, name) {
     const files = this.files.get(`${set}/${name}`);
-    if (files?.height) return files.height;
+    if (files && 'height' in files) return files.height;
     const dir = this._setDirs.get(set);
     if (this.mode !== 'folder' || !dir) return null;
+    let bytes = null;
     try {
-      return await readBytes(dir, name + '.height.png');
+      bytes = await readBytes(dir, name + '.height.png');
     } catch {
-      return null;
+      /* No layer: the room is flat. */
     }
+    if (files) files.height = bytes;
+    return bytes;
   }
 
+  /**
+   * Loads a room with its height layer, if it has one. `room.savedHeights` remembers the
+   * layer as on disk (grey levels, or null), so saving leaves an unchanged layer alone.
+   */
   async loadRoom(set, name) {
     const png = await this._pngBytes(set, name);
     if (!png) throw new Error(`${set}/${name}.png is missing.`);
     const sidecar = this.files.get(`${set}/${name}`)?.sidecar ?? null;
-    return roomFromFiles(name, set, await decodePng(png), sidecar);
+    const room = roomFromFiles(name, set, await decodePng(png), sidecar);
+    const height = await this.heightLayer(set, name);
+    room.savedHeights = null;
+    if (height) {
+      try {
+        const clean = setHeightsFromImage(room, await decodePng(height));
+        // A layer that didn't read cleanly counts as changed, so saving rewrites it.
+        room.savedHeights = clean ? heightGrey(room) : new Uint8Array(0);
+      } catch (error) {
+        room.notices.push(`The height layer can't be read (${error.message}): the room shows flat, and saving without adding a layer leaves the file alone.`);
+        room.savedHeights = undefined;
+      }
+    }
+    return room;
+  }
+
+  /** Whether saving would write or remove the room's height layer. */
+  heightsChanged(room) {
+    if (room.savedHeights === undefined) return room.heights !== null;
+    if (!room.heights) return room.savedHeights !== null;
+    if (!room.savedHeights) return true;
+    const grey = heightGrey(room);
+    return grey.length !== room.savedHeights.length || grey.some((v, i) => v !== room.savedHeights[i]);
   }
 
   /** "tile|connector" -> colour, as the set's rooms use them. */
@@ -310,7 +338,7 @@ export class Project {
     return this.chosen.get(chosen);
   }
 
-  /** The PNG and sidecar a room saves as. */
+  /** The PNG and sidecar a room saves as, and its height layer's PNG (null without one). */
   async encode(room) {
     const shared = this.shared(room.set);
     for (const [key, color] of this.chosen) {
@@ -318,17 +346,23 @@ export class Project {
       if (set === room.set && !shared.has(`${tile}|${connector}`)) shared.set(`${tile}|${connector}`, color);
     }
     const palette = sidecarPalette(room, shared, this.tileOrder);
-    return { png: await encodePng(room.width, room.height, roomRgba(room)), sidecar: serializeSidecar(room, palette) };
+    const height = room.heights ? await encodeGreyPng(room.width, room.height, heightGrey(room)) : null;
+    return { png: await encodePng(room.width, room.height, roomRgba(room)), sidecar: serializeSidecar(room, palette), height };
   }
 
   /** Where saving puts a room's files, for messages. */
   savePath(room) {
-    if (this.mode !== 'folder') return `${room.name}.png and .json (downloaded)`;
+    const extra = room.heights ? ', .height.png' : '';
+    if (this.mode !== 'folder') return `${room.name}.png${extra} and .json (downloaded)`;
     return this._setDir ? `${this.name}/${room.name}.png and .json` : `${room.id}.png and .json`;
   }
 
+  /** Saves the room. Returns a note about its height layer for the user, or ''. */
   async save(room) {
-    const { png, sidecar } = await this.encode(room);
+    const { png, sidecar, height } = await this.encode(room);
+    const heightsChanged = this.heightsChanged(room);
+    const previous = this.files.get(room.id);
+    let note = '';
     if (this.mode === 'folder') {
       let dir = this._setDirs.get(room.set);
       if (!dir && this._roomsDir) {
@@ -338,14 +372,28 @@ export class Project {
       if (!dir) throw new Error(`Only the "${this.name}" folder is open: open content/rooms to save into "${room.set}".`);
       await write(dir, room.name + '.png', png);
       await write(dir, room.name + '.json', sidecar);
+      if (heightsChanged && height) {
+        await write(dir, room.name + '.height.png', height);
+        note = 'and its height layer';
+      } else if (heightsChanged) {
+        await dir.removeEntry(room.name + '.height.png').catch((error) => {
+          if (error.name !== 'NotFoundError') throw error;
+        });
+        note = 'and removed its height layer';
+      }
     } else {
       download(room.name + '.png', png, 'image/png');
       download(room.name + '.json', sidecar, 'application/json');
+      if (height) download(room.name + '.height.png', height, 'image/png');
+      else if (heightsChanged) note = `delete ${room.name}.height.png yourself: the room has no height layer now`;
     }
-    this.files.set(room.id, { sidecar, png });
+    const keepOld = room.savedHeights === undefined && !room.heights;
+    this.files.set(room.id, { sidecar, png, height: keepOld ? previous?.height ?? null : height });
+    if (!keepOld) room.savedHeights = room.heights ? heightGrey(room) : null;
     const names = this.rooms.get(room.set) || [];
     if (!names.includes(room.name)) this.rooms.set(room.set, [...names, room.name].sort());
     this._cache.delete(room.id);
+    return note;
   }
 
   exists(set, name) {

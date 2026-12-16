@@ -10,6 +10,12 @@ export const MARKER_TYPES = {
 export const FACINGS = ['n', 'e', 's', 'w'];
 export const TAGS = ['checkpoint', 'no_rotate', 'no_mirror_ew', 'no_mirror_ns', 'treasure', 'lair'];
 export const DEFAULT_RADIUS = 6;
+/** The height layer's step in metres (RoomDef.HEIGHT_STEP). */
+export const HEIGHT_STEP = 0.25;
+/** Neighbouring floor pixels more levels apart than this are a ledge, not a slope (Q25). */
+export const MAX_SLOPE_LEVELS = 2;
+/** The level a new height layer starts at: arbitrary, since heights are relative (Q25). */
+export const DEFAULT_LEVEL = 40;
 const KNOWN_FIELDS = ['format_version', 'palette', 'weight', 'max_count', 'exit', 'tags', 'markers'];
 
 /** One tile set file from data/tiles/. Tiles keep the registry's order. */
@@ -59,6 +65,52 @@ export class Room {
     this.extra = {};
     /** Things noticed while loading that saving will change (shown to the user). */
     this.notices = [];
+    /**
+     * The height layer (docs/systems/room-format.md#height-layer-q25): one grey level a
+     * pixel, or null for a flat room with no layer. Pixels outside the room are kept at 0.
+     */
+    this.heights = null;
+    /** The layer as last read or saved (grey levels), null if there's no file, undefined if unreadable. */
+    this.savedHeights = null;
+  }
+
+  /** Adds a flat height layer at `level` if the room has none. */
+  ensureHeights(level = DEFAULT_LEVEL) {
+    if (this.heights) return false;
+    this.heights = new Uint8Array(this.width * this.height);
+    for (let i = 0; i < this.pixels.length; i++) if (this.pixels[i] >= 0) this.heights[i] = level;
+    return true;
+  }
+
+  heightAt(x, y) {
+    return this.heights && this.inBounds(x, y) ? this.heights[y * this.width + x] : 0;
+  }
+
+  /** The lowest and highest level inside the room, or null if it has no layer or no floor. */
+  heightRange() {
+    if (!this.heights) return null;
+    let min = 255, max = 0, any = false;
+    for (let i = 0; i < this.pixels.length; i++) {
+      if (this.pixels[i] < 0) continue;
+      any = true;
+      min = Math.min(min, this.heights[i]);
+      max = Math.max(max, this.heights[i]);
+    }
+    return any ? { min, max } : null;
+  }
+
+  /** The level for a pixel that just joined the room: its highest neighbour inside the room. */
+  _inheritHeight(x, y) {
+    let best = -1;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if ((dx || dy) && this.inBounds(nx, ny) && this.pixels[ny * this.width + nx] >= 0) best = Math.max(best, this.heights[ny * this.width + nx]);
+      }
+    }
+    if (best >= 0) return best;
+    const range = this.heightRange();
+    return range ? range.min : DEFAULT_LEVEL;
   }
 
   get id() {
@@ -74,7 +126,16 @@ export class Room {
   }
 
   put(x, y, entry) {
-    if (this.inBounds(x, y)) this.pixels[y * this.width + x] = entry;
+    if (!this.inBounds(x, y)) return;
+    const i = y * this.width + x;
+    if (this.heights) {
+      // Floor painted where there was none takes its neighbours' height, and the layer
+      // stays 0 outside the room, so painting tiles never makes a cliff down to level 0.
+      const was = this.pixels[i];
+      if (was < 0 && entry >= 0) this.heights[i] = this._inheritHeight(x, y);
+      else if (was >= 0 && entry < 0) this.heights[i] = 0;
+    }
+    this.pixels[i] = entry;
   }
 
   entry(x, y) {
@@ -111,6 +172,17 @@ export class Room {
         if (nx >= 0 && ny >= 0 && nx < width && ny < height) pixels[ny * width + nx] = this.pixels[y * this.width + x];
       }
     }
+    if (this.heights) {
+      // New pixels are transparent, so outside the room: level 0.
+      const heights = new Uint8Array(width * height);
+      for (let y = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < width && ny < height) heights[ny * width + nx] = this.heights[y * this.width + x];
+        }
+      }
+      this.heights = heights;
+    }
     this.pixels = pixels;
     this.width = width;
     this.height = height;
@@ -122,6 +194,7 @@ export class Room {
       width: this.width,
       height: this.height,
       pixels: this.pixels.slice(),
+      heights: this.heights ? this.heights.slice() : null,
       entries: this.entries.map((e) => ({ ...e })),
       markers: structuredClone(this.markers),
       weight: this.weight,
@@ -132,8 +205,9 @@ export class Room {
   }
 
   restore(state) {
-    Object.assign(this, structuredClone({ ...state, pixels: undefined }));
+    Object.assign(this, structuredClone({ ...state, pixels: undefined, heights: undefined }));
     this.pixels = state.pixels.slice();
+    this.heights = state.heights ? state.heights.slice() : null;
   }
 }
 
@@ -179,6 +253,41 @@ export function roomFromFiles(name, set, image, sidecarText) {
     if (!KNOWN_FIELDS.includes(key)) room.extra[key] = value;
   }
   return room;
+}
+
+/**
+ * Reads a decoded height layer into the room. A layer of the wrong size is cut or padded
+ * from the top-left corner, and a coloured one read by its red channel as the game does;
+ * both are noted, since saving rewrites the file.
+ * @param {{width: number, height: number, rgba: Uint8Array}} image
+ * @returns {boolean} whether it read cleanly
+ */
+export function setHeightsFromImage(room, image) {
+  const heights = new Uint8Array(room.width * room.height);
+  let coloured = 0;
+  for (let y = 0; y < Math.min(room.height, image.height); y++) {
+    for (let x = 0; x < Math.min(room.width, image.width); x++) {
+      const at = (y * image.width + x) * 4;
+      const i = y * room.width + x;
+      if (room.pixels[i] < 0) continue;
+      const r = image.rgba[at];
+      if (r !== image.rgba[at + 1] || r !== image.rgba[at + 2]) coloured++;
+      heights[i] = r;
+    }
+  }
+  if (image.width !== room.width || image.height !== room.height) {
+    room.notices.push(`The height layer is ${image.width} × ${image.height} but the room is ${room.width} × ${room.height}: saving fits it to the room from its top-left corner.`);
+  }
+  if (coloured) room.notices.push(`${coloured} height layer pixels aren't grey: their red channel counts, and saving makes them grey.`);
+  room.heights = heights;
+  return coloured === 0 && image.width === room.width && image.height === room.height;
+}
+
+/** The height layer as 8-bit grey, outside pixels 0, for encoding. */
+export function heightGrey(room) {
+  const grey = new Uint8Array(room.width * room.height);
+  for (let i = 0; i < grey.length; i++) if (room.pixels[i] >= 0) grey[i] = room.heights[i];
+  return grey;
 }
 
 /**

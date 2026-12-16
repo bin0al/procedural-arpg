@@ -23,6 +23,13 @@ The in-house tool for painting rooms (E18a): a client-side web app in plain Java
   - A paste floats until placed. Drag it, turn it (R), mirror it east–west (F) or flip it north–south (Shift+F), then Enter places it and Esc drops it.
   - Markers inside the area come along, and chests turn with it. Transparent pixels in a paste leave the room underneath as it is.
   - Copied areas carry tiles, not colours, so they paste into any room, including another set's. Delete clears the selection to transparent, and Ctrl+A selects the whole room.
+- **Heights** (T, or *Heights*): paints the room's [height layer](room-format.md#height-layer-q25) instead of its tiles. The room shows as a height map (dark low, yellow high, over its own range), with a thin line between pixels at different levels and a thick orange one at a ledge (more than 2 levels, 0.5 m, apart). Zoomed in far enough, each pixel shows its level, and the status bar shows the level under the cursor.
+  - *Level* is what the pencil, rectangle, fill and path paint (- and = change it; Pick or Alt+click takes it from the room). Each level is 0.25 m, and only differences within the room matter.
+  - Fill changes the 4-connected area at the same level. Raise (U) and Lower (D) move what a stroke covers up or down one level, once per stroke.
+  - Ramp (A): drag from one level to another for an even slope between the levels at the two ends, *Size* wide, or across the whole selection if there is one. A ramp steeper than 2 levels a pixel is still a ledge.
+  - Heights only change pixels inside the room. Floor painted where there was none takes the highest level next to it, so new floor never drops to a cliff. Copying, cutting and pasting carry levels, as absolute values.
+  - A room without a layer is flat: the first height edit, or *Add* in the room panel, adds one at level 40. *Remove* makes the room flat again, and saving then deletes its `.height.png`. Picking a tile goes back to painting tiles.
+  - Saving writes `<room>.height.png` (8-bit grey) only when the heights changed. A layer of the wrong size or with coloured pixels loads with a note, and saving fixes it. Resizing a room resizes its layer with it.
 - **Markers:** *+ Spawn group* or *+ Chest*, then click in the room. Markers (V) selects and drags them. The panel edits coordinates, radius and facing. Delete removes the selected one.
   - Spawn radii are drawn over the tiles, with pixels enemies can't stand on (not walkable, a connector or outside) shaded red.
   - Toggle the radii with H and the connectors with C.
@@ -46,17 +53,17 @@ Plain ES modules in `tools/room-editor/js/`, no build step or dependencies:
 | File | Holds |
 |---|---|
 | `png.js` | PNG decode and encode, done by hand so colours are exact: the browser's image pipeline may colour-manage or premultiply. Reads 8-bit and lower depths, every colour type, and non-interlaced files; writes 8-bit RGBA tagged sRGB, like Aseprite. |
-| `format.js` | The room model (pixels as palette indices), reading and writing the sidecar in the hand-written style (one palette entry or marker per line), and the shared palette. |
+| `format.js` | The room model (pixels as palette indices, and an optional height layer of grey levels), reading and writing the sidecar in the hand-written style (one palette entry or marker per line), and the shared palette. |
 | `connectors.js` | Connector blobs (8-connected), their side, tile runs, orientations (Q23), and partners. |
 | `project.js` | The project folder (File System Access API) or opened files, loading and saving rooms. |
 | `validator.js`, `validator.html` | The validator and preview bridge (below). |
-| `view.js`, `tools.js`, `history.js`, `main.js` | Canvas and overlays; brushes, paths, and copy and paste; snapshot undo; and the page. |
+| `view.js`, `tools.js`, `history.js`, `main.js` | Canvas, overlays and the height map; brushes, paths, height tools, and copy and paste; snapshot undo; and the page. |
 
 **Palette.** A set shares one palette. A tile no room in the set has used yet gets the registry's suggested `color`, or a generated one that no room in the set uses. Saving writes the room's own palette entries in their order, then any shared colours it lacks, so saving an unchanged room changes nothing.
 
 **Validator and preview.** The editor never judges or builds rooms itself; it shows what `RoomLoader` says and what the game builds.
 - `validator.html` runs the web build (`../index.js`) in a hidden iframe, started with the user argument `--room-service`. Release builds can't be told which scene to run, so the main scene switches to `RoomService` (`src/dev/room_service/`) when it sees that argument.
-- The editor posts each change, debounced, as `{set, name, png (base64), height (base64, or empty), sidecar, tile_sets}`. `height` is the room's [height layer](room-format.md#height-layer-q25) as found on disk: the editor doesn't paint heights yet, lists `*.height.png` files as part of their room rather than as rooms, and never rewrites them. RoomService parses it with the tile sets as they are on disk and answers with the errors.
+- The editor posts each change, debounced, as `{set, name, png (base64), height (base64, or empty), sidecar, tile_sets}`. `height` is the room's [height layer](room-format.md#height-layer-q25) as edited (lists of rooms treat `*.height.png` files as part of their room). RoomService parses it with the tile sets as they are on disk and answers with the errors.
 - While the preview is open, requests also carry `preview: true`, and RoomService builds each valid room in 3D (`RoomPreview`, next to it). The same iframe is the preview: one web build does both, since each instance costs a lot of memory. Closed, the iframe is 1 px and out of sight; open, the editor lays it (fixed position) over the right half of the stage. It's never moved in the page, which would restart the build. The page fills the iframe (`canvasResizePolicy` 2), and RoomService runs in low-processor mode, so it only redraws when something changes.
 - The validator therefore needs the web build next to the editor: on Pages it is, and locally see below. Without it the editor still works, and the problems panel says the validator isn't running.
 
@@ -73,6 +80,5 @@ Editing the editor needs only a reload. Changes to `RoomLoader`, RoomService or 
 ## Later
 
 - Walking the room with a character in the preview, and previewing it in each orientation layout may use (Q23).
-- Painting heights.
 - Changing a set's colour for a tile across every room in the set.
 - Painting several rooms side by side to check that connectors line up.

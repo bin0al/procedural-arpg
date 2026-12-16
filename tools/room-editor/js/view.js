@@ -1,18 +1,53 @@
 // The room canvas: the room's pixels at a zoom, with overlays for connectors, markers
 // and their radii, the cursor and brush, paths being drawn, the selection and a
 // floating paste, and pixels the validator complains about.
-import { roomRgba } from './format.js';
+import { roomRgba, colorToInt, MAX_SLOPE_LEVELS } from './format.js';
 import { brushOffsets, pathPolyline } from './tools.js';
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 64;
 const GRID_FROM_ZOOM = 8;
+const LEVELS_FROM_ZOOM = 18;
+
+/**
+ * Colours for the height view, low to high (a viridis-like ramp: ordered by lightness,
+ * so it reads in greyscale too).
+ */
+const RAMP = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]];
+
+/** The ramp's colour at t in [0, 1], as [r, g, b]. */
+export function rampColor(t) {
+  const at = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(at)), f = at - i;
+  return RAMP[i].map((c, k) => Math.round(c + (RAMP[i + 1][k] - c) * f));
+}
+
+/** The room's heights as RGBA: the ramp over its own range, with a little of each tile's colour. */
+function heightRgba(room) {
+  const rgba = new Uint8Array(room.width * room.height * 4);
+  const range = room.heightRange() || { min: 0, max: 0 };
+  const span = Math.max(1, range.max - range.min);
+  const colors = room.entries.map((e) => colorToInt(e.color));
+  for (let i = 0; i < room.pixels.length; i++) {
+    const index = room.pixels[i];
+    if (index < 0) continue;
+    const [r, g, b] = rampColor(room.heights ? (room.heights[i] - range.min) / span : 0.5);
+    const tile = colors[index];
+    rgba[i * 4] = Math.round(r * 0.8 + (tile >> 16) * 0.2);
+    rgba[i * 4 + 1] = Math.round(g * 0.8 + ((tile >> 8) & 0xff) * 0.2);
+    rgba[i * 4 + 2] = Math.round(b * 0.8 + (tile & 0xff) * 0.2);
+    rgba[i * 4 + 3] = 255;
+  }
+  return rgba;
+}
 
 export class View {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.room = null;
+    /** Show the height layer instead of the tiles. */
+    this.heightMode = false;
     this.zoom = 4;
     /** Screen position (CSS px) of the room's top-left corner. */
     this.origin = { x: 20, y: 20 };
@@ -28,6 +63,8 @@ export class View {
       connectors: [], focusConnector: -1, showConnectors: true,
       selectedMarker: -1, showRadii: true,
       errorPixels: [], walkable: () => true,
+      /** {from: {x, y, level}, to, pixels: [{i, level}]} while dragging a ramp. */
+      ramp: null,
     };
     new ResizeObserver(() => this.render()).observe(canvas);
   }
@@ -44,7 +81,8 @@ export class View {
     if (!room) return;
     this._image.width = room.width;
     this._image.height = room.height;
-    const image = new ImageData(new Uint8ClampedArray(roomRgba(room).buffer), room.width, room.height);
+    const rgba = this.heightMode ? heightRgba(room) : roomRgba(room);
+    const image = new ImageData(new Uint8ClampedArray(rgba.buffer), room.width, room.height);
     this._image.getContext('2d').putImageData(image, 0, 0);
     this.render();
   }
@@ -128,6 +166,8 @@ export class View {
     ctx.strokeRect(ox - 0.5, oy - 0.5, w + 1, h + 1);
 
     const o = this.overlay;
+    if (this.heightMode && room.heights) this._drawHeights(ctx, z, ox, oy, x0, y0, x1, y1);
+    if (o.ramp) this._drawRamp(ctx, o.ramp, z, ox, oy);
     if (o.showConnectors) this._drawConnectors(ctx, o, z, ox, oy);
     this._drawMarkers(ctx, o, z, ox, oy, x0, y0, x1, y1);
 
@@ -149,7 +189,7 @@ export class View {
     if (o.floating) this._drawFloating(ctx, o.floating, z, ox, oy);
 
     if (o.hover && room.inBounds(o.hover.x, o.hover.y)) {
-      const painting = ['pencil', 'eraser'].includes(o.tool);
+      const painting = ['pencil', 'eraser', 'raise', 'lower'].includes(o.tool);
       if (painting && o.brush > 1) {
         // The brush's footprint, so a circle shows as a circle.
         ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
@@ -163,6 +203,83 @@ export class View {
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
       ctx.strokeRect(ox + (o.hover.x + start) * z - 0.5, oy + (o.hover.y + start) * z - 0.5, size * z + 1, size * z + 1);
     }
+  }
+
+  /**
+   * Edges between floor pixels at different levels: thin for a slope (up to
+   * MAX_SLOPE_LEVELS apart), thick and orange for a ledge, which the game makes a sheer
+   * drop. Zoomed in, each pixel shows its level.
+   */
+  _drawHeights(ctx, z, ox, oy, x0, y0, x1, y1) {
+    const room = this.room, w = room.width;
+    const slopes = new Path2D(), ledges = new Path2D();
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const i = y * w + x;
+        if (room.pixels[i] < 0) continue;
+        const h = room.heights[i];
+        for (const [dx, dy] of [[1, 0], [0, 1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx >= w || ny >= room.height) continue;
+          const j = ny * w + nx;
+          if (room.pixels[j] < 0 || room.heights[j] === h) continue;
+          const path = Math.abs(room.heights[j] - h) > MAX_SLOPE_LEVELS ? ledges : slopes;
+          const sx = ox + nx * z, sy = oy + ny * z;
+          path.moveTo(sx, sy);
+          path.lineTo(dx ? sx : sx + z, dx ? sy + z : sy);
+        }
+      }
+    }
+    if (z >= 4) {
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.stroke(slopes);
+    }
+    ctx.strokeStyle = '#1a0f00';
+    ctx.lineWidth = Math.max(2, Math.min(5, z / 3)) + 2;
+    ctx.stroke(ledges);
+    ctx.strokeStyle = '#ff9a2e';
+    ctx.lineWidth -= 2;
+    ctx.stroke(ledges);
+    if (z >= LEVELS_FROM_ZOOM) {
+      ctx.font = `${Math.min(14, Math.floor(z * 0.42))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const range = room.heightRange() || { min: 0, max: 0 };
+      const mid = (range.min + range.max) / 2;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = y * w + x;
+          if (room.pixels[i] < 0) continue;
+          ctx.fillStyle = range.max > range.min && room.heights[i] > mid ? 'rgba(0, 0, 0, 0.8)' : 'rgba(255, 255, 255, 0.85)';
+          ctx.fillText(String(room.heights[i]), ox + (x + 0.5) * z, oy + (y + 0.5) * z + 0.5);
+        }
+      }
+    }
+  }
+
+  _drawRamp(ctx, ramp, z, ox, oy) {
+    const width = this.room.width;
+    const span = Math.max(1, Math.abs(ramp.to.level - ramp.from.level));
+    const low = Math.min(ramp.from.level, ramp.to.level);
+    for (const { i, level } of ramp.pixels) {
+      const [r, g, b] = rampColor((level - low) / span);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.85)`;
+      ctx.fillRect(ox + (i % width) * z, oy + Math.floor(i / width) * z, z, z);
+    }
+    const ax = ox + (ramp.from.x + 0.5) * z, ay = oy + (ramp.from.y + 0.5) * z;
+    const bx = ox + (ramp.to.x + 0.5) * z, by = oy + (ramp.to.y + 0.5) * z;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    this._label(ctx, String(ramp.from.level), ax, ay - 12, '#202228', '#ffffff');
+    this._label(ctx, String(ramp.to.level), bx, by - 12, '#202228', '#ffffff');
   }
 
   _drawPath(ctx, path, z, ox, oy) {

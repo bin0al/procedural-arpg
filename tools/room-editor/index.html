@@ -35,7 +35,10 @@
     <div id="toolbar">
       <div class="group" role="group" aria-label="Tools">
         <button type="button" data-tool="pencil" title="Pencil (B)">Pencil</button>
-        <button type="button" data-tool="eraser" title="Eraser: makes pixels transparent (E)">Eraser</button>
+        <button type="button" data-tool="eraser" class="tiles-only" title="Eraser: makes pixels transparent (E)">Eraser</button>
+        <button type="button" data-tool="raise" class="heights-only" title="Raise: each stroke lifts the floor one level (U)">Raise</button>
+        <button type="button" data-tool="lower" class="heights-only" title="Lower: each stroke drops the floor one level (D)">Lower</button>
+        <button type="button" data-tool="ramp" class="heights-only" title="Ramp (A): drag from one level to another for a slope, Size wide, or across the whole selection">Ramp</button>
         <button type="button" data-tool="rect" title="Filled rectangle (R)">Rect</button>
         <button type="button" data-tool="fill" title="Flood fill (G)">Fill</button>
         <button type="button" data-tool="path" title="Curved path (P): click to add points, drag to pull out handles, Enter draws it">Path</button>
@@ -45,6 +48,8 @@
       </div>
       <label title="Brush size, and the path's width ([ and ])">Size <input id="brush" type="number" min="1" max="32" value="1"></label>
       <select id="brush-shape" title="Brush shape (O)"><option value="square">Square</option><option value="circle">Circle</option></select>
+      <button id="heights-toggle" type="button" aria-pressed="false" title="Paint the floor's height layer instead of tiles (T)">Heights</button>
+      <label class="heights-only" title="The level the pencil, rectangle, fill and path paint (- and =; Pick or Alt+click takes it from the room)">Level <input id="level" type="number" min="0" max="255" value="40"> <span id="level-metres" class="muted"></span></label>
       <div class="group">
         <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
         <button id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
