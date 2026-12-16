@@ -70,8 +70,10 @@ static func all() -> Array[StringName]:
 	]
 
 
-## Adds every action that isn't already in the InputMap. Safe to call repeatedly.
+## Adds every action that isn't already in the InputMap, and the menus' gamepad
+## buttons (install_ui). Safe to call repeatedly.
 static func install() -> void:
+	install_ui()
 	_add(MOVE_LEFT, STICK_DEADZONE, [_axis(JOY_AXIS_LEFT_X, -1.0), _key(KEY_A)])
 	_add(MOVE_RIGHT, STICK_DEADZONE, [_axis(JOY_AXIS_LEFT_X, 1.0), _key(KEY_D)])
 	_add(MOVE_UP, STICK_DEADZONE, [_axis(JOY_AXIS_LEFT_Y, -1.0), _key(KEY_W)])
@@ -100,6 +102,25 @@ static func install() -> void:
 	_add(SKILL_4_KEY, BUTTON_DEADZONE, [_key(KEY_4)])
 	_add(SKILL_5_KEY, BUTTON_DEADZONE, [_key(KEY_5)])
 	_add(SKILL_6_KEY, BUTTON_DEADZONE, [_key(KEY_6)])
+
+
+## Gives Godot's built-in menu actions their gamepad buttons: its defaults let a pad move
+## focus (D-pad, left stick) but not choose or go back, since ui_accept and ui_cancel
+## are keyboard only. By position, as the game binds: the bottom face button (A on an
+## Xbox pad, the same as Interact) chooses and the right one (B) goes back. The menus
+## need this before any game starts. Safe to call repeatedly.
+static func install_ui() -> void:
+	_bind(&"ui_accept", _button(JOY_BUTTON_A))
+	_bind(&"ui_cancel", _button(JOY_BUTTON_B))
+
+
+static func _bind(action: StringName, event: InputEvent) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for existing: InputEvent in InputMap.action_get_events(action):
+		if existing.is_match(event):
+			return
+	InputMap.action_add_event(action, event)
 
 
 static func _add(action: StringName, deadzone: float, events: Array[InputEvent]) -> void:

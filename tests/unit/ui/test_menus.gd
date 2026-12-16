@@ -146,6 +146,35 @@ func test_a_new_campaign_from_the_main_menu() -> void:
 	assert_not_null(menu.store.find_character("Bram"), "and so is the character")
 
 
+func _pad(button: JoyButton, device: int) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventJoypadButton = InputEventJoypadButton.new()
+		event.device = device
+		event.button_index = button
+		event.pressed = pressed
+		get_viewport().push_input(event)
+
+
+func test_a_controller_chooses_and_goes_back_in_the_main_menu() -> void:
+	# Through real input, not the buttons' signals: Godot's ui_accept and ui_cancel have
+	# no gamepad buttons by default.
+	var menu: MainMenu = MainMenu.new()
+	menu.store = _store()
+	add_child_autofree(menu)
+	await wait_process_frames(2)
+	assert_eq(menu.stack.depth(), 1)
+	_pad(JOY_BUTTON_A, 1)
+	await wait_process_frames(2)
+	assert_eq(menu.stack.depth(), 2, "A chooses Single-player")
+	assert_eq(menu.stack.top().title.text, "Single-player")
+	assert_eq(menu.device, 1, "the controller that chose plays first")
+	_pad(JOY_BUTTON_B, 1)
+	await wait_process_frames(2)
+	assert_eq(menu.stack.depth(), 1, "B goes back")
+	GameActions.install_ui()
+	assert_eq(InputMap.action_get_events(&"ui_accept").filter(func(e: InputEvent) -> bool: return e is InputEventJoypadButton).size(), 1, "installing again adds nothing")
+
+
 func test_saved_campaigns_and_names_taken() -> void:
 	var store: SaveStore = _store()
 	var owner: CharacterSave = CharacterSave.create("Cass", "scholar")

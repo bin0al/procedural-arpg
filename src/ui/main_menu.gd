@@ -27,6 +27,7 @@ var device: int = LocalPlayers.KEYBOARD_MOUSE
 
 
 func _ready() -> void:
+	GameActions.install_ui()  # A chooses and B goes back on a controller.
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = MenuTheme.get_theme()
 	if store == null:
