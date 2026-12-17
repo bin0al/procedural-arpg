@@ -6,8 +6,9 @@ extends RefCounted
 ## 1. Critical paths. The first exit's room goes in its zone, flush with its side and
 ##    opening inward. For each further exit, rooms grow from the open connector nearest
 ##    that exit's zone, steered toward it, until the exit's room fits inside the zone.
+##    Each step tries its closest few candidates in an order weighted by room weight.
 ##    The search backtracks: a dead end removes the rooms it grew and tries the next
-##    candidate, within a budget.
+##    candidate, within a budget. If it fails, the attempt retries without weights.
 ## 2. Side branches grow from open connectors until the region's room target.
 ## 3. Loop closing: LoopCloser adds corridors between suitable open connectors.
 ## Every attempt has its own seed, derived from the layout seed, so a repaired layout
@@ -18,8 +19,8 @@ extends RefCounted
 ## not overlap anywhere else, and stay inside the region. Heights are relative (each
 ## connector is level): a joined room is raised or lowered so the seam meets level.
 ##
-## Modifiers (Q29, GenModifiers) scale room weights where rooms are picked by weight:
-## side branches. Critical paths choose by distance and ignore them for now.
+## Modifiers (Q29, GenModifiers) scale room weights, which pick side branches and order
+## critical path candidates; they never make a layout fail.
 
 const ATTEMPTS: int = 8
 ## Rooms tried while growing one critical path, before the attempt gives up.
@@ -35,6 +36,9 @@ const BRANCH_LENGTH: int = 3
 ## side by side is rarer. On critical paths, which choose by distance, a repeat scores
 ## as if it led one jitter range further from the target.
 const REPEAT_WEIGHT: float = 0.2
+## On critical paths a room whose weight comes to 0 is tried last, as if it had this
+## weight, rather than ruled out: modifiers must never make a path fail.
+const PATH_WEIGHT_FLOOR: float = 0.001
 
 
 class Candidate:
@@ -64,6 +68,13 @@ var _capped: bool = false
 var _exhausted: bool = false
 ## Metres: JITTER times the average room size.
 var _jitter: float = 0.0
+## Metres: the set's average room size.
+var _room_size: float = 0.0
+## Destination -> connector key -> the fewest rooms needed to get from a connector of
+## that key to one the exit's room can join. Keys missing can't get there at all.
+var _hops: Dictionary[String, Dictionary] = {}
+## Whether critical paths try candidates in weighted order (see _weighted_order).
+var _weighted_paths: bool = true
 
 
 ## `rooms` may hold every loaded room: only those of the region's set are used.
@@ -99,7 +110,10 @@ func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int, modifiers: 
 	var sizes: float = 0.0
 	for oriented: OrientedRoom in _pool:
 		sizes += (oriented.size.x + oriented.size.y) * 0.5
-	_jitter = JITTER * sizes / maxf(1.0, _pool.size())
+	_room_size = sizes / maxf(1.0, _pool.size())
+	_jitter = JITTER * _room_size
+	for destination: String in _exit_rooms:
+		_hops[destination] = _hops_to(_exit_rooms[destination])
 
 	var failed: Layout = Layout.new()
 	failed.region = region
@@ -114,15 +128,16 @@ func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int, modifiers: 
 	var layout_seed: int = Seeds.derive_named(seed_value, "mapgen.layout")
 	var reason: String = ""
 	for attempt: int in ATTEMPTS:
-		_layout = Layout.new()
-		_layout.region = region
-		_layout.seed_value = seed_value
-		_layout.modifiers = _modifiers
-		_counts.clear()
-		_used.clear()
 		var attempt_seed: int = Seeds.derive(layout_seed, attempt)
-		_rng = Seeds.make_rng(Seeds.derive_named(attempt_seed, "paths"))
-		reason = _grow_paths()
+		# Weights steer the paths, but never make them fail: if the weighted search
+		# can't connect the exits, the attempt retries with weights ignored.
+		for weighted: bool in [true, false]:
+			_weighted_paths = weighted
+			_reset_layout(seed_value)
+			_rng = Seeds.make_rng(Seeds.derive_named(attempt_seed, "paths" if weighted else "paths.unweighted"))
+			reason = _grow_paths()
+			if reason == "":
+				break
 		if reason == "":
 			_rng = Seeds.make_rng(Seeds.derive_named(attempt_seed, "branches"))
 			_grow_branches()
@@ -133,6 +148,16 @@ func _run(region: RegionDef, rooms: Array[RoomDef], seed_value: int, modifiers: 
 	failed.attempts = ATTEMPTS
 	failed.errors.append("%s, in all %d attempts" % [reason, ATTEMPTS])
 	return failed
+
+
+## A fresh, empty layout for an attempt.
+func _reset_layout(seed_value: int) -> void:
+	_layout = Layout.new()
+	_layout.region = _region
+	_layout.seed_value = seed_value
+	_layout.modifiers = _modifiers
+	_counts.clear()
+	_used.clear()
 
 
 # ---------------------------------------------------------------- critical paths
@@ -220,13 +245,16 @@ func _extend(tip: Vector2i, zone: Rect2i, destination: String, depth: int) -> bo
 		return false
 	var candidates: Array[Candidate] = []
 	for candidate: Candidate in _matches(tip, ""):
-		var distance: float = _distance_onward(candidate, zone)
+		var distance: float = _distance_onward(candidate, zone, destination)
 		if distance >= INF or not _fits(candidate, tip.x):
 			continue
 		candidate.score = distance + _rng.randf() * _jitter + (_jitter if candidate.oriented.room == _layout.placements[tip.x].oriented.room else 0.0)
 		candidates.append(candidate)
 	candidates.sort_custom(func(a: Candidate, b: Candidate) -> bool: return a.score < b.score or (a.score == b.score and a.order < b.order))
-	for candidate: Candidate in candidates.slice(0, PATH_CHOICES):
+	var ordered: Array[Candidate] = candidates.slice(0, PATH_CHOICES)
+	if not _must_change_key(tip, zone, destination):
+		ordered = _weighted_order(ordered, _layout.placements[tip.x].oriented.room)
+	for candidate: Candidate in ordered:
 		_budget -= 1
 		var placed: int = _place(candidate, "path", tip)
 		for next: Vector2i in _by_distance(_open_of(placed), zone):
@@ -240,13 +268,49 @@ func _extend(tip: Vector2i, zone: Rect2i, destination: String, depth: int) -> bo
 
 
 ## The distance from the zone to the nearest connector the candidate would leave open,
-## or INF for a dead end.
-func _distance_onward(candidate: Candidate, zone: Rect2i) -> float:
+## or INF for a dead end. A connector that needs more rooms to reach a key the exit's
+## room can join counts as at least that many average room sizes away, so a path near
+## the exit doesn't keep growing rooms that can't end it. One that can't reach such a
+## key at all doesn't count.
+func _distance_onward(candidate: Candidate, zone: Rect2i, destination: String) -> float:
+	var hops: Dictionary = _hops[destination]
 	var best: float = INF
 	for c: int in candidate.oriented.connectors.size():
-		if c != candidate.connector:
-			best = minf(best, _distance(_centre(candidate.oriented.connectors[c]) + Vector2(candidate.offset), zone))
+		var connector: OrientedRoom.Connector = candidate.oriented.connectors[c]
+		if c != candidate.connector and hops.has(connector.key):
+			var distance: float = _distance(_centre(connector) + Vector2(candidate.offset), zone)
+			best = minf(best, maxf(distance, int(hops[connector.key]) * _room_size))
 	return best
+
+
+## Whether open connector `tip` is so near the exit zone that the rooms it still needs
+## to reach a key the exit's room joins should come next: then a path step tries its
+## candidates by distance alone, which puts such a room first, whatever its weight.
+func _must_change_key(tip: Vector2i, zone: Rect2i, destination: String) -> bool:
+	var placed: Layout.Placement = _layout.placements[tip.x]
+	var connector: OrientedRoom.Connector = placed.oriented.connectors[tip.y]
+	var hops: int = int(_hops[destination].get(connector.key, 0))
+	return hops > 0 and _distance(_centre(connector) + Vector2(placed.offset), zone) <= hops * _room_size
+
+
+## Connector key -> the fewest pool rooms from a connector of that key to one of the
+## keys `exit_rooms` have (0 for those). A room passes from any of its keys to any
+## other; facings are ignored, since most rooms turn.
+func _hops_to(exit_rooms: Array) -> Dictionary:
+	var hops: Dictionary = {}
+	for value: Variant in exit_rooms:
+		for connector: OrientedRoom.Connector in (value as OrientedRoom).connectors:
+			hops[connector.key] = 0
+	var changed: bool = true
+	while changed:
+		changed = false
+		for oriented: OrientedRoom in _pool:
+			for a: OrientedRoom.Connector in oriented.connectors:
+				for b: OrientedRoom.Connector in oriented.connectors:
+					if hops.has(b.key) and (not hops.has(a.key) or int(hops[a.key]) > int(hops[b.key]) + 1):
+						hops[a.key] = int(hops[b.key]) + 1
+						changed = true
+	return hops
 
 
 # ---------------------------------------------------------------- branches
@@ -306,6 +370,24 @@ func _pick_weighted(candidates: Array[Candidate], parent: RoomDef) -> Candidate:
 			chosen = by_room[id]
 			break
 	return chosen[_rng.randi_range(0, chosen.size() - 1)]
+
+
+## The best candidates of a critical path step, in the order to try them: a weighted
+## shuffle (Efraimidis-Spirakis), so a heavy room usually goes first and a light one
+## usually waits until the others dead-end. Weight only reorders: every candidate is
+## still tried, though a light room tried last can leave a path too long; then the
+## attempt retries unweighted, so no weight or modifier makes a layout fail. A weight of
+## 0 counts as PATH_WEIGHT_FLOOR here: it puts a room last instead of ruling it out.
+func _weighted_order(candidates: Array[Candidate], parent: RoomDef) -> Array[Candidate]:
+	if not _weighted_paths:
+		return candidates
+	var keys: Dictionary[Candidate, float] = {}
+	for candidate: Candidate in candidates:
+		var weight: float = maxf(PATH_WEIGHT_FLOOR, _weight(candidate.oriented.room, parent))
+		keys[candidate] = pow(_rng.randf(), 1.0 / weight)
+	var ordered: Array[Candidate] = candidates.duplicate()
+	ordered.sort_custom(func(a: Candidate, b: Candidate) -> bool: return keys[a] > keys[b] or (keys[a] == keys[b] and a.order < b.order))
+	return ordered
 
 
 func _weight(room: RoomDef, parent: RoomDef) -> float:

@@ -5,7 +5,7 @@ extends GutTest
 
 ## Hash of describe() for seeds 0 to 2 with lairs weighted 4x. A changed hash must be
 ## intentional.
-const GOLDEN: String = "155824f5e0d000d886c9ce1bd949ce5c676a683fc91fcbca279c969161fe07fb"
+const GOLDEN: String = "fa94b9c4a7aa5b12cf47dc636fb449ae525e72552e38cb4ce2fdb4afe03199b2"
 const SEEDS: int = 24
 
 var rooms: Array[RoomDef] = []
@@ -43,14 +43,14 @@ func _lair(factor: float) -> GenModifiers:
 	return result.modifiers
 
 
-## Lair rooms placed as side branches, over SEEDS layouts.
-func _branch_lairs(modifiers: GenModifiers) -> int:
+## Lair rooms placed over SEEDS layouts: as side branches only, or anywhere.
+func _lairs(modifiers: GenModifiers, branches_only: bool = false) -> int:
 	var count: int = 0
 	for s: int in SEEDS:
 		var layout: Layout = LayoutGenerator.generate(region, rooms, s, modifiers)
 		assert_true(layout.ok, "seed %d: %s" % [s, layout.errors])
 		for placed: Layout.Placement in layout.placements:
-			if placed.role == "branch" and placed.oriented.room.tags.has("lair"):
+			if (placed.role == "branch" or not branches_only) and placed.oriented.room.tags.has("lair"):
 				count += 1
 	return count
 
@@ -121,14 +121,16 @@ func test_no_modifiers_change_nothing() -> void:
 
 
 func test_a_tag_weight_makes_tagged_rooms_likelier() -> void:
-	var plain: int = _branch_lairs(null)
-	var steered: int = _branch_lairs(_lair(8))
-	assert_gt(steered, plain * 2, "lairs: %d plain, %d weighted 8x" % [plain, steered])
+	# Branches and critical paths both follow weights.
+	var plain: int = _lairs(null)
+	var steered: int = _lairs(_lair(8))
+	assert_gt(steered, plain * 3 / 2, "lairs: %d plain, %d weighted 8x" % [plain, steered])
 
 
-func test_a_zero_factor_rules_tagged_rooms_out() -> void:
-	assert_gt(_branch_lairs(null), 0, "lairs appear unweighted")
-	assert_eq(_branch_lairs(_lair(0)), 0)
+func test_a_zero_factor_rules_tagged_rooms_out_of_branches() -> void:
+	# Critical paths only try them last, so no modifier can make a path fail.
+	assert_gt(_lairs(null, true), 0, "lairs appear unweighted")
+	assert_eq(_lairs(_lair(0), true), 0)
 
 
 func test_layouts_record_their_modifiers() -> void:

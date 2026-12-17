@@ -44,5 +44,5 @@ Players gain growing influence over how the world generates, from early ways to 
 
 ## Open questions
 
-- Q29's open details: stacking of one modifier carried by several players; whether tag weights also steer critical paths.
+- Q29's open detail: stacking of one modifier carried by several players.
 - Q12: regeneration rhythm (steering mechanics depend on it).

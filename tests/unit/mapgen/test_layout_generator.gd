@@ -4,7 +4,7 @@ extends GutTest
 ## golden hash; one test runs the shipped forest set.
 
 ## Hash of describe() for seeds 0 to 2. A changed hash must be intentional.
-const GOLDEN: String = "363d77a46d6f3ff88efbce8618c7ab0cbc36deee8ce55e217b2da3519d4fa036"
+const GOLDEN: String = "cffb92c3516ead5c642eb09f5223afab21dbd1f30b7d3297f106c82ba2eb22d1"
 const SEEDS: int = 12
 
 var rooms: Array[RoomDef] = []
@@ -213,6 +213,56 @@ func test_failures_say_why() -> void:
 	layout = LayoutGenerator.generate(far, rooms, 0)
 	assert_false(layout.ok)
 	assert_eq(layout.errors, PackedStringArray(["couldn't grow a path from \"a\" to \"b\": it reached the region's room target (\"rooms\": 2) before the exit zone; raise it, add longer rooms, or make the region smaller, in all %d attempts" % LayoutGenerator.ATTEMPTS]))
+
+
+## Grass rooms from exit a, path rooms to exit b, and one bridge room between them with
+## weight `bridge_weight`: the forest's Meadow_Woods_Transition, in text.
+func _bridged_rooms(bridge_weight: float) -> Array[RoomDef]:
+	var registry: TileRegistry = TextRooms.tiles()
+	var south_path: Array[String] = TextRooms.STRAIGHT.duplicate()
+	south_path[10] = south_path[10].replace("GGG", "PPP")
+	var both_path: Array[String] = south_path.duplicate()
+	both_path[0] = both_path[0].replace("GGG", "PPP")
+	var end_path: Array[String] = TextRooms.END.duplicate()
+	end_path[0] = end_path[0].replace("GGG", "PPP")
+	return [
+		TextRooms.room("corner", TextRooms.CORNER, {}, registry),
+		TextRooms.room("straight", TextRooms.STRAIGHT, {}, registry),
+		TextRooms.room("bridge", south_path, {"weight": bridge_weight, "max_count": 1, "tags": ["lair"]}, registry),
+		TextRooms.room("path_straight", both_path, {}, registry),
+		TextRooms.room("exit_a", TextRooms.END, {"exit": "a", "max_count": 1}, registry),
+		TextRooms.room("exit_b", end_path, {"exit": "b", "max_count": 1}, registry),
+	]
+
+
+## Where the bridge sits along each seed's critical path, 0 at exit a to 1 at exit b.
+func _bridge_positions(bridge_weight: float, modifiers: GenModifiers = null) -> Array[float]:
+	var tall: RegionDef = _region({"size": [60, 200], "rooms": 20})
+	var positions: Array[float] = []
+	for s: int in SEEDS:
+		var layout: Layout = LayoutGenerator.generate(tall, _bridged_rooms(bridge_weight), s, modifiers)
+		assert_true(layout.ok, "seed %d: %s" % [s, layout.errors])
+		if not layout.ok:
+			continue
+		var path: Array[String] = []
+		for placed: Layout.Placement in layout.placements:
+			if placed.role == "path":
+				path.append(placed.oriented.room.name)
+		assert_true(path.has("bridge"), "seed %d: the bridge is on the path" % s)
+		positions.append(path.find("bridge") / maxf(1.0, path.size() - 1))
+	return positions
+
+
+func test_weights_steer_critical_paths() -> void:
+	var light: Array[float] = _bridge_positions(0.2)
+	var heavy: Array[float] = _bridge_positions(5.0)
+	var mean: Callable = func(values: Array[float]) -> float: return values.reduce(func(sum: float, v: float) -> float: return sum + v, 0.0) / maxf(1.0, values.size())
+	assert_gt(mean.call(light), mean.call(heavy) + 0.2, "a light bridge comes later: %s vs %s" % [light, heavy])
+
+
+func test_a_zero_weight_never_breaks_a_critical_path() -> void:
+	var zeroed: GenModifiers = GenModifiers.parse([{"type": "room_tag_weight", "tag": "lair", "factor": 0}]).modifiers
+	assert_eq(_bridge_positions(1.0, zeroed).size(), SEEDS, "the only bridge is still used")
 
 
 func test_the_forest_test_region_generates() -> void:

@@ -5,7 +5,7 @@ extends GutTest
 const LAYOUT_SEED: int = 3
 const SPAWN_SEED: int = 5
 ## SpawnPlan.to_bytes() for these seeds; re-record only for an intended change.
-const GOLDEN: String = "f96bea878cfb76af2d670abab147fc0ad0c17b0180d763eeafcec78a31a51a52"
+const GOLDEN: String = "f7c130b9e09676cb47a9443871ada5e0bfce6ede8a56e251547987078c22a361"
 
 var region: RegionDef
 var map: RegionMap
