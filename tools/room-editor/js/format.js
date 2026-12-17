@@ -4,7 +4,7 @@
 
 export const FORMAT_VERSION = 1;
 export const MARKER_TYPES = {
-  spawn_group: { label: 'Spawn group', fields: ['type', 'at', 'radius'] },
+  spawn_group: { label: 'Spawn group', fields: ['type', 'at', 'radius', 'count', 'enemy'] },
   chest: { label: 'Chest', fields: ['type', 'at', 'facing'] },
 };
 export const FACINGS = ['n', 'e', 's', 'w'];
@@ -400,7 +400,7 @@ export function serializeSidecar(room, palette) {
     lines.push('  "markers": [');
     room.markers.forEach((marker, i) => {
       const ordered = {};
-      for (const key of ['type', 'at', 'radius', 'facing']) if (key in marker) ordered[key] = marker[key];
+      for (const key of ['type', 'at', 'radius', 'count', 'enemy', 'facing']) if (key in marker) ordered[key] = marker[key];
       Object.assign(ordered, marker);
       lines.push(`    ${inline(ordered)}${i < room.markers.length - 1 ? ',' : ''}`);
     });

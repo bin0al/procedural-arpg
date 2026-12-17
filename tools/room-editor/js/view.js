@@ -404,7 +404,9 @@ export class View {
         }
         ctx.fillStyle = '#ff6b6b';
         ctx.fillRect(cx - Math.max(2, z / 2), cy - Math.max(2, z / 2), Math.max(4, z), Math.max(4, z));
-        this._label(ctx, String(index + 1), cx, cy - Math.max(9, z), '#ffffff', '#b33030');
+        // Count and enemy, when the marker sets them, after its number: "3 ×4 thoughtful_soul".
+        const details = [marker.count ? `×${marker.count}` : '', marker.enemy || ''].filter(Boolean).join(' ');
+        this._label(ctx, details ? `${index + 1} ${details}` : String(index + 1), cx, cy - Math.max(9, z), '#ffffff', '#b33030');
       } else if (marker.type === 'chest') {
         const s = Math.max(6, z);
         ctx.fillStyle = '#f2c14e';

@@ -130,7 +130,7 @@ The room editor paints it in its heights mode ([room-editor.md](room-editor.md#u
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `spawn_group` | `at` (required), `radius` (required, integer ≥ 1) | A group of enemies waiting at `at`, within `radius`, until players approach (combat.md). In v1, which enemies and how many come from the region. |
+| `spawn_group` | `at` (required), `radius` (required, integer ≥ 1), `count` (integer 1–20), `enemy` (an enemy ID from `data/enemies/`) | A group of enemies waiting at `at`, within `radius`, until players approach (combat.md). `count` fixes how many; without it the region's `group_size` decides. `enemy` makes every member that enemy; without it each is rolled from the region's mob pool. A region without a mob pool (a town) has no enemies either way. |
 | `chest` | `at` (required), `facing` (`"n"`, `"e"`, `"s"` or `"w"`; default `"s"`) | A chest. Contents come from loot rules, not the room. |
 
 The pixel at `at` must be walkable and must not be a connector.
@@ -149,6 +149,7 @@ The pixel at `at` must be walkable and must not be a connector.
 - A tile is missing a required field, or has an invalid value.
 - The room has no connectors, or a connector doesn't touch the outside.
 - A marker sits outside the image, on a pixel that isn't walkable, or on a connector.
+- A spawn group `count` outside 1–20, or an `enemy` with no file in `data/enemies/`.
 - An unknown field, marker type or tag. This catches typos.
 - `format_version` isn't 1.
 
@@ -159,4 +160,4 @@ Not in v1, added when the work that needs them arrives:
 - Per-connector properties (spine type, seal style), keyed by a pixel of the blob. Heights come from the height layer.
 - Hand-placed props and NPCs, trigger areas, encounters that group them, and scatter areas with rules (E6, E7, D3).
 - Tile `tags` (`wet`, `flammable`, …) and `walkable: "small"`.
-- Spawn group roles and counts, once a region's mob pool is designed.
+- Spawn group roles (a tag the region maps to enemies), once a region's mob pool is designed. Counts and single-enemy groups are in.

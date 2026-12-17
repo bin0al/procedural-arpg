@@ -33,6 +33,10 @@ const SHORE_DIP: float = 0.3
 class Spawn:
 	var position: Vector3 = Vector3.ZERO
 	var radius: float = 0.0
+	## How many enemies, or 0 for the region's group size.
+	var count: int = 0
+	## Every member is this enemy, or "" to roll each from the region's mob pool.
+	var enemy: String = ""
 
 
 class Chest:
@@ -351,6 +355,8 @@ func _collect_points(layout: Layout) -> void:
 				var spawn: Spawn = Spawn.new()
 				spawn.position = world_point(at)
 				spawn.radius = marker.radius
+				spawn.count = marker.count
+				spawn.enemy = marker.enemy
 				spawns.append(spawn)
 			elif marker.type == "chest":
 				var chest: Chest = Chest.new()

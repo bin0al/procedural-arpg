@@ -12,10 +12,12 @@ const PALETTE_FIELDS: Array[String] = ["tile", "connector"]
 ## `treasure` and `lair` describe content, for modifiers to weight (Q29).
 const TAGS: Array[String] = ["checkpoint", "no_rotate", "no_mirror_ew", "no_mirror_ns", "treasure", "lair"]
 const MARKER_FIELDS: Dictionary[String, Array] = {
-	"spawn_group": ["type", "at", "radius"],
+	"spawn_group": ["type", "at", "radius", "count", "enemy"],
 	"chest": ["type", "at", "facing"],
 }
 const FACINGS: Array[String] = ["n", "e", "s", "w"]
+## The most enemies one spawn group may name. Catches typos like 50 for 5.
+const MAX_SPAWN_COUNT: int = 20
 ## A room's optional height layer is <name>.height.png next to it.
 const HEIGHT_SUFFIX: String = ".height"
 ## Pixel errors list at most this many coordinates.
@@ -194,6 +196,18 @@ static func _read_marker(entry: Variant, index: int, file: String, fail: Callabl
 			fail.call(file, "%s: \"radius\" must be a whole number, at least 1" % where)
 			return null
 		marker.radius = int(radius)
+		if entry.has("count"):
+			var count: Variant = entry.get("count")
+			if not (JsonCheck.is_int(count) and int(count) >= 1 and int(count) <= MAX_SPAWN_COUNT):
+				fail.call(file, "%s: \"count\" must be a whole number from 1 to %d" % [where, MAX_SPAWN_COUNT])
+				return null
+			marker.count = int(count)
+		if entry.has("enemy"):
+			var enemy: Variant = entry.get("enemy")
+			if not (enemy is String and EnemyDef.all_ids().has(enemy)):
+				fail.call(file, "%s: \"enemy\" must be an enemy ID from data/enemies/ (%s)" % [where, ", ".join(EnemyDef.all_ids())])
+				return null
+			marker.enemy = enemy
 	elif type == "chest":
 		var facing: Variant = entry.get("facing", "s")
 		if facing not in FACINGS:

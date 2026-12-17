@@ -68,6 +68,9 @@ test('the written sidecar is in the hand-written style', async () => {
   assert.match(written, /\n    "#ea00ff": \{ "tile": "forest.water", "connector": true \}\n/);
   assert.match(written, /\n    \{ "type": "chest", "at": \[21, 17\], "facing": "e" \},\n/);
   assert.match(written, /\n    \{ "type": "spawn_group", "at": \[20, 7\], "radius": 6 \}\n  \],?\n/);
+  const gauntlet = rooms.find((r) => r.name === 'Meadow_Gauntlet');
+  const fixed = serializeSidecar(gauntlet.room, sidecarPalette(gauntlet.room, sharedPalette(rooms.map((r) => r.sidecar)), order));
+  assert.match(fixed, /\n    \{ "type": "spawn_group", "at": \[6, 26\], "radius": 2, "count": 3, "enemy": "thoughtful_soul" \},\n/);
 });
 
 test('the shared palette fills in tiles a room does not paint', async () => {

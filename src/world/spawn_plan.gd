@@ -1,7 +1,8 @@
 class_name SpawnPlan
 extends RefCounted
 ## Which enemies wait where (E7): a group at every spawn marker of a region map, its
-## members drawn from the region's mob pool. A pure function of (map, region, seed);
+## members drawn from the region's mob pool. A marker can fix its group's size and make
+## every member one enemy; otherwise the region's group size and pool decide. A pure function of (map, region, seed);
 ## realization adds the fighters. Positions are pixel centres, so the plan is
 ## integer-based and the same on every platform.
 
@@ -28,12 +29,13 @@ static func plan(map: RegionMap, region: RegionDef, seed_value: int, _modifiers:
 	for group: int in map.spawns.size():
 		var spawn: RegionMap.Spawn = map.spawns[group]
 		var rng: RandomNumberGenerator = Seeds.make_rng(Seeds.derive(seed_value, group))
-		var count: int = rng.randi_range(region.group_size.x, region.group_size.y)
+		# A fixed count or enemy skips its draw, so markers that set neither plan as before.
+		var count: int = spawn.count if spawn.count > 0 else rng.randi_range(region.group_size.x, region.group_size.y)
 		var radius: int = maxi(MIN_GROUP_RADIUS, floori(spawn.radius))
 		var centre: Vector2i = Vector2i(floori(spawn.position.x), floori(spawn.position.z))
 		for i: int in count:
 			var member: Member = Member.new()
-			member.enemy_id = roll(region.mob_pool, rng)
+			member.enemy_id = spawn.enemy if spawn.enemy != "" else roll(region.mob_pool, rng)
 			member.group = group
 			var pixel: Vector2i = _free_pixel(map, centre, radius, taken, rng)
 			taken[pixel] = true

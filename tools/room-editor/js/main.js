@@ -92,8 +92,10 @@ const validator = new Validator((validatorState, detail) => {
   pill.className = 'pill ' + validatorState;
   pill.textContent = validatorState === 'ready' ? 'Validator: ready' : validatorState === 'failed' ? 'Validator: unavailable' : 'Validator: starting…';
   pill.title = detail || (validatorState === 'ready' ? "The game's own room checks (RoomLoader) run as you edit." : '');
-  if (validatorState === 'ready') scheduleCheck(0);
-  else renderProblems();
+  if (validatorState === 'ready') {
+    scheduleCheck(0);
+    renderMarkers();
+  } else renderProblems();
   placePreview();
 });
 
@@ -1148,6 +1150,17 @@ function renderMarkers() {
         const value = Number(e.target.value);
         setField(() => (marker.radius = value));
       } })));
+      // Count and enemy are optional: left out, the region's group size and mob pool decide.
+      fields.append(el('label', { title: 'Enemies in the group (empty: the region\'s group size)' }, '× ', el('input', { type: 'number', min: 1, placeholder: 'region', value: marker.count ?? '', onchange: (e) => {
+        const value = e.target.value === '' ? null : Number(e.target.value);
+        setField(() => (value === null ? delete marker.count : (marker.count = value)));
+      } })));
+      const enemies = [...validator.enemies];
+      if (marker.enemy && !enemies.some((e) => e.id === marker.enemy)) enemies.push({ id: marker.enemy, name: marker.enemy });
+      const enemy = el('select', { title: 'Which enemies: rolled from the region\'s mob pool, or all one enemy', onchange: () => setField(() => (enemy.value ? (marker.enemy = enemy.value) : delete marker.enemy)) },
+        el('option', { value: '', textContent: 'Region pool', selected: !marker.enemy }),
+        enemies.map((e) => el('option', { value: e.id, textContent: `All ${e.name}`, selected: marker.enemy === e.id })));
+      fields.append(enemy);
     } else if (marker.type === 'chest') {
       const select = el('select', { title: 'Facing', onchange: () => setField(() => (marker.facing = select.value)) }, FACINGS.map((f) => el('option', { value: f, textContent: FACING_NAMES[f], selected: marker.facing === f })));
       fields.append(select);

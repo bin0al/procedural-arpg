@@ -10,7 +10,8 @@ extends Node
 ## Request (JSON text): {"id", "set", "name", "png" (base64), "height" (base64, optional),
 ## "sidecar" (text), "tile_sets": [{"file", "text"}], "preview" (optional)}. Without tile
 ## sets it uses the ones in the build.
-## Reply: {"type": "result", "id", "errors": [...]}, or {"type": "ready"} once at start.
+## Reply: {"type": "result", "id", "errors": [...]}, or once at start {"type": "ready",
+## "enemies": [{"id", "name"}]}, the enemies a spawn group can name.
 ##
 ## Started with the user argument FLAG: the main scene switches here when it sees it.
 
@@ -33,7 +34,16 @@ func _ready() -> void:
 	add_child(_preview)
 	_callback = JavaScriptBridge.create_callback(_on_request)
 	JavaScriptBridge.get_interface("window").set("godotRoomCheck", _callback)
-	_reply({"type": "ready"})
+	_reply({"type": "ready", "enemies": enemy_list()})
+
+
+## Every enemy in the build, for the editor's spawn group menus: [{"id", "name"}].
+static func enemy_list() -> Array[Dictionary]:
+	var enemies: Array[Dictionary] = []
+	for enemy_id: String in EnemyDef.all_ids():
+		var enemy: EnemyDef = EnemyDef.load_id(enemy_id)
+		enemies.append({"id": enemy_id, "name": enemy.display_name if enemy != null else enemy_id})
+	return enemies
 
 
 ## Validates one request; pure apart from the reply, so tests call it directly.

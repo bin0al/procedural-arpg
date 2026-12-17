@@ -182,6 +182,23 @@ func test_marker_fields() -> void:
 	_fails(_load(ROOM, _sidecar({"markers": [{"type": "chest", "at": [3.5, 2]}]})), "\"at\" must be")
 	_fails(_load(ROOM, _sidecar({"markers": [{"type": "boss", "at": [3, 2]}]})), "unknown type \"boss\"")
 	_fails(_load(ROOM, _sidecar({"markers": [{"type": "chest", "at": [3, 2], "radius": 2}]})), "unknown field \"radius\"")
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [3, 2], "radius": 2, "count": 0}]})), "\"count\" must be")
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [3, 2], "radius": 2, "count": 2.5}]})), "\"count\" must be")
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [3, 2], "radius": 2, "count": RoomLoader.MAX_SPAWN_COUNT + 1}]})), "\"count\" must be")
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [3, 2], "radius": 2, "enemy": "no_such_enemy"}]})), "\"enemy\" must be")
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "chest", "at": [3, 2], "enemy": "stoic_soul"}]})), "unknown field \"enemy\"")
+
+
+func test_spawn_group_count_and_enemy() -> void:
+	var result: RoomLoader.Result = _load(ROOM, _sidecar({"markers": [
+		{"type": "spawn_group", "at": [3, 2], "radius": 2},
+		{"type": "spawn_group", "at": [3, 2], "radius": 2, "count": 4, "enemy": "stoic_soul"},
+	]}))
+	assert_eq(result.errors, PackedStringArray())
+	var plain: RoomDef.Marker = result.room.markers[0]
+	var fixed: RoomDef.Marker = result.room.markers[1]
+	assert_eq([plain.count, plain.enemy], [0, ""], "unset: the region decides")
+	assert_eq([fixed.count, fixed.enemy], [4, "stoic_soul"])
 
 
 func test_orientation_tags() -> void:

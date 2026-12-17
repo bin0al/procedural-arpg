@@ -28,6 +28,8 @@ class Marker:
 	var type: String = ""
 	var at: Vector2i = Vector2i.ZERO
 	var radius: int = 0
+	var count: int = 0
+	var enemy: String = ""
 	var facing: String = ""
 
 
@@ -120,6 +122,8 @@ static func make(source: RoomDef, t: int, m: bool, masks: Array[PackedByteArray]
 		moved.type = marker.type
 		moved.at = orient_point(marker.at, source.size, t, m)
 		moved.radius = marker.radius
+		moved.count = marker.count
+		moved.enemy = marker.enemy
 		moved.facing = orient_facing(marker.facing, t, m) if marker.facing != "" else ""
 		oriented.markers.append(moved)
 	oriented.inside_spans = oriented._spans(oriented_masks[2])

@@ -27,6 +27,11 @@ class Marker:
 	var at: Vector2i = Vector2i.ZERO
 	## spawn_group only.
 	var radius: int = 0
+	## spawn_group only: how many enemies, or 0 for the region's group size.
+	var count: int = 0
+	## spawn_group only: every member is this enemy (data/enemies/), or "" to roll each
+	## from the region's mob pool.
+	var enemy: String = ""
 	## chest only: "n", "e", "s" or "w".
 	var facing: String = ""
 

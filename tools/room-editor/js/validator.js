@@ -21,6 +21,8 @@ export class Validator {
     this._frame = Object.assign(document.createElement('iframe'), { src: 'validator.html', title: 'Room validator' });
     this._frame.setAttribute('aria-hidden', 'true');
     this._frame.style.cssText = HIDDEN;
+    /** The build's enemies ({id, name}), for spawn groups; empty until it's ready. */
+    this.enemies = [];
     /** Whether rooms sent should also be built in 3D. */
     this.previewing = false;
     document.body.appendChild(this._frame);
@@ -56,6 +58,7 @@ export class Validator {
     const message = event.data;
     if (message.type === 'ready') {
       clearTimeout(this._timer);
+      this.enemies = Array.isArray(message.enemies) ? message.enemies : [];
       this._set('ready');
     } else if (message.type === 'failed') {
       clearTimeout(this._timer);
