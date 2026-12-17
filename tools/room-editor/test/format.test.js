@@ -89,13 +89,13 @@ test('connectors and their partners in the real rooms', async () => {
   const rooms = await loadRooms();
   const found = rooms.map((r) => ({ room: r.name, tags: r.room.tags, connectors: findConnectors(r.room) }));
   const counts = Object.fromEntries(found.map((f) => [f.room, f.connectors.length]));
-  const expected = { Meadow_Cross: 4, Meadow_Gauntlet: 1, Meadow_Straight: 2, Meadow_Tee: 3, Placeholder_Exit_B: 1, Placeholder_Town: 1, Village_A_Exit: 1 };
+  const expected = { Meadow_Cross: 4, Meadow_Gauntlet: 1, Meadow_Sanctuary: 1, Meadow_Straight: 2, Meadow_Tee: 3, Meadow_Woods_Transition: 2, Placeholder_Exit_B: 1, Placeholder_Town: 1, Village_A_Exit: 1, Woods_Straight: 2, Woods_Tee: 4 };
   for (const [room, count] of Object.entries(expected)) assert.equal(counts[room], count, room);
   const village = found.find((f) => f.room === 'Village_A_Exit').connectors[0];
   assert.equal(village.facing, 'n');
   assert.equal(describeTiles(village), 'dense_forest, grass ×2, dirt_path ×2, grass ×2, dense_forest');
   const asDrawn = partnersOf(village, FIXED, found.map((f) => ({ ...f, tags: FIXED })));
-  assert.deepEqual([...new Set(asDrawn.map((p) => p.room))].sort(), ['Meadow_Cross', 'Meadow_Gauntlet', 'Meadow_Straight', 'Meadow_Tee'], 'as drawn: the south-facing connectors');
+  assert.deepEqual([...new Set(asDrawn.map((p) => p.room))].sort(), ['Meadow_Cross', 'Meadow_Gauntlet', 'Meadow_Sanctuary', 'Meadow_Straight', 'Meadow_Tee', 'Meadow_Woods_Transition'], 'as drawn: the south-facing connectors');
   const turned = partnersOf(village, [], found);
   assert.ok(turned.length > asDrawn.length, 'turning rooms finds more partners');
   for (const f of found) {
