@@ -5,7 +5,7 @@ extends GutTest
 const LAYOUT_SEED: int = 3
 const SPAWN_SEED: int = 5
 ## SpawnPlan.to_bytes() for these seeds; re-record only for an intended change.
-const GOLDEN: String = "488ca6ae1fb20d65cade933c33fe0214f45d6e81d3a245720b0dce79bf57c3bd"
+const GOLDEN: String = "f96bea878cfb76af2d670abab147fc0ad0c17b0180d763eeafcec78a31a51a52"
 
 var region: RegionDef
 var map: RegionMap
@@ -74,6 +74,29 @@ func test_a_marker_can_fix_its_count_and_enemy() -> void:
 	var before: Array[SpawnPlan.Member] = members.filter(func(m: SpawnPlan.Member) -> bool: return m.group > 2)
 	var after: Array[SpawnPlan.Member] = planned.filter(func(m: SpawnPlan.Member) -> bool: return m.group > 2)
 	assert_eq(SpawnPlan.to_bytes(after), SpawnPlan.to_bytes(before))
+
+
+func test_a_marker_off_the_floor_spreads_its_group_onto_it() -> void:
+	# Move group 0 onto the nearest wall pixel to it, with more members than tries.
+	var spawn: RegionMap.Spawn = map.spawns[0]
+	var saved: Array = [spawn.position, spawn.count]
+	var centre: Vector2i = Vector2i(floori(spawn.position.x), floori(spawn.position.z))
+	var wall: Vector2i = centre
+	for reach: int in range(1, 20):
+		for offset: Vector2i in [Vector2i(reach, 0), Vector2i(-reach, 0), Vector2i(0, reach), Vector2i(0, -reach)]:
+			if wall == centre and map.has_pixel(centre + offset) and not map.is_walkable(centre + offset):
+				wall = centre + offset
+	assert_ne(wall, centre, "a wall near group 0")
+	spawn.position = Vector3(wall.x + 0.5, 0.0, wall.y + 0.5)
+	spawn.count = 12
+	var planned: Array[SpawnPlan.Member] = SpawnPlan.plan(map, region, SPAWN_SEED)
+	spawn.position = saved[0]
+	spawn.count = saved[1]
+	var group: Array[SpawnPlan.Member] = planned.filter(func(m: SpawnPlan.Member) -> bool: return m.group == 0)
+	assert_eq(group.size(), 12)
+	for member: SpawnPlan.Member in group:
+		var pixel: Vector2i = Vector2i(floori(member.position.x), floori(member.position.z))
+		assert_true(map.is_walkable(pixel), "%s at %s" % [member.enemy_id, pixel])
 
 
 func test_no_pool_no_enemies() -> void:

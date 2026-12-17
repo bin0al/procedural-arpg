@@ -15,8 +15,8 @@
   "weight": 6,
   "tags": [],
   "markers": [
-    { "type": "spawn_group", "at": [9, 3], "radius": 2 },
-    { "type": "spawn_group", "at": [14, 2], "radius": 2 },
-    { "type": "spawn_group", "at": [12, 12], "radius": 5 }
+    { "type": "spawn_group", "at": [9, 3], "radius": 2, "count": 2, "enemy": "thoughtful_soul" },
+    { "type": "spawn_group", "at": [14, 2], "radius": 2, "count": 2, "enemy": "thoughtful_soul" },
+    { "type": "spawn_group", "at": [12, 12], "radius": 5, "count": 5, "enemy": "furious_soul" }
   ]
 }

@@ -189,6 +189,19 @@ func test_marker_fields() -> void:
 	_fails(_load(ROOM, _sidecar({"markers": [{"type": "chest", "at": [3, 2], "enemy": "stoic_soul"}]})), "unknown field \"enemy\"")
 
 
+func test_a_spawn_group_may_centre_off_the_floor_its_radius_covers() -> void:
+	# [1, 2] is a wall pixel with three grass pixels beside it.
+	var on_wall: RoomLoader.Result = _load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [1, 2], "radius": 1, "count": 3}]}))
+	assert_eq(on_wall.errors, PackedStringArray())
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [1, 2], "radius": 1, "count": 4}]})), "has 3 walkable pixels within its radius 1, but needs 4")
+	# Connector pixels don't count: [1, 1] has two grass pixels and a connector beside it.
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [1, 1], "radius": 1, "count": 3}]})), "has 2 walkable pixels")
+	# Without a count, one pixel of floor is enough: [1, 4] has only [2, 3].
+	assert_eq(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [1, 4], "radius": 1}]})).errors, PackedStringArray())
+	# A centre on the floor still needs room for its count.
+	_fails(_load(ROOM, _sidecar({"markers": [{"type": "spawn_group", "at": [3, 2], "radius": 1, "count": 10}]})), "has 9 walkable pixels")
+
+
 func test_spawn_group_count_and_enemy() -> void:
 	var result: RoomLoader.Result = _load(ROOM, _sidecar({"markers": [
 		{"type": "spawn_group", "at": [3, 2], "radius": 2},

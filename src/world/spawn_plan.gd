@@ -72,9 +72,24 @@ static func to_bytes(members: Array[Member]) -> PackedByteArray:
 	return out.data_array
 
 
+## A random free walkable pixel in the square of `radius` around `centre`; failing that,
+## the nearest free one in it, then the nearest walkable one even if taken. The centre
+## itself may not be walkable (a group around a stand of trees).
 static func _free_pixel(map: RegionMap, centre: Vector2i, radius: int, taken: Dictionary[Vector2i, bool], rng: RandomNumberGenerator) -> Vector2i:
 	for attempt: int in TRIES:
 		var pixel: Vector2i = centre + Vector2i(rng.randi_range(-radius, radius), rng.randi_range(-radius, radius))
 		if map.is_walkable(pixel) and not taken.has(pixel):
 			return pixel
-	return centre
+	var best: Vector2i = centre
+	var best_distance: int = -1
+	for y: int in range(-radius, radius + 1):
+		for x: int in range(-radius, radius + 1):
+			var pixel: Vector2i = centre + Vector2i(x, y)
+			var distance: int = x * x + y * y
+			if (best_distance < 0 or distance < best_distance) and map.is_walkable(pixel) and not taken.has(pixel):
+				best = pixel
+				best_distance = distance
+	if best_distance >= 0:
+		return best
+	var nearest: Variant = map.nearest_walkable(centre, radius)
+	return nearest if nearest != null else centre

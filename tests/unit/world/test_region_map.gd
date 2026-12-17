@@ -1,10 +1,10 @@
 extends GutTest
 ## RegionMap (E6) on the forest test region: deterministic, void filled near every room,
-## points on walkable floor, and joined rooms meeting level.
+## spawns by walkable floor, checkpoints with a gathering point, and joined rooms meeting level.
 
 const SEED: int = 3
 ## RegionMap.to_bytes() for SEED; re-record only for an intended change.
-const GOLDEN: String = "3a04a15e6e4b2e0ae7c4dc3a4bacef17a491983a0fb4031f507c20fa6e46953b"
+const GOLDEN: String = "ab9eb35bd543c7c4020a22d64d92b66eb6ac21fd50d7be72edb6c73b1ba0316e"
 
 var tiles: TileRegistry
 var layout: Layout
@@ -56,8 +56,9 @@ func test_rooms_are_kept_and_everything_else_is_wall() -> void:
 func test_points_are_on_walkable_floor() -> void:
 	assert_gt(map.spawns.size(), 0)
 	for spawn: RegionMap.Spawn in map.spawns:
+		# A spawn may centre off the floor (in trees), but its radius covers some.
 		var at: Vector2i = Vector2i(floori(spawn.position.x), floori(spawn.position.z))
-		assert_true(map.is_walkable(at), "spawn at %s" % at)
+		assert_not_null(map.nearest_walkable(at, maxi(1, floori(spawn.radius))), "floor near the spawn at %s" % at)
 		assert_eq(spawn.position.y, map.height_at(at) * RoomDef.HEIGHT_STEP)
 	assert_eq(map.arrivals.keys().size(), layout.exits.size())
 	for destination: String in map.arrivals:
@@ -73,19 +74,26 @@ func test_seams_are_level() -> void:
 
 
 func test_checkpoint_rooms_have_a_gathering_point() -> void:
-	assert_true(map.safe_rooms.is_empty(), "no forest room is a checkpoint yet")
-	var room: Rect2i = layout.placements[1].bounds()
-	map.safe_rooms.append(room)
-	var point: Variant = map.checkpoint_point(0)
-	assert_not_null(point)
-	if point != null:
-		var at: Vector2i = Vector2i(floori((point as Vector3).x), floori((point as Vector3).z))
-		assert_true(map.is_walkable(at), "on the floor")
-		assert_true(room.has_point(at), "in the room")
-		assert_eq(map.checkpoint_at(point), 0)
+	# The content's checkpoint rooms, plus one more marked here by hand.
+	var saved: Array[Rect2i] = map.safe_rooms.duplicate()
+	for placed: Layout.Placement in layout.placements:
+		var bounds: Rect2i = placed.bounds()
+		if saved.all(func(r: Rect2i) -> bool: return not r.intersects(bounds)):
+			map.safe_rooms.append(bounds)
+			break
+	assert_gt(map.safe_rooms.size(), saved.size(), "a room to mark")
+	for i: int in map.safe_rooms.size():
+		var room: Rect2i = map.safe_rooms[i]
+		var point: Variant = map.checkpoint_point(i)
+		assert_not_null(point)
+		if point != null:
+			var at: Vector2i = Vector2i(floori((point as Vector3).x), floori((point as Vector3).z))
+			assert_true(map.is_walkable(at), "on the floor")
+			assert_true(room.has_point(at), "in the room")
+			assert_eq(map.checkpoint_at(point), i)
 	assert_eq(map.checkpoint_at(Vector3(-5.0, 0.0, -5.0)), -1)
-	assert_null(map.checkpoint_point(1))
-	map.safe_rooms.clear()
+	assert_null(map.checkpoint_point(map.safe_rooms.size()))
+	map.safe_rooms = saved
 
 
 func test_a_towns_way_out_is_at_its_road_end() -> void:

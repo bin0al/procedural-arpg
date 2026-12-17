@@ -15,6 +15,8 @@
   "weight": 1,
   "tags": [],
   "markers": [
-    { "type": "spawn_group", "at": [8, 15], "radius": 6 }
+    { "type": "spawn_group", "at": [8, 15], "radius": 1, "count": 1, "enemy": "stoic_soul" },
+    { "type": "spawn_group", "at": [13, 16], "radius": 2, "count": 4, "enemy": "thoughtful_soul" },
+    { "type": "spawn_group", "at": [4, 14], "radius": 2, "count": 4, "enemy": "thoughtful_soul" }
   ]
 }

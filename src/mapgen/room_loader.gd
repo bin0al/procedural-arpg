@@ -348,8 +348,27 @@ static func _check_markers(room: RoomDef, tiles: TileRegistry, file: String, fai
 			fail.call(file, "%s is on a transparent pixel" % where)
 		elif room.is_connector(marker.at):
 			fail.call(file, "%s is on a connector" % where)
+		elif marker.type == "spawn_group":
+			# A group may centre on trees or water: its members stand on the floor its
+			# radius covers, so that floor must fit them all.
+			var needed: int = maxi(1, marker.count)
+			var floor_pixels: int = _floor_within(room, tiles, marker.at, marker.radius)
+			if floor_pixels < needed:
+				fail.call(file, "%s has %d walkable pixels within its radius %d, but needs %d" % [where, floor_pixels, marker.radius, needed])
 		elif not tiles.get_tile(room.tile_at(marker.at)).walkable:
 			fail.call(file, "%s is on %s, which isn't walkable" % [where, room.tile_at(marker.at)])
+
+
+## Walkable, non-connector pixels of `room` in the square of `radius` around `at` (the
+## square SpawnPlan draws from).
+static func _floor_within(room: RoomDef, tiles: TileRegistry, at: Vector2i, radius: int) -> int:
+	var found: int = 0
+	for y: int in range(at.y - radius, at.y + radius + 1):
+		for x: int in range(at.x - radius, at.x + radius + 1):
+			var p: Vector2i = Vector2i(x, y)
+			if room.has_pixel(p) and room.is_inside(p) and not room.is_connector(p) and tiles.get_tile(room.tile_at(p)).walkable:
+				found += 1
+	return found
 
 
 static func _first(pixels: Array) -> String:
